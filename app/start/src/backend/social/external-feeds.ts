@@ -54,7 +54,7 @@ function mapItem(raw: Record<string, unknown>): ExternalItem | null {
     description: description.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 500),
     pub_date: parsePubDate(pubDateRaw),
     guid: id || link,
-    site_name: pickField(raw, ['feed_title', 'site_name', 'blog_name', 'author']),
+    site_name: pickField(raw, ['feed_title', 'source_title', 'site_name', 'blog_name', 'author']),
   };
 }
 
