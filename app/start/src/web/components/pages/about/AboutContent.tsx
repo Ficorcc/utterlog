@@ -5,6 +5,7 @@ import SocialLinks from '@/components/blog/SocialLinks';
 import PageTitle from '@/components/blog/PageTitle';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import AboutMusicPlayer from './AboutMusicPlayer';
 
 type AboutProfile = {
   name?: string;
@@ -129,7 +130,7 @@ function GoodsSection({ items }: { items?: AboutGoodsItem[] }) {
   );
 }
 
-export default function AboutContent({ goodsItems }: { goodsItems?: AboutGoodsItem[] } = {}) {
+export default function AboutContent({ goodsItems, musicItems }: { goodsItems?: AboutGoodsItem[]; musicItems?: any[] } = {}) {
   const { options, owner, site, archiveStats } = useThemeContext();
   const config = parseAboutConfig(options.page_about_config);
   const aboutMode = config.mode === 'markdown' ? 'markdown' : 'template';
@@ -272,25 +273,7 @@ export default function AboutContent({ goodsItems }: { goodsItems?: AboutGoodsIt
             <i className="fa-sharp fa-light fa-music" aria-hidden="true" />
             <h3>最近喜欢</h3>
           </div>
-          <div className="about-music-list">
-            {music.map((item, index) => {
-              const inner = (
-                <>
-                  <span className="about-music-index">{String(index + 1).padStart(2, '0')}</span>
-                  <span className="about-music-title">{item.title}</span>
-                  {item.artist && <span className="about-music-artist">{item.artist}</span>}
-                  {item.note && <span className="about-music-note">{item.note}</span>}
-                </>
-              );
-              return item.url ? (
-                <a className="about-music-item" key={`${item.title}-${index}`} href={item.url} target="_blank" rel="noopener noreferrer">
-                  {inner}
-                </a>
-              ) : (
-                <div className="about-music-item" key={`${item.title}-${index}`}>{inner}</div>
-              );
-            })}
-          </div>
+          <AboutMusicPlayer items={musicItems} />
         </section>
         </div>
       )}

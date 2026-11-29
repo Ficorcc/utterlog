@@ -286,7 +286,7 @@ export function PublicPage({ data }: { data: PublicPageData }) {
           // 主题可以接管关于页（Robes 复刻了原站的 about.php 结构），没接管时用应用层默认页。
           const Component = ctx ? getThemeComponents(ctx.theme.name).AboutPage : undefined;
           if (Component) return <Component recentPosts={data.recentPosts} />;
-          return <AboutContent goodsItems={data.goodsItems} />;
+          return <AboutContent goodsItems={data.goodsItems} musicItems={data.musicItems} />;
         }
         if (data.kind === 'guestbook') {
           const Component = ctx ? getThemeComponents(ctx.theme.name).GuestbookPage : undefined;

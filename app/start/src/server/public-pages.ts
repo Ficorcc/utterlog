@@ -146,7 +146,7 @@ export type PublicPageBody =
   | { kind: 'category'; category: any; posts: any[] }
   | { kind: 'tags' }
   | { kind: 'tag'; tag: any; posts: any[] }
-  | { kind: 'about'; recentPosts: any[]; goodsItems: any[] }
+  | { kind: 'about'; recentPosts: any[]; goodsItems: any[]; musicItems: any[] }
   | { kind: 'guestbook'; postId: number; commentCount: number; commentAuthors: number; lastCommentAt: number }
   | { kind: 'coding'; data: any; timeZone: string }
   | { kind: 'footprints'; rows: any[] }
@@ -404,11 +404,17 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
     if (data.kind === 'about') {
       // 「最近更新」列表：随页面一起下发最新三篇文章，主题的关于页直接渲染。
       // 好物板块（原独立 /goods 页并入关于页）也在此一并下发。
-      const [res, goodsRes] = await Promise.all([
+      const [res, goodsRes, musicRes] = await Promise.all([
         safe(listPosts({ perPage: 3, status: 'publish' }), emptyPostList(1, 3)),
         safe(listPublicContent('goods', { perPage: 60 }), emptyContentList(1, 60)),
+        safe(listPublicContent('music', { perPage: 60 }), emptyContentList(1, 60)),
       ]);
-      return { kind: 'about', recentPosts: dataOf<any[]>(res, []), goodsItems: dataOf<any[]>(goodsRes, []) };
+      return {
+        kind: 'about',
+        recentPosts: dataOf<any[]>(res, []),
+        goodsItems: dataOf<any[]>(goodsRes, []),
+        musicItems: dataOf<any[]>(musicRes, []),
+      };
     }
 
     if (data.kind === 'guestbook') {
