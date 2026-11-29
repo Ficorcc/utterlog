@@ -262,7 +262,7 @@ html[data-theme='ShanYing'] .sy-header {
   padding: 0 12px;
   border-radius: 999px;
   text-shadow: var(--sy-hd-shadow);
-  transition: width 0.55s var(--sy-ease), padding 0.45s var(--sy-ease), color 0.3s;
+  transition: width 0.55s var(--sy-ease), height 0.45s var(--sy-ease), margin 0.45s var(--sy-ease), padding 0.45s var(--sy-ease), color 0.3s;
 }
 
 /* 顶部完全透明，让 Hero 山水图透上来；底色装在 ::before 里方便单独淡入淡出 */
@@ -292,6 +292,10 @@ html[data-theme='ShanYing'] .sy-header[data-scrolled='1'] {
   width: min(calc(var(--sy-frame) - 40px), calc(100% - 64px));
   /* 同理对称化：原来 8/6，站名偏右 1px */
   padding-inline: 7px;
+  /* 滚动后垂直高度 +20%（62 → 74.4px），负下边距同步补偿
+     （18 + 74.4 - 92.4 = 0），避免 sticky 占位变化顶动下方内容 */
+  height: 74.4px;
+  margin-bottom: -92.4px;
 }
 
 html[data-theme='ShanYing'] .sy-header[data-scrolled='1']::before {
@@ -5181,6 +5185,9 @@ html[data-theme='ShanYing'] .sy-auth-menu-item:hover i {
 
   html[data-theme='ShanYing'] .sy-header[data-scrolled='1'] {
     width: calc(100% - 36px);
+    /* 手机滚动后高度同样 +20%（56 → 67.2px），负边距同步补偿 */
+    height: 67.2px;
+    margin-bottom: -85.2px;
   }
 
   /* 手机上把次要按钮让给搜索与菜单，避免挤成一团 */
