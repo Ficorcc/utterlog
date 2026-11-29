@@ -110,7 +110,7 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
           style={{
             position: 'absolute', inset: 0, borderRadius: '50%', cursor: 'pointer',
             background: 'repeating-radial-gradient(circle at center, #101010 0 3px, #1b1b1b 3px 5px)',
-            boxShadow: 'inset 0 0 0 10px #b91c1c, 0 18px 50px rgba(0,0,0,0.45)',
+            boxShadow: 'inset 0 0 0 20px #b91c1c, 0 18px 50px rgba(0,0,0,0.45)',
             animation: p.playing ? 'vinyl-spin 10s linear infinite' : 'none',
           }}
         >
