@@ -1,13 +1,15 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import { usePlayer } from '../music/hooks/usePlayer';
 import { notifyAudioPlaying, onOtherAudioPlaying } from '../music/player-singleton';
 
 /**
- * 关于页「最近喜欢」内嵌播放器 —— 音乐页播放器的紧凑版。
- * 复用 usePlayer 播放逻辑与唱片视觉（自包含深色卡片，无全屏模糊背景）：
- * 唱片 + 歌名 + 进度条 + 播放控制，下方可点选的歌单列表。
+ * 关于页「最近喜欢」内嵌播放器 —— panyuye.com 式唱片机视觉：
+ * 大黑胶唱片（同心纹理）+ 白色唱臂 + 中心封面与播放/暂停按钮。
+ * 复用 usePlayer 播放逻辑与音乐页素材（tonearm / record-border），
+ * 自包含深色卡片（无全屏模糊背景），下方附可点选歌单。
  */
 export default function AboutMusicPlayer({ items }: { items?: any[] }) {
   const p = usePlayer(items);
@@ -65,7 +67,8 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
 
   return (
     <div style={{
-      background: '#0e0e0e', borderRadius: 16, overflow: 'hidden',
+      background: 'radial-gradient(120% 120% at 50% 0%, #161616 0%, #0a0a0a 70%)',
+      borderRadius: 16, overflow: 'hidden',
       border: '1px solid rgba(255,255,255,0.06)',
     }}>
       <audio
@@ -84,91 +87,125 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
         }}
       />
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 18, padding: '18px 20px 14px' }}>
-        {/* 唱片 */}
-        <div style={{ position: 'relative', width: 112, height: 112, flexShrink: 0 }}>
-          <div style={{
-            position: 'relative', width: '100%', height: '100%', borderRadius: '50%',
+      {/* ── 唱片机（大黑胶 + 唱臂 + 中心按钮） ── */}
+      <div style={{ position: 'relative', width: 232, height: 232, margin: '30px auto 0' }}>
+        {/* 唱臂：右上轴点，播放时落针到唱片上 */}
+        <motion.div
+          initial={false}
+          animate={{ rotate: p.playing ? 24 : 6 }}
+          transition={{ type: 'spring', stiffness: 80, damping: 12 }}
+          style={{
+            position: 'absolute', top: -22, right: -18, zIndex: 5,
+            width: 118, height: 150, pointerEvents: 'none',
+            transformOrigin: '78% 12%',
+          }}
+        >
+          <img src="/images/music/tonearm.png" alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+        </motion.div>
+
+        {/* 黑胶唱片 */}
+        <div
+          onClick={p.toggle}
+          title={p.playing ? '暂停' : '播放'}
+          style={{
+            position: 'absolute', inset: 0, borderRadius: '50%', cursor: 'pointer',
+            background: 'repeating-radial-gradient(circle at center, #101010 0 3px, #1b1b1b 3px 5px)',
+            boxShadow: '0 18px 50px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(255,255,255,0.05)',
             animation: p.playing ? 'vinyl-spin 10s linear infinite' : 'none',
-          }}>
-            <div style={{ position: 'absolute', inset: 0, borderRadius: '50%', overflow: 'hidden' }}>
-              {cover ? (
-                <img src={cover} alt={song?.title || ''} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
-              ) : (
-                <div style={{ position: 'absolute', inset: 0, background: '#1f2937', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <i className="fa-solid fa-music" style={{ color: '#4b5563', fontSize: 24 }} />
-                </div>
-              )}
-            </div>
-            <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <div style={{ width: 24, height: 24, background: '#000', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <div style={{ width: 9, height: 9, background: '#fff', borderRadius: '50%' }} />
-              </div>
-            </div>
-          </div>
-          <div style={{ position: 'absolute', inset: -8, borderRadius: '50%', pointerEvents: 'none' }}>
+          }}
+        >
+          {/* 边框高光素材 */}
+          <div style={{ position: 'absolute', inset: -6, pointerEvents: 'none' }}>
             <img src="/images/music/record-border.png" alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
           </div>
-        </div>
-
-        {/* 信息 + 控制 */}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h4 style={{ margin: 0, color: '#eee', fontSize: 16, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {song?.title || '未选择歌曲'}
-          </h4>
-          <p style={{ margin: '2px 0 0', color: '#888', fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {song?.artist || ''}
-          </p>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', color: '#888', fontSize: 12, margin: '14px 0 6px' }}>
-            <span>{p.fmt(p.time)}</span>
-            <span>{p.fmt(p.dur)}</span>
+          {/* 中心封面 */}
+          <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: 88, height: 88, borderRadius: '50%', overflow: 'hidden', border: '3px solid rgba(255,255,255,0.08)' }}>
+            {cover ? (
+              <img src={cover} alt={song?.title || ''} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            ) : (
+              <div style={{ width: '100%', height: '100%', background: '#1f2937', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <i className="fa-solid fa-music" style={{ color: '#4b5563', fontSize: 22 }} />
+              </div>
+            )}
           </div>
-          <div
-            ref={progressBarRef} onClick={onBarClick}
-            style={{ height: 3, background: 'rgba(255,255,255,0.2)', borderRadius: 9999, cursor: 'pointer', position: 'relative' }}
+          {/* 中央播放/暂停按钮 */}
+          <button
+            onClick={(e) => { e.stopPropagation(); p.toggle(); }}
+            aria-label={p.playing ? '暂停' : '播放'}
+            style={{
+              position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
+              width: 52, height: 52, borderRadius: '50%', cursor: 'pointer',
+              background: 'rgba(10,10,10,0.82)', border: 'none',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              transition: 'background .2s', boxShadow: '0 4px 14px rgba(0,0,0,0.5)',
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(10,10,10,0.92)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(10,10,10,0.82)'; }}
           >
-            <div style={{ height: '100%', background: '#fff', borderRadius: 9999, width: `${pct}%` }} />
-            <div
-              onClick={onBarClick} onMouseDown={onDragStart} onMouseMove={isDragging ? onDragMove : undefined}
-              onMouseUp={onDragEnd} onTouchStart={onDragStartTouch}
-              onTouchMove={isDragging ? (e) => onDragMove(e) : undefined} onTouchEnd={onDragEnd}
-              style={{
-                position: 'absolute', top: '50%', left: `${pct}%`,
-                width: 11, height: 11, background: '#fff', borderRadius: '50%',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.3)',
-                transform: `translate(-50%, -50%) scale(${isDragging ? 1.4 : 1})`,
-                transition: 'transform 0.15s', cursor: 'pointer',
-              }}
-            />
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 12 }}>
-            <button className="music-ctrl-btn" onClick={p.cycleMode} aria-label={p.modeLabel[p.mode]} title={p.modeLabel[p.mode]} style={ctrlBtn}>
-              {p.mode === 'order' && <i className="fa-solid fa-repeat" style={{ fontSize: 15 }} />}
-              {p.mode === 'random' && <i className="fa-solid fa-shuffle" style={{ fontSize: 15 }} />}
-              {p.mode === 'single' && <i className="fa-solid fa-repeat-1" style={{ fontSize: 15 }} />}
-            </button>
-            <button className="music-ctrl-btn" onClick={p.prev} aria-label="上一曲" style={ctrlBtn}>
-              <i className="fa-solid fa-backward-step" style={{ fontSize: 18 }} />
-            </button>
-            <button onClick={p.toggle} aria-label={p.playing ? '暂停' : '播放'}
-              style={{ background: '#fff', color: '#111', border: 'none', cursor: 'pointer', padding: 11, borderRadius: '50%', transition: 'all .2s', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              {p.playing ? <i className="fa-solid fa-pause" style={{ fontSize: 16 }} /> : <i className="fa-solid fa-play" style={{ fontSize: 16 }} />}
-            </button>
-            <button className="music-ctrl-btn" onClick={p.next} aria-label="下一曲" style={ctrlBtn}>
-              <i className="fa-solid fa-forward-step" style={{ fontSize: 18 }} />
-            </button>
-          </div>
+            {p.playing
+              ? <span style={{ display: 'flex', gap: 5 }} aria-hidden="true">
+                  <span style={{ width: 5, height: 18, background: '#fff', borderRadius: 1 }} />
+                  <span style={{ width: 5, height: 18, background: '#fff', borderRadius: 1 }} />
+                </span>
+              : <i className="fa-solid fa-play" style={{ color: '#fff', fontSize: 18, marginLeft: 3 }} />}
+          </button>
         </div>
       </div>
 
-      {/* 歌单列表 */}
-      <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', maxHeight: 200, overflowY: 'auto' }}>
+      {/* ── 歌名 / 艺人 ── */}
+      <div style={{ textAlign: 'center', marginTop: 16, padding: '0 24px' }}>
+        <h4 style={{ margin: 0, color: '#eee', fontSize: 16, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {song?.title || '未选择歌曲'}
+        </h4>
+        <p style={{ margin: '3px 0 0', color: '#888', fontSize: 13 }}>{song?.artist || ''}</p>
+      </div>
+
+      {/* ── 时间 + 进度 ── */}
+      <div style={{ padding: '14px 26px 0' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', color: '#888', fontSize: 12, marginBottom: 6 }}>
+          <span>{p.fmt(p.time)}</span>
+          <span>{p.fmt(p.dur)}</span>
+        </div>
+        <div
+          ref={progressBarRef} onClick={onBarClick}
+          style={{ height: 3, background: 'rgba(255,255,255,0.18)', borderRadius: 9999, cursor: 'pointer', position: 'relative' }}
+        >
+          <div style={{ height: '100%', background: '#fff', borderRadius: 9999, width: `${pct}%` }} />
+          <div
+            onClick={onBarClick} onMouseDown={onDragStart}
+            onTouchStart={onDragStartTouch}
+            onTouchMove={isDragging ? (e) => onDragMove(e) : undefined} onTouchEnd={onDragEnd}
+            style={{
+              position: 'absolute', top: '50%', left: `${pct}%`,
+              width: 11, height: 11, background: '#fff', borderRadius: '50%',
+              boxShadow: '0 1px 3px rgba(0,0,0,0.4)',
+              transform: `translate(-50%, -50%) scale(${isDragging ? 1.4 : 1})`,
+              transition: 'transform 0.15s', cursor: 'pointer',
+            }}
+          />
+        </div>
+        {/* 播放模式 + 上下曲 */}
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 14, marginTop: 10 }}>
+          <button className="music-ctrl-btn" onClick={p.cycleMode} aria-label={p.modeLabel[p.mode]} title={p.modeLabel[p.mode]} style={ctrlBtn}>
+            {p.mode === 'order' && <i className="fa-solid fa-repeat" style={{ fontSize: 14 }} />}
+            {p.mode === 'random' && <i className="fa-solid fa-shuffle" style={{ fontSize: 14 }} />}
+            {p.mode === 'single' && <i className="fa-solid fa-repeat-1" style={{ fontSize: 14 }} />}
+          </button>
+          <button className="music-ctrl-btn" onClick={p.prev} aria-label="上一曲" style={ctrlBtn}>
+            <i className="fa-solid fa-backward-step" style={{ fontSize: 16 }} />
+          </button>
+          <button className="music-ctrl-btn" onClick={p.next} aria-label="下一曲" style={ctrlBtn}>
+            <i className="fa-solid fa-forward-step" style={{ fontSize: 16 }} />
+          </button>
+        </div>
+      </div>
+
+      {/* ── 歌单列表 ── */}
+      <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', marginTop: 14, maxHeight: 180, overflowY: 'auto' }}>
         {(p.playlist || []).map((s: any, i: number) => (
           <div
             key={s.id || i}
-            onClick={() => { p.setIdx?.(i); if (i !== p.idx) { p.setIdx?.(i); setTimeout(() => p.toggle(), 0); } }}
+            onClick={() => { if (i !== p.idx) { p.setIdx?.(i); setTimeout(() => p.toggle(), 0); } }}
             style={{
               display: 'flex', alignItems: 'center', gap: 10,
               padding: '8px 20px', cursor: 'pointer',
