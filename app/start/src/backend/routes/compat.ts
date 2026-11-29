@@ -2108,6 +2108,43 @@ export async function doubanImportPayload(input: Record<string, unknown>) {
  */
 const FEED_WINDOW_SECONDS = 30 * 24 * 3600;
 
+/** link 归一化：去锚点/UTM 尾参/尾斜杠、统一协议与默认端口，用于跨源去重。 */
+export function normalizeFeedLink(raw: string): string {
+  let value = String(raw || '').trim();
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    url.hash = '';
+    const drop: string[] = [];
+    url.searchParams.forEach((_v, k) => {
+      if (/^(utm_|fbclid|gclid|ref$|source$)/i.test(k)) drop.push(k);
+    });
+    drop.forEach((k) => url.searchParams.delete(k));
+    const query = url.searchParams.toString();
+    let path = url.pathname.replace(/\/$/, '');
+    if (url.port === '80' || url.port === '443') url.port = '';
+    return `${url.protocol}//${url.host}${path}${query ? `?${query}` : ''}`;
+  } catch {
+    return value.replace(/#.*$/, '').replace(/\/$/, '');
+  }
+}
+
+/** 合并 RSS 与外部 JSON 条目并跨源去重：同归一化 link 只留一条，RSS 源优先。 */
+function dedupeFeedRows(rows: Record<string, unknown>[], perPage: number, offset: number) {
+  const seen = new Map<string, Record<string, unknown>>();
+  const ordered: Record<string, unknown>[] = [];
+  const byDateDesc = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+    Number(b.pub_date || 0) - Number(a.pub_date || 0);
+  for (const row of rows) {
+    const key = normalizeFeedLink(String(row.link || ''));
+    if (!key) continue;
+    if (seen.has(key)) continue;
+    seen.set(key, row);
+    ordered.push(row);
+  }
+  return { rows: ordered.sort(byDateDesc).slice(offset, offset + perPage), total: seen.size };
+}
+
 /** 今天 00:00 的 unix 秒（服务器本地时区）。订阅页的「今日更新」用它做下界。 */
 function startOfTodayUnix() {
   const d = new Date();
@@ -2120,20 +2157,35 @@ export async function socialFeedTimeline(userId: number, query: URLSearchParams)
   const perPage = Math.min(500, Math.max(1, intParam(query.get('per_page') || undefined, 20)));
   // period=today 只取今天发布的；不带或 all 时仍是最近 30 天窗口（旧行为不变）
   const since = query.get('period') === 'today' ? startOfTodayUnix() : nowUnix() - FEED_WINDOW_SECONDS;
-  const total = await one<{ count: string }>(
-    `select count(*)::text as count from ${table('feed_items')} fi
-     join ${table('rss_subscriptions')} rs on fi.subscription_id = rs.id
-     where rs.user_id = $1 and fi.pub_date >= $2`, [userId, since],
-  ).catch(() => null);
-  const rows = await many<Record<string, unknown>>(
-    `select fi.*, rs.site_name, rs.site_url from ${table('feed_items')} fi
-     join ${table('rss_subscriptions')} rs on fi.subscription_id = rs.id
-     where rs.user_id = $1 and fi.pub_date >= $2
-     order by fi.pub_date desc nulls last, fi.id desc limit $3 offset $4`,
-    [userId, since, perPage, (page - 1) * perPage],
-  ).catch(() => []);
-  const count = Number(total?.count || 0);
-  return { rows, meta: { total: count, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(count / perPage)) } };
+  // 多源合并：RSS（ul_feed_items）+ 外部 JSON 聚合（ul_feed_external_items），
+  // 全量拉出窗口内条目后按归一化 link 跨源去重（同文多源只显示一条，RSS 优先），
+  // 再排序分页。窗口内总量是百级，内存合并零压力。
+  const [rssRows, externalRows] = await Promise.all([
+    many<Record<string, unknown>>(
+      `select fi.id, fi.title, fi.link, fi.description, fi.pub_date, fi.guid,
+              rs.site_name, rs.site_url, 'rss' as origin
+       from ${table('feed_items')} fi
+       join ${table('rss_subscriptions')} rs on fi.subscription_id = rs.id
+       where rs.user_id = $1 and fi.pub_date >= $2
+       order by fi.pub_date desc nulls last, fi.id desc`,
+      [userId, since],
+    ).catch(() => []),
+    many<Record<string, unknown>>(
+      `select fei.id, fei.title, fei.link, fei.description, fei.pub_date, fei.guid,
+              coalesce(nullif(fei.site_name, ''), fes.name) as site_name,
+              '' as site_url, 'external' as origin
+       from ${table('feed_external_items')} fei
+       join ${table('feed_external_sources')} fes on fei.source_id = fes.id
+       where fes.enabled = true and fei.pub_date >= $1`,
+      [since],
+    ).catch(() => []),
+  ]);
+  // RSS 先入 map 占位 → 天然 RSS 优先；同归一化 link 的外部条目被丢弃
+  const merged = dedupeFeedRows([...rssRows, ...externalRows], perPage, (page - 1) * perPage);
+  return {
+    rows: merged.rows,
+    meta: { total: merged.total, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(merged.total / perPage)) },
+  };
 }
 
 export async function socialFeedStats(userId: number) {
@@ -2142,27 +2194,46 @@ export async function socialFeedStats(userId: number) {
   const since = nowUnix() - FEED_WINDOW_SECONDS;
   const [count7d, countToday, countTotal, rssCount, lastFetched] = await Promise.all([
     one<{ count: string }>(
-      `select count(*)::text as count from ${table('feed_items')} fi
-       join ${table('rss_subscriptions')} rs on fi.subscription_id = rs.id
-       where rs.user_id = $1 and fi.pub_date >= $2`,
+      `select (
+         (select count(*) from ${table('feed_items')} fi
+          join ${table('rss_subscriptions')} rs on fi.subscription_id = rs.id
+          where rs.user_id = $1 and fi.pub_date >= $2)
+         + (select count(*) from ${table('feed_external_items')} fei
+            join ${table('feed_external_sources')} fes on fei.source_id = fes.id
+            where fes.enabled = true and fei.pub_date >= $2)
+       )::text as count`,
       [userId, sevenDaysAgo],
     ).catch(() => null),
     // 今天发布的条数 —— 订阅页标题行的「N 篇今日更新」用它，
     // 跟 period=today 的时间线同口径（都按 pub_date 从今天 00:00 起算）
     one<{ count: string }>(
-      `select count(*)::text as count from ${table('feed_items')} fi
-       join ${table('rss_subscriptions')} rs on fi.subscription_id = rs.id
-       where rs.user_id = $1 and fi.pub_date >= $2`,
+      `select (
+         (select count(*) from ${table('feed_items')} fi
+          join ${table('rss_subscriptions')} rs on fi.subscription_id = rs.id
+          where rs.user_id = $1 and fi.pub_date >= $2)
+         + (select count(*) from ${table('feed_external_items')} fei
+            join ${table('feed_external_sources')} fes on fei.source_id = fes.id
+            where fes.enabled = true and fei.pub_date >= $2)
+       )::text as count`,
       [userId, todayStart],
     ).catch(() => null),
     // 跟时间线同一个窗口 —— 页面上的「N 篇文章」必须跟实际能翻到的条数对得上，
     // 否则显示 1059 却只列得出 109 条
     one<{ count: string }>(
-      `select count(*)::text as count from ${table('feed_items')} fi
-       join ${table('rss_subscriptions')} rs on fi.subscription_id = rs.id
-       where rs.user_id = $1 and fi.pub_date >= $2`, [userId, since],
+      `select (
+         (select count(*) from ${table('feed_items')} fi
+          join ${table('rss_subscriptions')} rs on fi.subscription_id = rs.id
+          where rs.user_id = $1 and fi.pub_date >= $2)
+         + (select count(*) from ${table('feed_external_items')} fei
+            join ${table('feed_external_sources')} fes on fei.source_id = fes.id
+            where fes.enabled = true and fei.pub_date >= $2)
+       )::text as count`, [userId, since],
     ).catch(() => null),
-    one<{ count: string }>(`select count(*)::text as count from ${table('rss_subscriptions')} where user_id = $1`, [userId]).catch(() => null),
+    one<{ count: string }>(
+    `select (
+       (select count(*) from ${table('rss_subscriptions')} where user_id = $1)
+       + (select count(*) from ${table('feed_external_sources')} where enabled = true)
+     )::text as count`, [userId]).catch(() => null),
     one<{ last_fetched_at: string }>(
       `select coalesce(max(last_fetched_at), 0)::text as last_fetched_at from ${table('rss_subscriptions')} where user_id = $1`, [userId],
     ).catch(() => null),

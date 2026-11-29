@@ -244,6 +244,32 @@ export async function runCoreMigrations() {
   await sql.unsafe(`create index if not exists idx_moment_comments_moment on ${table('moment_comments')} (moment_id, created_at asc)`);
   // 博主凭邮箱识别（免登录）：说说评论的发布者若是站长本人则带徽标
   await sql.unsafe(`alter table ${table('moment_comments')} add column if not exists is_admin boolean not null default false`);
+
+  // 订阅外部 JSON 聚合源（lilog / 允赫聚合等）与抓到的条目。
+  // 条目按 (source_id, guid) 唯一，展示时与 RSS 条目按 link 归一化跨源去重。
+  await sql.unsafe(`create table if not exists ${table('feed_external_sources')} (
+    id serial primary key,
+    kind varchar(20) not null default 'json_api',
+    name varchar(80) not null default '',
+    api_url varchar(500) not null,
+    enabled boolean not null default true,
+    last_fetched_at bigint not null default 0,
+    created_at bigint not null default 0
+  )`);
+  await sql.unsafe(`create unique index if not exists idx_feed_external_sources_url on ${table('feed_external_sources')} (api_url)`);
+  await sql.unsafe(`create table if not exists ${table('feed_external_items')} (
+    id serial primary key,
+    source_id integer not null references ${table('feed_external_sources')}(id) on delete cascade,
+    title varchar(500) not null default '',
+    link varchar(800) not null default '',
+    description text not null default '',
+    pub_date bigint not null default 0,
+    guid varchar(800) not null default '',
+    site_name varchar(200) not null default '',
+    created_at bigint not null default 0
+  )`);
+  await sql.unsafe(`create unique index if not exists idx_feed_external_items_guid on ${table('feed_external_items')} (source_id, guid)`);
+  await sql.unsafe(`create index if not exists idx_feed_external_items_pub on ${table('feed_external_items')} (pub_date desc)`);
   // comment_id 要唯一：原来的去重是「先查后插」，两步之间没有锁，并发重复提交
   // （双击 / 客户端重试）会给同一条评论生成两次回复。换成唯一索引 + insert 端
   // on conflict do nothing，数据库层兜底。先清掉可能已存在的重复行（保留最早的）。
