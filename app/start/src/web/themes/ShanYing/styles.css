@@ -257,6 +257,7 @@ html[data-theme='ShanYing'] .sy-header {
   gap: 10px;
   width: var(--sy-col);
   height: 62px;
+  flex-shrink: 0;
   /* 2026-09-27：原来是 `0 10px 0 14px`（左侧多 4px 去抵消导航自身的 4px 内边距），
      但左右不等 = 内容框中心偏离头部中心 2px，站名就不是正中了。改成对称值。 */
   padding: 0 12px;
@@ -5185,6 +5186,7 @@ html[data-theme='ShanYing'] .sy-auth-menu-item:hover i {
 
   html[data-theme='ShanYing'] .sy-header {
     height: 56px;
+    flex-shrink: 0;
     padding: 0 6px 0 8px;
   }
 
