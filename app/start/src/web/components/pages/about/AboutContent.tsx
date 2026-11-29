@@ -88,7 +88,48 @@ function formatNumber(value: number) {
   return value.toLocaleString();
 }
 
-export default function AboutContent() {
+type AboutGoodsItem = {
+  id?: number;
+  title?: string;
+  cover_url?: string;
+  brand?: string;
+};
+
+// 好物板块（原独立 /goods 页并入关于页）：数据由 about loader 一起下发。
+function GoodsSection({ items }: { items?: AboutGoodsItem[] }) {
+  const goods = Array.isArray(items) ? items.filter(item => item?.title) : [];
+  return (
+    <section className="about-section">
+      <div className="about-section-head">
+        <i className="fa-sharp fa-light fa-bag-shopping" aria-hidden="true" />
+        <h3>好物{goods.length > 0 && <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 400, color: 'var(--color-text-dim)' }}>{goods.length} 件</span>}</h3>
+      </div>
+      {goods.length === 0 ? (
+        <p style={{ margin: 0, fontSize: 13, color: 'var(--color-text-dim)' }}>暂无记录</p>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 14 }}>
+          {goods.map(item => (
+            <div key={item.id || item.title} style={{ border: '1px solid var(--color-border)', background: 'var(--color-bg-card, var(--color-bg))', overflow: 'hidden' }}>
+              <div style={{ width: '100%', aspectRatio: '4/3', background: 'var(--color-bg-soft)', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                {item.cover_url ? (
+                  <img src={item.cover_url} alt={item.title || ''} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                ) : (
+                  <i className="fa-sharp fa-light fa-bag-shopping" style={{ fontSize: 32, color: 'var(--color-text-dim)' }} />
+                )}
+              </div>
+              <div style={{ padding: 10 }}>
+                <h4 style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--color-text-main, var(--color-text))', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</h4>
+                {item.brand && <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--color-text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.brand}</p>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default function AboutContent({ goodsItems }: { goodsItems?: AboutGoodsItem[] } = {}) {
   const { options, owner, site, archiveStats } = useThemeContext();
   const config = parseAboutConfig(options.page_about_config);
   const aboutMode = config.mode === 'markdown' ? 'markdown' : 'template';
@@ -136,6 +177,7 @@ export default function AboutContent() {
               ) : null}
             </div>
           </section>
+          <GoodsSection items={goodsItems} />
         </div>
       ) : (
         <div className="about-wrap about-page-body">
@@ -248,6 +290,8 @@ export default function AboutContent() {
             ))}
           </div>
         </section>
+
+        <GoodsSection items={goodsItems} />
         </div>
       )}
     </div>

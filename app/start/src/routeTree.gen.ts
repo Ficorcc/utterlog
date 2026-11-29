@@ -25,7 +25,6 @@ import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
 import { Route as LinksRouteImport } from './routes/links'
 import { Route as InstallRouteImport } from './routes/install'
 import { Route as GuestbookRouteImport } from './routes/guestbook'
-import { Route as GoodsRouteImport } from './routes/goods'
 import { Route as GoRouteImport } from './routes/go'
 import { Route as GamesRouteImport } from './routes/games'
 import { Route as FriendsRouteImport } from './routes/friends'
@@ -304,11 +303,6 @@ const InstallRoute = InstallRouteImport.update({
 const GuestbookRoute = GuestbookRouteImport.update({
   id: '/guestbook',
   path: '/guestbook',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const GoodsRoute = GoodsRouteImport.update({
-  id: '/goods',
-  path: '/goods',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GoRoute = GoRouteImport.update({
@@ -1359,7 +1353,6 @@ export interface FileRoutesByFullPath {
   '/friends': typeof FriendsRoute
   '/games': typeof GamesRoute
   '/go': typeof GoRoute
-  '/goods': typeof GoodsRoute
   '/guestbook': typeof GuestbookRoute
   '/install': typeof InstallRoute
   '/links': typeof LinksRoute
@@ -1577,7 +1570,6 @@ export interface FileRoutesByTo {
   '/friends': typeof FriendsRoute
   '/games': typeof GamesRoute
   '/go': typeof GoRoute
-  '/goods': typeof GoodsRoute
   '/guestbook': typeof GuestbookRoute
   '/install': typeof InstallRoute
   '/links': typeof LinksRoute
@@ -1796,7 +1788,6 @@ export interface FileRoutesById {
   '/friends': typeof FriendsRoute
   '/games': typeof GamesRoute
   '/go': typeof GoRoute
-  '/goods': typeof GoodsRoute
   '/guestbook': typeof GuestbookRoute
   '/install': typeof InstallRoute
   '/links': typeof LinksRoute
@@ -2016,7 +2007,6 @@ export interface FileRouteTypes {
     | '/friends'
     | '/games'
     | '/go'
-    | '/goods'
     | '/guestbook'
     | '/install'
     | '/links'
@@ -2234,7 +2224,6 @@ export interface FileRouteTypes {
     | '/friends'
     | '/games'
     | '/go'
-    | '/goods'
     | '/guestbook'
     | '/install'
     | '/links'
@@ -2452,7 +2441,6 @@ export interface FileRouteTypes {
     | '/friends'
     | '/games'
     | '/go'
-    | '/goods'
     | '/guestbook'
     | '/install'
     | '/links'
@@ -2671,7 +2659,6 @@ export interface RootRouteChildren {
   FriendsRoute: typeof FriendsRoute
   GamesRoute: typeof GamesRoute
   GoRoute: typeof GoRoute
-  GoodsRoute: typeof GoodsRoute
   GuestbookRoute: typeof GuestbookRoute
   InstallRoute: typeof InstallRoute
   LinksRoute: typeof LinksRoute
@@ -2944,13 +2931,6 @@ declare module '@tanstack/react-router' {
       path: '/guestbook'
       fullPath: '/guestbook'
       preLoaderRoute: typeof GuestbookRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/goods': {
-      id: '/goods'
-      path: '/goods'
-      fullPath: '/goods'
-      preLoaderRoute: typeof GoodsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/go': {
@@ -4687,7 +4667,6 @@ const rootRouteChildren: RootRouteChildren = {
   FriendsRoute: FriendsRoute,
   GamesRoute: GamesRoute,
   GoRoute: GoRoute,
-  GoodsRoute: GoodsRoute,
   GuestbookRoute: GuestbookRoute,
   InstallRoute: InstallRoute,
   LinksRoute: LinksRoute,
