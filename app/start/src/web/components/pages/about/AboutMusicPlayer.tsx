@@ -114,14 +114,17 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
             animation: p.playing ? 'vinyl-spin 10s linear infinite' : 'none',
           }}
         >
-          {/* 中心封面 */}
-          <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: 88, height: 88, borderRadius: '50%', overflow: 'hidden', border: '3px solid rgba(255,255,255,0.08)' }}>
-            {cover ? (
-              <img src={cover} alt={song?.title || ''} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-            ) : (
-              <div style={{ width: '100%', height: '100%', background: '#1f2937', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <i className="fa-solid fa-music" style={{ color: '#4b5563', fontSize: 22 }} />
-              </div>
+          {/* 中心封面（图片加载失败时回退图标） */}
+          <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: 88, height: 88, borderRadius: '50%', overflow: 'hidden', border: '3px solid rgba(255,255,255,0.08)', background: '#1f2937' }}>
+            <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <i className="fa-solid fa-music" style={{ color: '#6b7280', fontSize: 22 }} />
+            </div>
+            {cover && (
+              <img
+                src={cover} alt={song?.title || ''}
+                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
+                onError={(e) => { e.currentTarget.style.display = 'none'; }}
+              />
             )}
           </div>
           {/* 中央播放/暂停按钮 */}
@@ -131,12 +134,15 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
             style={{
               position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
               width: 52, height: 52, borderRadius: '50%', cursor: 'pointer',
-              background: 'rgba(10,10,10,0.82)', border: 'none',
+              background: 'rgba(18,18,18,0.38)',
+              backdropFilter: 'blur(10px) saturate(1.3)',
+              WebkitBackdropFilter: 'blur(10px) saturate(1.3)',
+              border: '1px solid rgba(255,255,255,0.32)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              transition: 'background .2s', boxShadow: '0 4px 14px rgba(0,0,0,0.5)',
+              transition: 'background .2s', boxShadow: '0 4px 18px rgba(0,0,0,0.35)',
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(10,10,10,0.92)'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(10,10,10,0.82)'; }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(18,18,18,0.6)'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(18,18,18,0.38)'; }}
           >
             {p.playing
               ? <span style={{ display: 'flex', gap: 5 }} aria-hidden="true">
