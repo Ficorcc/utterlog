@@ -57,7 +57,7 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
 
   const ctrlBtn: React.CSSProperties = {
     background: 'none', border: 'none', cursor: 'pointer',
-    color: '#999', transition: 'all .3s', padding: 4,
+    color: 'var(--ap-sub)', transition: 'all .3s', padding: 4,
     display: 'flex', alignItems: 'center', justifyContent: 'center',
   };
 
@@ -67,9 +67,9 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
 
   return (
     <div style={{
-      background: 'radial-gradient(120% 120% at 50% 0%, #161616 0%, #0a0a0a 70%)',
+      background: 'var(--ap-card-bg)',
       borderRadius: 16, overflow: 'hidden',
-      border: '1px solid rgba(255,255,255,0.06)',
+      border: '1px solid var(--ap-card-border)',
     }}>
       <audio
         ref={p.audioRef}
@@ -154,23 +154,23 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
 
       {/* ── 歌名 / 艺人 ── */}
       <div style={{ textAlign: 'center', marginTop: 16, padding: '0 24px' }}>
-        <h4 style={{ margin: 0, color: '#eee', fontSize: 16, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <h4 style={{ margin: 0, color: 'var(--ap-title)', fontSize: 16, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {song?.title || '未选择歌曲'}
         </h4>
-        <p style={{ margin: '3px 0 0', color: '#888', fontSize: 13 }}>{song?.artist || ''}</p>
+        <p style={{ margin: '3px 0 0', color: 'var(--ap-sub)', fontSize: 13 }}>{song?.artist || ''}</p>
       </div>
 
       {/* ── 时间 + 进度 ── */}
       <div style={{ padding: '14px 26px 0' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', color: '#888', fontSize: 12, marginBottom: 6 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--ap-sub)', fontSize: 12, marginBottom: 6 }}>
           <span>{p.fmt(p.time)}</span>
           <span>{p.fmt(p.dur)}</span>
         </div>
         <div
           ref={progressBarRef} onClick={onBarClick}
-          style={{ height: 3, background: 'rgba(255,255,255,0.18)', borderRadius: 9999, cursor: 'pointer', position: 'relative' }}
+          style={{ height: 3, background: 'var(--ap-track)', borderRadius: 9999, cursor: 'pointer', position: 'relative' }}
         >
-          <div style={{ height: '100%', background: '#fff', borderRadius: 9999, width: `${pct}%` }} />
+          <div style={{ height: '100%', background: 'var(--ap-fill)', borderRadius: 9999, width: `${pct}%` }} />
           <div
             onClick={onBarClick} onMouseDown={onDragStart}
             onTouchStart={onDragStartTouch}
@@ -201,25 +201,18 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
       </div>
 
       {/* ── 歌单列表 ── */}
-      <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', marginTop: 14, maxHeight: 180, overflowY: 'auto' }}>
+      <div style={{ borderTop: '1px solid var(--ap-list-border)', marginTop: 14, maxHeight: 180, overflowY: 'auto' }}>
         {(p.playlist || []).map((s: any, i: number) => (
           <div
             key={s.id || i}
+            className={`about-player-row${i === p.idx ? ' active' : ''}`}
             onClick={() => { if (i !== p.idx) { p.setIdx?.(i); setTimeout(() => p.toggle(), 0); } }}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 10,
-              padding: '8px 20px', cursor: 'pointer',
-              background: i === p.idx ? 'rgba(255,255,255,0.08)' : 'transparent',
-              transition: 'background .2s',
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = i === p.idx ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.04)'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = i === p.idx ? 'rgba(255,255,255,0.08)' : 'transparent'; }}
           >
-            <span style={{ fontSize: 11, color: '#666', width: 18 }}>{String(i + 1).padStart(2, '0')}</span>
-            <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12.5, color: i === p.idx ? '#fff' : '#aaa' }}>
+            <span style={{ fontSize: 11, color: 'var(--ap-row-sub)', width: 18 }}>{String(i + 1).padStart(2, '0')}</span>
+            <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12.5, color: i === p.idx ? 'var(--ap-title)' : 'var(--ap-row)' }}>
               {s.title}
             </span>
-            <span style={{ fontSize: 11, color: '#666', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '30%' }}>{s.artist}</span>
+            <span style={{ fontSize: 11, color: 'var(--ap-row-sub)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '30%' }}>{s.artist}</span>
           </div>
         ))}
       </div>
