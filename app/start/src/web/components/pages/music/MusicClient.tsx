@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { usePlayer } from './hooks/usePlayer';
+import { notifyAudioPlaying, onOtherAudioPlaying } from './player-singleton';
 
 /* ━━━ 5 套播放器主题 ━━━ */
 type PlayerTheme = 'netease' | 'qq' | 'kugou' | 'dark';
@@ -119,6 +120,14 @@ const D_LINE_H = 48;
 export default function MusicPage({ initialItems }: { boot?: unknown; initialItems?: any[] } = {}) {
   const p = usePlayer(initialItems);
   const [isDragging, setIsDragging] = useState(false);
+  // 全局单实例：本实例播放时通知其余播放器暂停；反之亦然（跨标签页同源生效）
+  const instanceId = useRef(`mc-${Math.random().toString(36).slice(2, 10)}`).current;
+  const pauseRef = useRef(p.pause);
+  pauseRef.current = p.pause;
+  useEffect(() => onOtherAudioPlaying(instanceId, () => pauseRef.current()), [instanceId]);
+  useEffect(() => {
+    if (p.playing) notifyAudioPlaying(instanceId);
+  }, [p.playing, instanceId]);
   const [winW, setWinW] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
   const [showPlaylist, setShowPlaylist] = useState(false);
   const [showSearch, setShowSearch] = useState(false);

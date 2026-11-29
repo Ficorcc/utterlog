@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { usePlayer } from '../music/hooks/usePlayer';
+import { notifyAudioPlaying, onOtherAudioPlaying } from '../music/player-singleton';
 
 /**
  * 关于页「最近喜欢」内嵌播放器 —— 音乐页播放器的紧凑版。
@@ -12,6 +13,14 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
   const p = usePlayer(items);
   const progressBarRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
+  // 全局单实例协调（与音乐页播放器互斥）
+  const instanceId = useRef(`about-${Math.random().toString(36).slice(2, 10)}`).current;
+  const pauseRef = useRef(p.pause);
+  pauseRef.current = p.pause;
+  useEffect(() => onOtherAudioPlaying(instanceId, () => pauseRef.current()), [instanceId]);
+  useEffect(() => {
+    if (p.playing) notifyAudioPlaying(instanceId);
+  }, [p.playing, instanceId]);
 
   const song = p.song;
   const cover = song?.cover || '';
