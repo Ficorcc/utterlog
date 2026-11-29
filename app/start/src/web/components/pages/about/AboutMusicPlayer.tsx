@@ -110,14 +110,10 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
           style={{
             position: 'absolute', inset: 0, borderRadius: '50%', cursor: 'pointer',
             background: 'repeating-radial-gradient(circle at center, #101010 0 3px, #1b1b1b 3px 5px)',
-            boxShadow: '0 18px 50px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(255,255,255,0.05)',
+            boxShadow: 'inset 0 0 0 10px #b91c1c, 0 18px 50px rgba(0,0,0,0.45)',
             animation: p.playing ? 'vinyl-spin 10s linear infinite' : 'none',
           }}
         >
-          {/* 边框高光素材 */}
-          <div style={{ position: 'absolute', inset: -6, pointerEvents: 'none' }}>
-            <img src="/images/music/record-border.png" alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-          </div>
           {/* 中心封面 */}
           <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: 88, height: 88, borderRadius: '50%', overflow: 'hidden', border: '3px solid rgba(255,255,255,0.08)' }}>
             {cover ? (
