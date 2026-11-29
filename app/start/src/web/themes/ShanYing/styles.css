@@ -293,8 +293,13 @@ html[data-theme='ShanYing'] .sy-header[data-scrolled='1'] {
   /* 同理对称化：原来 8/6，站名偏右 1px */
   padding-inline: 7px;
   /* 滚动后垂直高度 +20%（62 → 74.4px），负下边距同步补偿
-     （18 + 74.4 - 92.4 = 0），避免 sticky 占位变化顶动下方内容 */
+     （18 + 74.4 - 92.4 = 0），避免 sticky 占位变化顶动下方内容。
+     头部是 .sy-main（flex 容器）的子项，flex-shrink:1 会在容器空间
+     不足时把设置好的 height 压回去——flex-shrink:0 + flex-basis
+     把高度钉死。 */
   height: 74.4px;
+  flex-shrink: 0;
+  flex-basis: 74.4px;
   margin-bottom: -92.4px;
 }
 
@@ -5187,6 +5192,7 @@ html[data-theme='ShanYing'] .sy-auth-menu-item:hover i {
     width: calc(100% - 36px);
     /* 手机滚动后高度同样 +20%（56 → 67.2px），负边距同步补偿 */
     height: 67.2px;
+    flex-basis: 67.2px;
     margin-bottom: -85.2px;
   }
 
