@@ -210,7 +210,7 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
           <div
             key={s.id || i}
             className={`about-player-row${i === p.idx ? ' active' : ''}`}
-            onClick={() => { if (i !== p.idx) { p.setIdx?.(i); setTimeout(() => p.toggle(), 0); } }}
+            onClick={() => { if (i !== p.idx) p.play?.(i); }}
           >
             <span style={{ fontSize: 11, color: 'var(--ap-row-sub)', width: 18 }}>{String(i + 1).padStart(2, '0')}</span>
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12.5, color: i === p.idx ? 'var(--ap-title)' : 'var(--ap-row)' }}>

@@ -388,7 +388,7 @@ export function usePlayer(initialItems?: any[]): SkinProps {
   return {
     playlist, idx, song, playing, time, dur, lrc, lrcIdx, loading, pct,
     volume, mode, playlists, activePlaylistId,
-    play, pause, toggle, prev, next, seek, changeVolume, cycleMode,
+    play, pause, toggle, prev, next, seek, changeVolume, cycleMode, setIdx,
     switchPlaylist, loadMusic,
     showSearch, setShowSearch, keyword, setKeyword, results, searching, searchPlatform, setSearchPlatform, doSearch, addResult,
     skin, setSkin,
