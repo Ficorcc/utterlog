@@ -246,7 +246,28 @@ export default function AboutContent({ goodsItems }: { goodsItems?: AboutGoodsIt
           </div>
         </section>
 
-        <section className="about-section">
+                <section className="about-section">
+          <div className="about-section-head">
+            <i className="fa-sharp fa-light fa-timeline-arrow" aria-hidden="true" />
+            <h3>站点更新记录</h3>
+          </div>
+          <div className="about-timeline">
+            {updates.map((item, index) => (
+              <article className="about-timeline-item" key={`${item.date}-${item.title}-${index}`}>
+                <time>{item.date}</time>
+                <div>
+                  {item.type && <span>{item.type}</span>}
+                  <h4>{item.title}</h4>
+                  {item.description && <p>{item.description}</p>}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <GoodsSection items={goodsItems} />
+
+<section className="about-section">
           <div className="about-section-head">
             <i className="fa-sharp fa-light fa-music" aria-hidden="true" />
             <h3>最近喜欢</h3>
@@ -271,27 +292,6 @@ export default function AboutContent({ goodsItems }: { goodsItems?: AboutGoodsIt
             })}
           </div>
         </section>
-
-        <section className="about-section">
-          <div className="about-section-head">
-            <i className="fa-sharp fa-light fa-timeline-arrow" aria-hidden="true" />
-            <h3>站点更新记录</h3>
-          </div>
-          <div className="about-timeline">
-            {updates.map((item, index) => (
-              <article className="about-timeline-item" key={`${item.date}-${item.title}-${index}`}>
-                <time>{item.date}</time>
-                <div>
-                  {item.type && <span>{item.type}</span>}
-                  <h4>{item.title}</h4>
-                  {item.description && <p>{item.description}</p>}
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <GoodsSection items={goodsItems} />
         </div>
       )}
     </div>
