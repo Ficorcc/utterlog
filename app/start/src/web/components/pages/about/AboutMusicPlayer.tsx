@@ -92,7 +92,7 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
         {/* 唱臂：右上轴点，播放时落针到唱片上 */}
         <motion.div
           initial={false}
-          animate={{ rotate: p.playing ? 24 : 6 }}
+          animate={{ rotate: p.playing ? 30 : 14 }}
           transition={{ type: 'spring', stiffness: 80, damping: 12 }}
           style={{
             position: 'absolute', top: -22, right: -18, zIndex: 5,

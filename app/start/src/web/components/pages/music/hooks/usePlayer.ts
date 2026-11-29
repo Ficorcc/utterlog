@@ -363,7 +363,11 @@ export function usePlayer(initialItems?: any[]): SkinProps {
   const modeLabel: Record<PlayMode, string> = { order: '顺序', random: '随机', single: '单曲' };
 
   const onTimeUpdate = useCallback(() => setTime(audioRef.current?.currentTime || 0), []);
-  const onLoadedMetadata = useCallback(() => setDur(audioRef.current?.duration || 0), []);
+  const onLoadedMetadata = useCallback(() => {
+    // 部分 mp3（流式编码）metadata 会给出 Infinity，进度条和时间显示都要防护
+    const duration = audioRef.current?.duration || 0;
+    setDur(Number.isFinite(duration) ? duration : 0);
+  }, []);
 
   // Sync to global store for cross-page playback
   const globalStore = useMusicStore();
