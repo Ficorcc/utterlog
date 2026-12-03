@@ -294,6 +294,8 @@ function buildFeedHtmlPage(opts: Record<string, string>, posts: Record<string, u
   const channelTitle = String(opts.site_title || 'Utterlog').trim() || 'Utterlog';
   const channelDescription = String(opts.site_description || opts.seo_default_description || channelTitle).trim();
   const feedAuthor = String(posts.find((post) => String(post.author_name || '').trim())?.author_name || '').trim() || channelTitle;
+  const rssHref = site ? `${site}/feed` : '/feed';
+  const atomHref = site ? `${site}/atom.xml` : '/atom.xml';
   const permalink = opts.permalink_structure || '/posts/%postname%';
   const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
     year: 'numeric', month: '2-digit', day: '2-digit',
@@ -320,6 +322,11 @@ function buildFeedHtmlPage(opts: Record<string, string>, posts: Record<string, u
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${xmlEscape(channelTitle)} · RSS 订阅</title>
+<!-- 2026-12-03：补 RSS/Atom 的 alternate 声明。阅读器（FreshRSS / SimplePie）
+     拿到 HTML 预览页时，会顺着 rel=alternate 找到真正的 Feed 地址；
+     之前这个声明缺失，FreshRSS 自动发现失败才报「A feed could not be found」。 -->
+<link rel="alternate" type="application/rss+xml" title="${xmlEscape(channelTitle)} · RSS" href="${xmlEscape(rssHref)}">
+<link rel="alternate" type="application/atom+xml" title="${xmlEscape(channelTitle)} · Atom" href="${xmlEscape(atomHref)}">
 <style>
 :root {
   --bg: #0a0a0a; --text: #eeeeee; --muted: #a3a3a3;
@@ -423,16 +430,70 @@ ${items}
 </html>`;
 }
 
+/* ── Accept 协商 ──────────────────────────────────────────────────────────
+ * 同一个地址要给两种内容：浏览器打开看 HTML 预览页，RSS 阅读器要 XML 本体。
+ *
+ * 2026-12-03：原来只用 `accept.includes('text/html')` 判断，Feed 阅读器全部
+ * 加不进来。FreshRSS / SimplePie 的默认 Accept 是
+ *   application/atom+xml, application/rss+xml, application/rdf+xml;q=0.9,
+ *   application/xml;q=0.8, text/xml;q=0.8, text/html;q=0.7, ..., 通配项;q=0.1
+ * text/html 只排到 q=0.7（明确排在 RSS 之后），我们却因为字符串里出现过
+ * "text/html" 就回了 HTML 预览页，阅读器解析不了 → 报
+ * 「A feed could not be found at `https://ficor.net/feed`; the status code is
+ * 200 and content-type is text/html; charset=utf-8」。
+ *
+ * 现在按 q 值比：text/html 的 q 不高于任何 XML 类型时就给 XML 本体。
+ *   · 浏览器（text/html,application/xhtml+xml,application/xml;q=0.9,通配;q=0.8）
+ *     → q 1 > 0.9，仍给 HTML 预览页；
+ *   · FreshRSS（application/rss+xml … text/html;q=0.7）→ 1 > 0.7，给 XML；
+ *   · curl / 脚本（通配项或 application/xml）→ 没有 text/html，给 XML。
+ */
+const FEED_XML_ACCEPT_TYPES = [
+  'application/atom+xml',
+  'application/rss+xml',
+  'application/rdf+xml',
+  'application/xml',
+  'text/xml',
+];
+
+function acceptQValue(accept: string, mediaType: string): number {
+  let best = -1;
+  for (const part of accept.split(',')) {
+    const [rawType, ...params] = part.split(';');
+    if (rawType.trim().toLowerCase() !== mediaType) continue;
+    let q = 1;
+    for (const param of params) {
+      const matched = /^\s*q\s*=\s*([0-9.]+)\s*$/i.exec(param);
+      if (matched) q = Number(matched[1]);
+    }
+    if (Number.isFinite(q)) best = Math.max(best, q);
+  }
+  return best;
+}
+
+/** 客户端是否「明确更想看 HTML」——只有 HTML 的 q 严格高于 XML 时才算。 */
+export function acceptPrefersHtml(accept: string): boolean {
+  const htmlQ = acceptQValue(accept, 'text/html');
+  // 根本没提 text/html（如 curl 的 */*、脚本的 application/xml）→ 一律给 XML
+  if (htmlQ < 0) return false;
+  const xmlQ = Math.max(...FEED_XML_ACCEPT_TYPES.map((type) => acceptQValue(accept, type)));
+  // 显式声明过 XML 类型：按 q 值比，同权重也以 Feed 为准（阅读器优先被照顾）
+  if (xmlQ >= 0) return htmlQ > xmlQ;
+  // 只声明了 text/html（可能带通配）：HTML 不低于通配权重就给预览页
+  const anyQ = acceptQValue(accept, '*/*');
+  return anyQ < 0 ? true : htmlQ >= anyQ;
+}
+
 export async function publicFeedResponse(request: Request) {
   const opts: Record<string, string> = await optionMap(false).catch(() => ({}));
   const [posts, siteUpdatedAt] = await Promise.all([
     loadPublishedPostsForFeed(rssItemLimit(opts)),
     loadSiteUpdatedAt(),
   ]);
-  // 同一个地址两种形态：浏览器直接打开（Accept 含 text/html）时返回
+  // 同一个地址两种形态：浏览器直接打开（Accept 更偏向 text/html）时返回
   // 主题风格的预览页；RSS 阅读器与脚本按 Accept 拿到 XML 本体。
   const accept = request.headers.get('accept') || '';
-  if (accept.includes('text/html')) {
+  if (acceptPrefersHtml(accept)) {
     return new Response(buildFeedHtmlPage(opts, posts), {
       headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300, must-revalidate' },
     });
