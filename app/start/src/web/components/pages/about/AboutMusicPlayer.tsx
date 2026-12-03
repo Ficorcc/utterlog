@@ -36,10 +36,13 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
       p.seek(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)));
     }
   };
-  const onDragMove = (e: MouseEvent | TouchEvent) => {
+  // 2026-12-03：原来写的是 DOM 的 `MouseEvent | TouchEvent`（lib.dom 全局类型），
+  // 但调用处传的是 React 合成事件（React.TouchEvent<HTMLDivElement>），两者不兼容
+  // → TS2345。改成 React 事件类型后，touches[0].clientX / clientX 都能直接取到。
+  const onDragMove = (e: React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLDivElement>) => {
     if (!progressBarRef.current) return;
     const rect = progressBarRef.current.getBoundingClientRect();
-    const x = 'touches' in e ? e.touches[0].clientX : e.clientX;
+    const x = 'touches' in e ? (e.touches[0]?.clientX ?? 0) : e.clientX;
     p.seek(Math.max(0, Math.min(1, (x - rect.left) / rect.width)));
   };
   const onDragEnd = () => setIsDragging(false);

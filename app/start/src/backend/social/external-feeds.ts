@@ -2,6 +2,18 @@ import { exec, many, nowUnix, one } from '../db/helpers';
 import { table } from '../config';
 
 /**
+ * exec 返回 postgres 的 RowList，直接当 { count } 断言会被 TS 判成
+ * 「类型重叠不足」（TS2352）。仓库里其它地方（routes/compat.ts、routes/ai.ts、
+ * analytics/rollup.ts）都用同一个 rowsChanged 读受影响行数，这里保持一致。
+ */
+function rowsChanged(result: unknown): number {
+  if (result && typeof result === 'object' && 'count' in result) {
+    return Number((result as { count?: number }).count || 0);
+  }
+  return 0;
+}
+
+/**
  * 外部 JSON 聚合源抓取器（lilog / 允赫聚合）。
  *
  * 两站响应字段不同，这里做自适应映射：
@@ -95,7 +107,7 @@ export async function runExternalFeedFetch() {
            values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (source_id, guid) do nothing`,
           [source.id, item.title, item.link, item.description, item.pub_date, item.guid, item.site_name, now],
         ).catch(() => null);
-        if (changed && Number((changed as { count?: string }).count || 0) > 0) result.new_items++;
+        if (rowsChanged(changed) > 0) result.new_items++;
       }
       await exec(`update ${table('feed_external_sources')} set last_fetched_at = $1 where id = $2`, [now, source.id]).catch(() => {});
     } catch (err) {

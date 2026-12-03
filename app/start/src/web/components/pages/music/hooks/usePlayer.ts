@@ -39,6 +39,8 @@ interface SkinProps {
   cycleMode: () => void;
   switchPlaylist: (id: number) => void;
   loadMusic: () => void;
+  // 直接切到某一首（与 play(i) 不同：只改索引，不触发播放）
+  setIdx: (i: number) => void;
   // search
   showSearch: boolean;
   setShowSearch: (v: boolean) => void;
