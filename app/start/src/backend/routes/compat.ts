@@ -2159,7 +2159,10 @@ function siteOriginFromLink(link: unknown): string {
   try {
     const url = new URL(String(link || '').trim());
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
-    return url.origin;
+    // 归一到不带尾点的域名：尾点域名在 TLS 证书校验上过不去
+    const host = normalizeSiteHost(url.hostname);
+    if (!host) return '';
+    return `${url.protocol}//${host}/`;
   } catch {
     return '';
   }

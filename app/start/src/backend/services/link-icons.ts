@@ -48,8 +48,11 @@ const MAX_REDIRECTS = 3;
  * `redirect: 'manual'` 是这里的关键：交给 fetch 自动跟随的话，一个公网地址
  * 302 到 127.0.0.1 就绕过了入口处的校验 —— 这是最常见的 SSRF 写法。每一跳
  * 都重新过 assertPublicHttpUrl，才算真的挡住。
+ *
+ * `referer` 可选：有些站点把图标放在带防盗链的 CDN 上（校验 Referer 来源），
+ * 不带 Referer 直接 403。传站点自身地址作为 Referer 能把这批救回来。
  */
-async function fetchWithLimit(url: string, maxBytes: number, accept: string) {
+async function fetchWithLimit(url: string, maxBytes: number, accept: string, referer?: string) {
   let current = await assertPublicHttpUrl(url);
   let response: Response | null = null;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -60,6 +63,7 @@ async function fetchWithLimit(url: string, maxBytes: number, accept: string) {
         accept,
         // 有些站点对空 UA 直接 403
         'user-agent': 'Mozilla/5.0 (compatible; UtterlogBot/1.0; +https://utterlog.com/bot)',
+        ...(referer ? { referer } : {}),
       },
     });
     if (response.status < 300 || response.status >= 400) break;
@@ -128,7 +132,7 @@ export function extractIconCandidates(html: string, baseUrl: string): string[] {
 export async function fetchSiteIcon(siteUrl: string): Promise<Buffer | null> {
   const targets: string[] = [];
   try {
-    const page = await fetchWithLimit(siteUrl, MAX_HTML_BYTES, 'text/html,application/xhtml+xml');
+    const page = await fetchWithLimit(siteUrl, MAX_HTML_BYTES, 'text/html,application/xhtml+xml', siteUrl);
     if (page.contentType.includes('html')) {
       targets.push(...extractIconCandidates(page.bytes.toString('utf8'), page.finalUrl));
     }
@@ -143,7 +147,8 @@ export async function fetchSiteIcon(siteUrl: string): Promise<Buffer | null> {
 
   for (const target of targets.slice(0, 4)) {
     try {
-      const icon = await fetchWithLimit(target, MAX_ICON_BYTES, 'image/*');
+      // Referer 指向站点自身：图标常常放在带防盗链的第三方 CDN 上
+      const icon = await fetchWithLimit(target, MAX_ICON_BYTES, 'image/*', siteUrl);
       // 有的站点 404 页面返回 200 + HTML，扔进 sharp 只会报错，先按类型挡一道
       if (icon.contentType && !/image|octet-stream/i.test(icon.contentType)) continue;
       // sharp 不认 ICO，得先把里面最大的那张剥出来 —— /favicon.ico 是最主要的

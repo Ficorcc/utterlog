@@ -98,14 +98,38 @@ export function cachedFeedIcons(): Map<string, string> {
   return map;
 }
 
-/** 文章链接 → 站点根地址。外部聚合源只有 link，靠它反推站点。 */
+/**
+ * 文章链接 → 站点根地址。外部聚合源只有 link，靠它反推站点。
+ *
+ * 域名统一走 normalizeSiteHost 归一：**去掉结尾的点**。库里确实躺着
+ * `https://www.weiwenchao.com./3012.html` 这种带尾点的地址 —— 尾点域名在
+ * DNS 上等价，但 TLS 证书签的是不带尾点的名字，Bun 的 fetch 会直接判定
+ * 证书不匹配而失败（curl 却能通过），表现就是「明明能抓到却抓不到」。
+ */
 function siteUrlFromLink(link: string): string {
   try {
     const url = new URL(String(link || '').trim());
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
-    return url.origin;
+    const host = normalizeSiteHost(url.hostname);
+    if (!host) return '';
+    return `${url.protocol}//${host}/`;
   } catch {
     return '';
+  }
+}
+
+/** RSS 订阅里手填的 site_url 同样要归一（可能带尾点、可能只写了域名）。 */
+function normalizedSiteUrl(siteUrl: string): string {
+  const raw = String(siteUrl || '').trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+    const host = normalizeSiteHost(url.hostname);
+    if (!host) return '';
+    return `${url.protocol}//${host}/`;
+  } catch {
+    const host = normalizeSiteHost(raw);
+    return host ? `https://${host}/` : '';
   }
 }
 
@@ -128,10 +152,10 @@ export async function feedIconTargets(): Promise<FeedIconTarget[]> {
 
   const seen = new Map<string, FeedIconTarget>();
   for (const row of subs) {
-    const siteUrl = String(row.site_url || '').trim();
+    const siteUrl = normalizedSiteUrl(String(row.site_url || ''));
     const host = normalizeSiteHost(siteUrl);
     if (!host || seen.has(host)) continue;
-    seen.set(host, { host, siteUrl: siteUrl.startsWith('http') ? siteUrl : `https://${host}/`, source: 'rss' });
+    seen.set(host, { host, siteUrl, source: 'rss' });
   }
   for (const row of items) {
     const siteUrl = siteUrlFromLink(String(row.link || ''));
