@@ -14,10 +14,17 @@ set -euo pipefail
 # 2026-11-22 起应用主机迁到 45.143.233.55；195.245.241.137 已下线，
 # 47.83.251.61 只留作反代边缘。
 SERVER="${UTTERLOG_SERVER:-root@45.143.233.55}"
-KEY="${UTTERLOG_KEY:-/Volumes/文件/文稿/gentpan.pem}"
+# 密钥 2026-12-04 从 /Volumes/文件/文稿/gentpan.pem 挪到了 ~/.ssh/gentpan.pem
+# （原路径已不存在，脚本照旧会直接卡在 "Permission denied for bash"）。
+# 用 $HOME 展开而不是字面 ~ ：ssh -i 收到带引号的 ~ 时不会自己展开。
+KEY="${UTTERLOG_KEY:-$HOME/.ssh/gentpan.pem}"
 REMOTE_DIR="/opt/utterlog-v1.6.0"
-SSH_CMD="ssh -i $KEY -o BatchMode=yes"
-RSYNC_SSH="ssh -i $KEY -o BatchMode=yes"
+# SSH_CMD / RSYNC_SSH 是「命令字符串」，靠 shell 再拆词执行。变量展开发生在
+# 引号解析之后，所以这里不能直接写 "ssh -i \"$KEY\"" —— 展开后那些引号会变成
+# 路径里的字面字符。printf %q 才是字符串形态下的正确转义（带空格的路径也能用）。
+KEY_ESCAPED=$(printf '%q' "$KEY")
+SSH_CMD="ssh -i $KEY_ESCAPED -o BatchMode=yes"
+RSYNC_SSH="ssh -i $KEY_ESCAPED -o BatchMode=yes"
 
 MSG=""
 while getopts "m:" opt; do
