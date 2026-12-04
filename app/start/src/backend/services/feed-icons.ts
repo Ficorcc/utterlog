@@ -76,6 +76,28 @@ export function hasFeedIcon(host: string): boolean {
 }
 
 /**
+ * 同一站点的常见两种写法：带 www 与不带。
+ *
+ * 库里同一个人的博客常常两种写法都出现（聚合源给的链接和 RSS 里填的
+ * site_url 可能一个带 www 一个不带），而两者的可达性还可能不同 ——
+ * 实测 www.weiwenchao.com 可达、weiwenchao.com 从本机连不上。所以抓取时
+ * 哪个变体能用就用哪个，查找时两种写法互相认。
+ */
+export function hostVariants(host: string): string[] {
+  const clean = normalizeSiteHost(host);
+  if (!clean) return [];
+  return clean.startsWith('www.') ? [clean, clean.slice(4)] : [clean, `www.${clean}`];
+}
+
+/** 在本站缓存里找这个站点的图标（带 www 与不带都试），找到返回静态地址 */
+export function findFeedIcon(host: string): string {
+  for (const candidate of hostVariants(host)) {
+    if (hasFeedIcon(candidate)) return feedIconUrl(candidate);
+  }
+  return '';
+}
+
+/**
  * 已经抓到的图标清单：host → 本站地址。
  * 目录里存的文件名带了哈希，这里没法从文件名反推 host，改成读一份
  * index.json（host → file）来做映射。
@@ -185,7 +207,16 @@ export async function refreshFeedIcons(limit = 400): Promise<{
       const target = queue.shift();
       if (!target) return;
       try {
-        const webp = await fetchSiteIcon(target.siteUrl);
+        // 先按原地址抓；抓不到再试 www 变体（两个写法常有一个可达）
+        let webp = await fetchSiteIcon(target.siteUrl);
+        if (!webp) {
+          for (const variant of hostVariants(target.host)) {
+            if (variant === target.host) continue;
+            const protocol = target.siteUrl.startsWith('http') ? target.siteUrl.slice(0, target.siteUrl.indexOf(':')) : 'https';
+            webp = await fetchSiteIcon(`${protocol}://${variant}/`);
+            if (webp) break;
+          }
+        }
         if (!webp) {
           results.push({ host: target.host, siteUrl: target.siteUrl, ok: false, error: '未找到可用图标' });
           continue;

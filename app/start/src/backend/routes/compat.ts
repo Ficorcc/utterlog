@@ -9,7 +9,7 @@ import { config, table } from '../config';
 import { exec, intParam, many, nowUnix, one, pageParams } from '../db/helpers';
 import { optionValue } from '../db/options';
 import { createNotification } from '../services/notifications';
-import { feedIconUrl, hasFeedIcon, refreshFeedIcons } from '../services/feed-icons';
+import { findFeedIcon, refreshFeedIcons } from '../services/feed-icons';
 import { assertPublicHttpUrl, normalizePublicHttpUrl } from '../http/public-url';
 import { ephemeral } from '../store/ephemeral';
 import { appVersion } from '../system/metrics';
@@ -2180,7 +2180,8 @@ function decorateFeedRow(row: Record<string, unknown>) {
   const link = String(row.link || '');
   const siteUrl = String(row.site_url || '') || siteOriginFromLink(link);
   const host = normalizeSiteHost(siteUrl || link);
-  const iconUrl = host && hasFeedIcon(host) ? feedIconUrl(host) : '';
+  // www 与非 www 是同一个站点，图标只抓到其中一种写法时也要认出来
+  const iconUrl = host ? findFeedIcon(host) : '';
   return { ...row, site_url: siteUrl, icon_url: iconUrl };
 }
 
