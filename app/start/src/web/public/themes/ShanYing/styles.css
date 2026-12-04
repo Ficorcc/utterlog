@@ -293,16 +293,17 @@ html[data-theme='ShanYing'] .sy-header[data-scrolled='1'] {
   width: min(calc(var(--sy-frame) - 40px), calc(100% - 64px));
   /* 同理对称化：原来 8/6，站名偏右 1px */
   padding-inline: 7px;
-  /* 滚动后垂直高度 -20%（原 +20%：62 → 74.4px，现 74.4 → 59.52px）。
+  /* 滚动后垂直高度在原 +20% 基础上再缩 10%：
+     62 → 74.4px（+20%）→ 59.52px（-20%）→ 53.568px（再 -10%）。
      负下边距同步补偿，占位保持 -18px 不变（margin-bottom = -18 - height），
      避免 sticky 占位变化顶动下方内容。
      头部是 .sy-main（flex 容器）的子项，flex-shrink:1 会在容器空间
      不足时把设置好的 height 压回去——flex-shrink:0 + flex-basis
      把高度钉死。 */
-  height: 59.52px;
+  height: 53.568px;
   flex-shrink: 0;
-  flex-basis: 59.52px;
-  margin-bottom: -77.52px;
+  flex-basis: 53.568px;
+  margin-bottom: -71.568px;
 }
 
 html[data-theme='ShanYing'] .sy-header[data-scrolled='1']::before {
@@ -5193,10 +5194,10 @@ html[data-theme='ShanYing'] .sy-auth-menu-item:hover i {
 
   html[data-theme='ShanYing'] .sy-header[data-scrolled='1'] {
     width: calc(100% - 36px);
-    /* 手机滚动后高度同样 -20%（原 67.2px → 53.76px），负边距同步补偿 */
-    height: 53.76px;
-    flex-basis: 53.76px;
-    margin-bottom: -71.76px;
+    /* 手机滚动后高度同样再缩 10%：67.2 → 53.76 → 48.384px，负边距同步补偿 */
+    height: 48.384px;
+    flex-basis: 48.384px;
+    margin-bottom: -66.384px;
   }
 
   /* 手机上把次要按钮让给搜索与菜单，避免挤成一团 */
