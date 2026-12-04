@@ -125,7 +125,7 @@ export function extractIconCandidates(html: string, baseUrl: string): string[] {
 }
 
 /** 抓一个站点的图标并转成 WebP。全部失败时返回 null。 */
-async function fetchSiteIcon(siteUrl: string): Promise<Buffer | null> {
+export async function fetchSiteIcon(siteUrl: string): Promise<Buffer | null> {
   const targets: string[] = [];
   try {
     const page = await fetchWithLimit(siteUrl, MAX_HTML_BYTES, 'text/html,application/xhtml+xml');

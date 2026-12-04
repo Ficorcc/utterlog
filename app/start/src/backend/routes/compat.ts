@@ -1,5 +1,6 @@
 import { decodeJwt, jwtVerify, SignJWT } from 'jose';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { normalizeSiteHost } from '@shared/link-match';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { isIP } from 'node:net';
@@ -8,6 +9,7 @@ import { config, table } from '../config';
 import { exec, intParam, many, nowUnix, one, pageParams } from '../db/helpers';
 import { optionValue } from '../db/options';
 import { createNotification } from '../services/notifications';
+import { feedIconUrl, hasFeedIcon, refreshFeedIcons } from '../services/feed-icons';
 import { assertPublicHttpUrl, normalizePublicHttpUrl } from '../http/public-url';
 import { ephemeral } from '../store/ephemeral';
 import { appVersion } from '../system/metrics';
@@ -2152,6 +2154,33 @@ function startOfTodayUnix() {
   return Math.floor(d.getTime() / 1000);
 }
 
+/** 文章链接 → 站点根地址。外部聚合源只给 link，站点地址要靠它反推。 */
+function siteOriginFromLink(link: unknown): string {
+  try {
+    const url = new URL(String(link || '').trim());
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    return url.origin;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 给订阅条目补齐站点地址和图标。
+ *
+ * - site_url：RSS 源本来就有；外部聚合源没有，用文章链接的 origin 补上，
+ *   否则前台连外部 favicon 服务都无从回退；
+ * - icon_url：服务端抓回来并缓存到本站的站点图标；没抓到就留空，
+ *   前台继续用首字母色块 / 外部 favicon 服务兜底。
+ */
+function decorateFeedRow(row: Record<string, unknown>) {
+  const link = String(row.link || '');
+  const siteUrl = String(row.site_url || '') || siteOriginFromLink(link);
+  const host = normalizeSiteHost(siteUrl || link);
+  const iconUrl = host && hasFeedIcon(host) ? feedIconUrl(host) : '';
+  return { ...row, site_url: siteUrl, icon_url: iconUrl };
+}
+
 export async function socialFeedTimeline(userId: number, query: URLSearchParams) {
   const page = Math.max(1, intParam(query.get('page') || undefined, 1));
   const perPage = Math.min(500, Math.max(1, intParam(query.get('per_page') || undefined, 20)));
@@ -2183,7 +2212,7 @@ export async function socialFeedTimeline(userId: number, query: URLSearchParams)
   // RSS 先入 map 占位 → 天然 RSS 优先；同归一化 link 的外部条目被丢弃
   const merged = dedupeFeedRows([...rssRows, ...externalRows], perPage, (page - 1) * perPage);
   return {
-    rows: merged.rows,
+    rows: merged.rows.map(decorateFeedRow),
     meta: { total: merged.total, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(merged.total / perPage)) },
   };
 }
@@ -2253,6 +2282,11 @@ export function startSocialFeedFetch(force: boolean) {
     started = true;
     feedFetchProgress = { ...emptyFeedFetchProgress(), running: true, force, started_at: nowUnix(), message: '准备刷新订阅' };
     void runFeedFetch({ limit: force ? 0 : 100, force, trackProgress: true, cleanupOrphans: force }).catch(recordFeedFetchFailure);
+    // 站点图标跟着补齐：订阅源和外部聚合源里新出现的站点，第一次见到时抓一次。
+    // 异步跑，不占用刷新任务本身的时间。
+    void refreshFeedIcons().catch((err) => {
+      console.error('[feed-icons] refresh failed:', err);
+    });
   }
   return { started, ...feedFetchStatus() };
 }

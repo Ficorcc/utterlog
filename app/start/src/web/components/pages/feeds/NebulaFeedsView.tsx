@@ -20,6 +20,8 @@ interface FeedItem {
   site_url?: string;
   sourceName?: string;
   sourceUrl?: string;
+  /** 服务端抓回来并缓存到本站的站点图标（/uploads/feed-icons/…） */
+  iconUrl?: string;
 }
 
 type ViewMode = 'grid' | 'list';
@@ -139,6 +141,7 @@ export default function NebulaFeedsView() {
         pubDate: item.pub_date,
         sourceName: item.site_name,
         sourceUrl: item.site_url,
+        iconUrl: item.icon_url,
       }));
       setItems((prev) => (reset ? mapped : [...prev, ...mapped]));
       setPage(targetPage);
@@ -186,7 +189,10 @@ export default function NebulaFeedsView() {
     const siteUrl = item.sourceUrl || item.site_url || '';
     const color = getSourceColor(name);
     const date = item.pubDate || item.pub_date || '';
-    const favicon = siteUrl ? siteFaviconUrl(siteUrl) : '';
+    // 优先用服务端抓回来、缓存到本站的站点图标；抓不到才退到外部 favicon 服务
+    const localIcon = item.iconUrl || '';
+    const fallbackIcon = siteUrl ? siteFaviconUrl(siteUrl) : '';
+    const favicon = localIcon || fallbackIcon;
     const initial = name ? name[0].toUpperCase() : '?';
     const showInitial = !favicon || !faviconLoaded[i];
     const desc = stripTags(item.description || '');
@@ -206,7 +212,16 @@ export default function NebulaFeedsView() {
               src={favicon}
               alt=""
               onLoad={() => setFaviconLoaded(prev => ({ ...prev, [i]: true }))}
-              onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
+              onError={e => {
+                              const img = e.currentTarget;
+                              // 本地图标挂了先换外部服务再试一次；还不行才隐藏，露出首字母色块
+                              if (img.dataset.fallback !== '1' && fallbackIcon && img.src !== fallbackIcon) {
+                                img.dataset.fallback = '1';
+                                img.src = fallbackIcon;
+                                return;
+                              }
+                              img.style.display = 'none';
+                            }}
             />
           )}
         </div>

@@ -1,5 +1,6 @@
 import { optionValue } from '../db/options';
 import { recordFeedFetchFailure, runFeedFetch } from '../routes/compat';
+import { refreshFeedIcons } from '../services/feed-icons';
 import { runExternalFeedFetch } from './external-feeds';
 
 const initialDelayMs = 60 * 1000;
@@ -25,6 +26,14 @@ export function startFeedFetchCron() {
       if (external.failed > 0) console.error('[external-feeds] partial failure:', external.errors);
     } catch (err) {
       console.error('[external-feeds] cron failed:', err);
+    }
+    // 站点图标补齐：订阅源和外部聚合源里出现的站点，第一次见到时抓一次并缓存。
+    // 已经抓过的会跳过，所以这里只是增量。
+    try {
+      const icons = await refreshFeedIcons();
+      if (icons.ok > 0) console.log(`[feed-icons] 抓取 ${icons.ok} 个站点图标，失败 ${icons.failed}`);
+    } catch (err) {
+      console.error('[feed-icons] cron failed:', err);
     } finally {
       setTimeout(run, await refreshIntervalMs()).unref();
     }
