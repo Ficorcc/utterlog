@@ -1,7 +1,7 @@
 {
   "name": "utterlog-bun",
-  "version": "1.6.0",
-  "packageManager": "bun@1.4.0",
+  "version": "3.0.0",
+  "packageManager": "bun@1.4.5",
   "private": true,
   "type": "module",
   "imports": {
@@ -16,37 +16,35 @@
   "scripts": {
     "dev": "bun run app/start/src/backend/index.ts",
     "start": "NODE_ENV=production bun run app/start/src/backend/index.ts",
-    "server:dev": "bun run app/start/src/backend/index.ts",
-    "server:check": "cd app/start && bunx tsc -p tsconfig.json --noEmit",
-    "test:server": "JWT_SECRET=test-secret-for-server-tests bun test app/start/test",
+    "test:server": "JWT_SECRET=test-secret-for-server-tests bun test --isolate app/start/test",
     "test:integration": "UTTERLOG_INTEGRATION_DB=1 JWT_SECRET=test-secret-for-server-tests bun test app/start/test/comments-service.integration.test.ts",
+    "test:restore": "UTTERLOG_RESTORE_INTEGRATION_DB=1 JWT_SECRET=test-secret-for-server-tests bun test app/start/test/backup-restore.integration.test.ts",
     "audit:api": "bun scripts/audit-api-coverage.ts",
     "smoke:api": "bash scripts/api-smoke-test.sh",
     "build:web": "cd app/start && bun run sync:themes",
     "build:admin": "cd app/admin && bun run build",
     "build": "bun run build:admin && bun run start:build",
-    "check": "bun run server:check && bun run start:check",
+    "check": "cd app/start && bun run check",
     "verify": "bun run check && bun run build && bun run test:server && bun run audit:api",
     "start:dev": "cd app/start && bun run dev",
-    "start:build": "cd app/start && bun run build",
-    "start:check": "cd app/start && bun run check"
+    "start:build": "cd app/start && bun run build"
   },
   "dependencies": {
-    "@simplewebauthn/server": "^13.3.2",
-    "jose": "^6.2.3",
-    "nodemailer": "^9.0.1",
-    "postgres": "^3.4.9",
-    "react": "^19.2.7",
-    "react-dom": "^19.2.7",
-    "sharp": "^0.35.2",
-    "zod": "^4.4.3"
+    "@simplewebauthn/server": "^14.1.0",
+    "jose": "^6.2.18",
+    "nodemailer": "^10.6.1",
+    "postgres": "^4.1.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/bun": "^1.3.14",
-    "@types/node": "^26.0.1",
-    "@types/nodemailer": "^8.0.1",
-    "@types/react": "^19.2.17",
-    "@types/react-dom": "^19.2.3",
+    "@types/bun": "^1.4.5",
+    "@types/node": "^26.6.6",
+    "@types/nodemailer": "^8.0.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
     "typescript": "^7.0.2"
   }
 }

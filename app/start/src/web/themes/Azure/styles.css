@@ -1,3 +1,9 @@
+/* 引入主题基线（页面标题 / 图片系统 / 灯箱 / 友链 / 足迹页 / 嵌入卡片等）。
+   构建期由 sync-theme-styles.mjs 展开成真实内容，产出仍是单文件、零额外请求。
+   基线整包在 @layer blog-base 内，本文件后面任何未分层的规则都能直接覆盖它，
+   不需要 [data-theme="Azure"] 前缀。不想要这套基线可以直接删掉这一行。 */
+@import "../_base/blog-components.css";
+
 /* Azure Theme Styles */
 
 /* Navigation dropdown */
@@ -88,10 +94,31 @@
   top: 0;
   z-index: 50;
   padding-right: 10px;
-  background: rgba(255, 255, 255, 0.97);
+  /* 停在顶部时是实心白 —— 那会儿 header 跟页面顶端连成一片，
+     透明反而显得没边界。滚起来才转成半透明（见下面的 [data-scrolled]）。 */
+  background: #fff;
   border-bottom: 1px solid var(--color-border);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  /* 磨砂常驻，只让 background 过渡。
+     backdrop-filter 从 none 变到 blur() 是跳变、没法补间，滚动那一下会
+     「啪」地糊一层；让它一直挂着，不透明时本来也看不出效果，
+     变透明的瞬间磨砂就自然显形了。
+
+     **先 webkit 后标准。** CSS 压缩器会把两条认作重复只留后写的那条，
+     反过来写产物里就只剩前缀版，而 Chrome 只认标准属性。 */
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: blur(16px) saturate(1.6);
+  transition: background 0.28s ease, border-color 0.28s ease;
+}
+/* 滚动之后：透出底下的内容。
+   0.62 是权衡出来的 —— 再低文字对比度就不够了（导航是 13px 细字，
+   底下滚过深色封面图时会发飘），saturate 把透出的颜色提一点，
+   不至于灰蒙蒙。 */
+[data-theme="Azure"] .azure-header[data-scrolled] {
+  background: rgba(255, 255, 255, 0.62);
+  border-bottom-color: rgba(0, 0, 0, 0.06);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="Azure"] .azure-header { transition: none; }
 }
 [data-theme="Azure"] .azure-header-inner {
   position: relative;
@@ -134,7 +161,9 @@
   overflow: hidden;
   color: var(--color-primary);
   font-size: 20px;
-  font-weight: 700;
+  /* 400 = 常规字重。阿里妈妈方圆体是可变字体，权重轴 200–700，这里取哪个
+     值它就渲染哪档 —— 原来是 700，也就是这个字体的上限。 */
+  font-weight: 400;
   line-height: 1.2;
   letter-spacing: 0;
   text-overflow: ellipsis;
@@ -207,7 +236,16 @@
   display: none;
   min-width: 120px;
   padding: 6px 0;
-  background: var(--color-bg-card);
+  /* 磨砂，跟 header 本身同一套观感（header 用的是 blur(12px)）。
+     原来是不透明的 --color-bg-card，一块实心白板压在页面上，
+     跟半透明的 header 接不上。
+
+     **两条声明的顺序不能反：先 webkit 后标准。** CSS 压缩器会把它认作
+     重复声明只留后写的那条 —— 反过来写的话产物里只剩前缀版，
+     而 Chrome 只认标准属性，磨砂直接失效。全屏遮罩那处踩过这个坑。 */
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  background: color-mix(in srgb, var(--color-bg-card, #fff) 82%, transparent);
   border: 1px solid var(--color-border);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
   transform: translateX(-50%);
@@ -453,77 +491,14 @@
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
 }
-[data-theme="Azure"] .azure-hero-tabs,
+
+/* 侧栏和社交栏的右侧分隔线。
+   这两个选择器原本和 .azure-hero-tabs 共用一条规则，删 hero tabs 时把整条
+   规则一起删掉了 —— tabs 是没了，但侧栏的右边框是它自己的，被误伤。 */
 [data-theme="Azure"] .azure-social-cell,
 [data-theme="Azure"] .azure-sidebar-cell {
   border-right: 1px solid var(--color-border);
-}
-[data-theme="Azure"] .azure-hero-tabs-inner {
-  display: flex;
-  flex-direction: column;
-  height: var(--azure-hero-height, 280px);
-}
-[data-theme="Azure"] .azure-hero-tab {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  flex: 1;
-  min-height: 44px;
-  padding: 0 16px;
-  color: #555;
-  font-size: 14px;
-  line-height: 1.2;
-  text-align: left;
-  text-decoration: none;
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--color-border);
-  cursor: pointer;
-  transition: color 0.15s, background 0.15s;
-}
-[data-theme="Azure"] .azure-hero-tab:last-child {
-  border-bottom: 0;
-}
-[data-theme="Azure"] .azure-hero-tab:hover {
-  color: var(--color-primary);
-  background: #f8fbff;
-}
-[data-theme="Azure"] .azure-hero-tab.active {
-  color: #fff;
-  background: var(--color-primary);
-}
-[data-theme="Azure"] .azure-hero-tab.active:hover {
-  color: #fff;
-  background: var(--color-primary);
-}
-[data-theme="Azure"] .azure-hero-tab:disabled {
-  cursor: default;
-  opacity: 0.65;
-}
-[data-theme="Azure"] .azure-hero-tab-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-[data-theme="Azure"] .azure-hero-tab-count {
-  color: inherit;
-  opacity: 0.72;
-}
-[data-theme="Azure"] .azure-hero-tab-icon {
-  flex-shrink: 0;
-  margin-left: 12px;
-  font-size: 22px;
-  opacity: 0.6;
-  transition: font-size 0.15s, opacity 0.15s, color 0.15s;
-}
-[data-theme="Azure"] .azure-hero-tab.active .azure-hero-tab-icon {
-  color: #fff;
-  font-size: 26px;
-  opacity: 1;
-}
-[data-theme="Azure"] .azure-hero-panel {
+}[data-theme="Azure"] .azure-hero-panel {
   position: relative;
   z-index: 1;
   min-width: 0;
@@ -532,16 +507,30 @@
 [data-theme="Azure"] .azure-hero {
   position: relative;
   overflow: hidden;
+  /* 满宽 + 固定高。**不要写 aspect-ratio + max-height** —— 两者同时生效时
+     浏览器会按 max-height 反推宽度（420 × 16/9 ≈ 747px），banner 就只占
+     左边一截、右边一大片空白。比例是「出图规格」，不是显示约束：图按
+     16:9 出，这里固定高度，由 .azure-hero-cover 的 object-fit:cover 裁切。 */
+  width: 100%;
+  height: 420px;
 }
 [data-theme="Azure"] .azure-hero-link {
   position: relative;
   display: block;
   color: inherit;
   text-decoration: none;
+  /* 撑满 .azure-hero —— 它夹在 hero 和封面图中间，不给高度的话图片的
+     height:100% 会参照它的内容高（图片原始比例算出的 845px），
+     结果图片没被压到 420，只是被 hero 的 overflow 裁掉下半截。 */
+  height: 100%;
 }
 [data-theme="Azure"] .azure-hero-cover {
+  /* 填满容器，多出来的部分裁掉。图按 16:9 出（1920×1080 这类标准尺寸直接
+     用），重要内容放中间 —— 上下会被裁。 */
   width: 100%;
-  height: var(--azure-hero-height, 280px);
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
 }
 [data-theme="Azure"] .azure-hero-loading {
   position: absolute;
@@ -560,19 +549,6 @@
 [data-theme="Azure"] .azure-hero-loading.active {
   opacity: 1;
   pointer-events: auto;
-}
-[data-theme="Azure"] .azure-hero-loading-icon {
-  display: block;
-  width: 44px;
-  height: 44px;
-  border: 3px solid rgba(255, 255, 255, 0.18);
-  border-top-color: rgba(255, 255, 255, 0.92);
-  border-radius: 50%;
-  opacity: 0.95;
-  animation: azure-hero-spin 0.85s linear infinite;
-}
-@keyframes azure-hero-spin {
-  to { transform: rotate(360deg); }
 }
 [data-theme="Azure"] .azure-hero-titlebar {
   position: absolute;
@@ -597,6 +573,17 @@
   text-overflow: ellipsis;
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(0, 0, 0, 0.8);
   white-space: nowrap;
+}
+
+/* 标题前的分类图标。跟标题同色同阴影 —— 图片背景什么颜色都有，
+   少一层阴影就会在浅色图上糊掉。flex-shrink:0 保证长标题省略时
+   图标不被压扁。 */
+[data-theme="Azure"] .azure-hero-title-icon {
+  flex-shrink: 0;
+  margin-right: 9px;
+  color: #fff;
+  font-size: 17px;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(0, 0, 0, 0.8);
 }
 [data-theme="Azure"] .azure-hero-mode {
   position: absolute;
@@ -878,17 +865,32 @@
 [data-theme="Azure"] .azure-post-list-item {
   border-bottom: 1px solid var(--color-border);
 }
-[data-theme="Azure"] .azure-loading,
+/* ---- 分页换页：新一页淡入 ---- */
+
+/* 上移距离故意小，翻页是高频操作，动作大了会显得比实际更慢。
+   原来这里还有一条 [data-loading] 的「旧内容压暗」规则，配合的是手写
+   PJAX 的等待态；分页已改回路由导航，等待期间由全局磨砂层接管，
+   那条规则再没有来源了。 */
+[data-theme="Azure"] .azure-page-swap {
+  animation: azurePageSwap 0.26s ease-out;
+}
+
+@keyframes azurePageSwap {
+  from { opacity: 0; transform: translateY(5px); }
+  to   { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="Azure"] .azure-page-swap {
+    animation: none;
+  }
+}
+
 [data-theme="Azure"] .azure-empty {
   padding: 80px 0;
   color: var(--color-text-dim);
   font-size: 14px;
   text-align: center;
-}
-[data-theme="Azure"] .azure-loading i,
-[data-theme="Azure"] .azure-loading svg {
-  margin-right: 8px;
-  vertical-align: middle;
 }
 [data-theme="Azure"] .azure-pagination-wrap {
   display: flex;
@@ -1273,7 +1275,6 @@
     color: var(--color-primary);
     font-weight: 600;
   }
-  [data-theme="Azure"] .azure-hero-tabs,
   [data-theme="Azure"] .azure-social-cell,
   [data-theme="Azure"] .azure-sidebar-cell {
     display: none;
@@ -1281,8 +1282,8 @@
   [data-theme="Azure"] .azure-hero-panel {
     margin-left: 0;
   }
-  [data-theme="Azure"] .azure-hero-cover {
-    height: clamp(220px, 58vw, 320px);
+  [data-theme="Azure"] .azure-hero {
+    height: 360px;
   }
   [data-theme="Azure"] .azure-hero-titlebar {
     height: auto;
@@ -1542,15 +1543,12 @@
   [data-theme="Azure"] .azure-footer-scroll-top {
     display: none !important;
   }
-  [data-theme="Azure"] .azure-footer-online-popover,
+  /* .azure-footer-online-popover 已删（2026-08-17）：Footer.tsx:404-411 的注释
+     写明这个在线访客弹层是出于隐私考虑主动砍掉的（不再展示访客头像/城市），
+     组件已经不渲染它了。.azure-footer-login-popover 是活的，保留。 */
   [data-theme="Azure"] .azure-footer-login-popover {
     width: min(280px, calc(100vw - 40px)) !important;
     max-width: calc(100vw - 40px) !important;
-  }
-  [data-theme="Azure"] .azure-footer-online-popover {
-    right: auto !important;
-    left: 50% !important;
-    transform: translateX(-50%) !important;
   }
   [data-theme="Azure"] .azure-footer-login-popover {
     position: fixed !important;
@@ -1573,8 +1571,8 @@
 
 
 
-  [data-theme="Azure"] .azure-hero-cover {
-    height: clamp(210px, 62vw, 280px);
+  [data-theme="Azure"] .azure-hero {
+    height: clamp(200px, 52vw, 280px);
   }
   [data-theme="Azure"] .azure-moment-ticker {
     gap: 8px;
@@ -1679,9 +1677,18 @@
   [data-theme="Azure"] .blog-prose h1 {
     font-size: 1.6rem;
   }
+  /* 移动端标题字号梯度。原来 h2 是 1.22rem（19.52px），而 h3 没有移动端覆盖、
+     一直用桌面的 1.1875rem（19px）—— **两级只差 0.5px，手机上几乎分不出来**。
+     所以不能只调小 h2，那会直接跌到 h3 以下、层级倒挂；两个一起往下压。
+
+     压后的梯度：h1 25.6 → h2 18.4 → h3 17 → 正文 16px。
+     h3 与正文只差 1px，靠字重拉开（h3 600 / 正文 400），h2 是 700。 */
   [data-theme="Azure"] .blog-prose h2 {
-    font-size: 1.22rem;
+    font-size: 1.15rem;
     padding-left: 0.625rem;
+  }
+  [data-theme="Azure"] .blog-prose h3 {
+    font-size: 1.0625rem;
   }
   [data-theme="Azure"] .blog-prose h2::before {
     left: -16px;
@@ -1817,7 +1824,9 @@
 }
 [data-theme="Azure"] .blog-prose a:not(h1 a):not(h2 a):not(h3 a):not(h4 a):hover { color: var(--color-primary-active); }
 
-[data-theme="Azure"] .blog-external-link:hover .blog-link-icon { opacity: 1; }
+/* .blog-link-icon 已删（2026-08-17）：全前台没有这个类的任何生产者，
+   PostContent.tsx:119 的外链里只有 favicon <img> 和一个 fa 图标，透明度改内联控制了。
+   下面 .blog-external-link 是活的，别一起删。 */
 
 /* Mshots preview bubble tooltip */
 [data-theme="Azure"] .blog-external-link { position: relative; }
@@ -2177,3 +2186,84 @@
   [data-theme="Azure"] .azure-guestbook-comments { padding: 16px 20px 24px; }
   [data-theme="Azure"] .azure-guestbook-comments > div > div:first-child { margin-inline: -20px !important; padding-inline: 20px !important; }
 }
+
+/* 文章页侧边目录的样式在 components/blog/toc-styles.css —— 那是 TOC 组件
+   自带的一份，多个主题共用（左侧竖线 + 12.5px 条目 + active 主色竖条）。
+   这里曾经加过一套 Azure 专属覆写，但它是在没找到那个文件的前提下写的，
+   等于把原样式盖掉了，已移除。要调 TOC 请改 toc-styles.css。 */
+
+/* ---- 认出访客后：等级徽章挂在大头像右下角 ----
+   位置沿用博主的「心情表情」那个角标（.azure-profile-mood）。
+   卡片是主色蓝底，评论列表那套浅底徽章配色在这里会脏，所以改用
+   白底 + 主色字，跟卡片本身的对比关系一致。 */
+
+[data-theme="Azure"] .azure-profile-level-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+}
+
+/* ---- 访客徽章（沙发 / 覆盖率 / 资历）----
+   挂在副标题下面，只在达到门槛时出现。卡片是主色蓝底，所以用半透明白底 +
+   白字，比彩色徽章干净，也不跟头像右下角那个白底等级牌抢注意力。 */
+
+[data-theme="Azure"] .azure-profile-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+[data-theme="Azure"] .azure-profile-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: default;
+}
+
+[data-theme="Azure"] .azure-profile-badge i {
+  font-size: 10px;
+  opacity: 0.85;
+}
+
+/* ============ 首页 Hero：图片通栏 ============
+
+   原来是 280px | 1fr 两栏：左边一列分类 tabs，右边图片只占剩下的宽度。
+   tabs 已经整块删掉（分类入口在文章卡片和 /archives 上都有），图片独占
+   整行，可以按标准横幅比例出图。
+
+   .azure-grid 是共享类（社交栏、侧栏也在用它的 280px | 1fr），所以只在
+   .azure-hero-grid 这一层覆写，不动基类。 */
+
+[data-theme="Azure"] .azure-hero-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-theme="Azure"] .azure-hero-grid > .azure-hero-panel {
+  width: 100%;
+}
+
+/* 不要给图片底部加压暗遮罩。
+   通栏后一度担心浅色图上白字读不清，加过一层 45% 高的黑色渐变，但
+   .azure-hero-title 本来就带两层 text-shadow（0 2px 6px / 0 1px 2px），
+   足够兜底；叠上遮罩反而把图片底部压得发灰、细节糊掉。 */

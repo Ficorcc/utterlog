@@ -1,3 +1,9 @@
+/* 引入主题基线（页面标题 / 图片系统 / 灯箱 / 友链 / 足迹页 / 嵌入卡片等）。
+   构建期由 sync-theme-styles.mjs 展开成真实内容，产出仍是单文件、零额外请求。
+   基线整包在 @layer blog-base 内，本文件后面任何未分层的规则都能直接覆盖它，
+   不需要 [data-theme="Renascent"] 前缀。不想要这套基线可以直接删掉这一行。 */
+@import "../_base/blog-components.css";
+
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Newsreader:opsz,wght@6..72,300;6..72,400;6..72,500&display=swap');
 
 [data-theme="Renascent"] {
@@ -48,13 +54,22 @@
   min-height: 0;
 }
 
+/* 全站唯一的限宽层。
+ *
+ * 之前每个页面各管各的：首页 / 文章页套 .renascent-container（1168px 居中），
+ * 内页只有一个没有类名的 <div>（宽度继承 frame 的 100%，等于全宽），页头
+ * .blog-page-title 又自己声明一次 1168px —— 于是页头居中、内容通栏，几个
+ * 页面的左右边界对不上。
+ *
+ * 现在宽度只在这里定义一次，下面的容器一律 width:100% 跟随。
+ * 想做通栏效果的元素用负 margin 突破（见 .renascent-ticker）。 */
 [data-theme="Renascent"] .renascent-frame {
-  width: 100%;
+  width: min(1168px, calc(100vw - 64px));
+  margin-inline: auto;
 }
 
 [data-theme="Renascent"] .renascent-container {
-  width: min(1168px, calc(100vw - 64px));
-  margin-inline: auto;
+  width: 100%;
 }
 
 [data-theme="Renascent"] .renascent-header {
@@ -108,7 +123,7 @@
 [data-theme="Renascent"] .renascent-brand-title {
   overflow: hidden;
   font-family: var(--font-serif);
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 400;
   line-height: 1;
   text-overflow: ellipsis;
@@ -199,26 +214,8 @@
   object-fit: contain;
 }
 
-[data-theme="Renascent"] .renascent-search-trigger {
-  gap: 9px;
-  width: auto;
-  padding: 0 12px 0 14px;
-  font-size: 13px;
-  font-weight: 500;
-}
-
-[data-theme="Renascent"] .renascent-search-trigger kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 28px;
-  height: 22px;
-  border: 1px solid var(--renascent-line-soft);
-  border-radius: 999px;
-  color: var(--renascent-tertiary);
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
+/* 搜索按钮跟其他图标按钮一样是 44px 圆形 —— 原来这里把它撑成带「搜索」
+   文字和 ⌘K 标签的长条，现在快捷键提示放在 title 里。 */
 
 [data-theme="Renascent"] .renascent-menu-button {
   display: none;
@@ -250,7 +247,7 @@
   width: min(680px, calc(100vw - 32px));
   border: 1px solid var(--renascent-line);
   background: var(--renascent-white);
-  box-shadow: 0 10px 15px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.15);
 }
 
 [data-theme="Renascent"] .renascent-search-form {
@@ -380,7 +377,6 @@
   font-weight: 300;
   line-height: 1.45;
 }
-[data-theme="Renascent"] .renascent-dashboard-item,
 [data-theme="Renascent"] .renascent-category-strip a,
 [data-theme="Renascent"] .renascent-pagination a,
 [data-theme="Renascent"] .renascent-tags a {
@@ -397,58 +393,238 @@
   text-decoration: none;
 }
 
-[data-theme="Renascent"] .renascent-dashboard {
+/* ============ 首页 hero 左栏：档案表 ============ */
+
+[data-theme="Renascent"] .renascent-hero-facts {
   display: grid;
-  grid-template-columns: 1fr;
-  border-top: 1px solid var(--renascent-line);
+  gap: 10px;
+  margin: 40px 0 0;
 }
 
-[data-theme="Renascent"] .renascent-dashboard-item {
+[data-theme="Renascent"] .renascent-hero-facts > div {
   display: grid;
-  grid-template-columns: 40px minmax(76px, 0.28fr) minmax(0, 1fr);
-  align-items: baseline;
+  grid-template-columns: 132px minmax(0, 1fr);
   gap: 16px;
-  min-height: 72px;
-  padding: 16px 0;
-  border: 0;
-  border-bottom: 1px solid var(--renascent-line);
-  border-radius: 0;
-  color: var(--renascent-black);
-  font-family: var(--font-ui);
-  text-decoration: none;
+  align-items: baseline;
 }
 
-[data-theme="Renascent"] .renascent-dashboard-item:hover {
-  color: var(--renascent-blue);
-}
-
-[data-theme="Renascent"] .renascent-dashboard-item span {
+[data-theme="Renascent"] .renascent-hero-facts dt {
   color: var(--renascent-tertiary);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
-[data-theme="Renascent"] .renascent-dashboard-item strong {
-  color: inherit;
+[data-theme="Renascent"] .renascent-hero-facts dd {
+  margin: 0;
+  color: var(--renascent-text);
+  font-family: var(--font-ui);
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 400;
 }
 
-[data-theme="Renascent"] .renascent-dashboard-item em {
-  overflow: hidden;
-  color: inherit;
+/* 标题里 *星号* 包住的词 */
+[data-theme="Renascent"] .renascent-hero-accent {
+  color: var(--renascent-blue);
+  font-style: italic;
+}
+
+/* ============ 首页 hero 右栏：DISPATCH 卡片 ============ */
+
+[data-theme="Renascent"] .renascent-dispatch {
+  display: grid;
+  align-content: start;
+  gap: 0;
+  padding: 0;
+  border: 1px solid var(--renascent-line-soft);
+  background: var(--renascent-soft);
+}
+
+[data-theme="Renascent"] .renascent-dispatch-head {
+  padding: 14px 20px 12px;
+}
+
+[data-theme="Renascent"] .renascent-dispatch-head span {
+  color: var(--renascent-blue);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+/* 地图 + 城市列表并排 */
+[data-theme="Renascent"] .renascent-dispatch-atlas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 20px;
+  align-items: center;
+  padding: 4px 20px 16px;
+}
+
+[data-theme="Renascent"] .renascent-dispatch-map {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+[data-theme="Renascent"] .renascent-dispatch-map-land path {
+  fill: var(--renascent-line);
+}
+
+[data-theme="Renascent"] .renascent-dispatch-map-pin circle {
+  fill: var(--renascent-blue);
+}
+
+[data-theme="Renascent"] .renascent-dispatch-map-halo {
+  fill: var(--renascent-blue);
+  opacity: 0.22;
+}
+
+[data-theme="Renascent"] .renascent-dispatch-bureaux {
+  display: grid;
+  gap: 2px;
+  justify-items: end;
+  text-align: right;
+}
+
+[data-theme="Renascent"] .renascent-dispatch-bureaux span {
+  margin-bottom: 4px;
+  color: var(--renascent-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+[data-theme="Renascent"] .renascent-dispatch-bureaux em {
+  color: var(--renascent-text);
   font-family: var(--font-serif);
-  font-size: 22px;
-  font-style: normal;
-  font-weight: 400;
-  line-height: 1.2;
-  text-overflow: ellipsis;
+  font-size: 15px;
+  font-style: italic;
   white-space: nowrap;
+}
+
+/* 中间那条带 § 的分隔线 */
+[data-theme="Renascent"] .renascent-dispatch-rule {
+  position: relative;
+  margin: 0 20px;
+  border-top: 1px solid var(--renascent-line);
+  text-align: center;
+}
+
+[data-theme="Renascent"] .renascent-dispatch-rule span {
+  position: relative;
+  top: -9px;
+  padding: 0 10px;
+  background: var(--renascent-soft);
+  color: var(--renascent-tertiary);
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-style: italic;
+}
+
+/* 条目列表 */
+[data-theme="Renascent"] .renascent-dispatch-list {
+  display: grid;
+  gap: 0;
+  margin: 4px 0 0;
+  padding: 0 20px;
+}
+
+[data-theme="Renascent"] .renascent-dispatch-list > div {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 16px;
+  align-items: baseline;
+  padding: 13px 0;
+  border-bottom: 1px dotted var(--renascent-line);
+}
+
+[data-theme="Renascent"] .renascent-dispatch-list > div:last-child {
+  border-bottom: 0;
+}
+
+[data-theme="Renascent"] .renascent-dispatch-list dt {
+  color: var(--renascent-tertiary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+[data-theme="Renascent"] .renascent-dispatch-list dd {
+  margin: 0;
+  color: var(--renascent-text);
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+[data-theme="Renascent"] .renascent-dispatch-list dd a {
+  color: inherit;
+  text-decoration: none;
+  transition: color 160ms ease;
+}
+
+[data-theme="Renascent"] .renascent-dispatch-list dd a:hover {
+  color: var(--renascent-blue);
+}
+
+/* 项目名用蓝色（对应参考图 WRITING 那行） */
+[data-theme="Renascent"] .renascent-dispatch-list dd > span a {
+  color: var(--renascent-blue);
+}
+
+[data-theme="Renascent"] .renascent-dispatch-list dd i {
+  color: var(--renascent-tertiary);
+  font-size: 15px;
+  font-style: italic;
+}
+
+/* 底部：SET IN … + 日期框 */
+[data-theme="Renascent"] .renascent-dispatch-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 8px 20px 0;
+  padding: 14px 0 16px;
+  border-top: 1px solid var(--renascent-line);
+}
+
+[data-theme="Renascent"] .renascent-dispatch-foot span {
+  color: var(--renascent-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+}
+
+[data-theme="Renascent"] .renascent-dispatch-foot span i {
+  font-family: var(--font-serif);
+  font-size: 13px;
+  font-style: italic;
+  letter-spacing: 0;
+}
+
+[data-theme="Renascent"] .renascent-dispatch-foot time {
+  padding: 5px 10px;
+  border: 1px solid var(--renascent-blue);
+  color: var(--renascent-blue);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
 }
 
 [data-theme="Renascent"] .renascent-ticker {
   overflow: hidden;
+  /* 突破 frame 做通栏。frame 宽 min(1168px, 100vw-64px)，两侧各留
+     (100vw - frame) / 2，取负值即可铺满视口。 */
   margin: 24px calc((100vw - min(1168px, calc(100vw - 64px))) / -2) 0;
   border-block: 1px solid var(--renascent-line-soft);
   color: var(--renascent-tertiary);
@@ -719,7 +895,7 @@
 [data-theme="Renascent"] .renascent-article-issue strong {
   color: var(--renascent-black);
   font-family: var(--font-serif);
-  font-size: 74px;
+  font-size: 76px;
   font-weight: 400;
   line-height: 0.9;
 }
@@ -770,7 +946,7 @@
   margin: 28px 0 0;
   color: var(--renascent-secondary);
   font-family: var(--font-serif);
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 300;
   line-height: 1.42;
 }
@@ -791,7 +967,7 @@
 }
 
 [data-theme="Renascent"] .renascent-article-cover-wrap {
-  width: min(1168px, calc(100vw - 64px));
+  width: 100%;
   margin: 48px auto 0;
 }
 
@@ -880,9 +1056,12 @@
   line-height: 1.45;
 }
 
+/* 内容列填满可用宽度（892px），不在这一层限宽 —— 原来这里卡了 760px，
+   右侧固定空出 132px，且把 grid 的 minmax(0,1fr) 自适应废掉了。
+   行宽改由下面的 .blog-prose 控制：纯文字段落限到 864px（规范的读物宽度），
+   而图片、代码块、引用、表格能出血到整列，排版更有层次。 */
 [data-theme="Renascent"] .renascent-article-content {
   min-width: 0;
-  max-width: 760px;
 }
 
 [data-theme="Renascent"] .renascent-content-frame {
@@ -898,6 +1077,30 @@
   font-weight: 400;
   line-height: 1.78;
   word-break: break-word;
+}
+
+/* 行宽控制放在这一层，而不是外面的内容列上。
+   纯文字元素限到 864px（规范给的读物宽度），图片、代码块、引用、表格、
+   视频不受限，可以铺满整列（892px）—— 长内容有呼吸感，正文又不会因为
+   行太长而难读。 */
+[data-theme="Renascent"] .blog-prose > p,
+[data-theme="Renascent"] .blog-prose > ul,
+[data-theme="Renascent"] .blog-prose > ol,
+[data-theme="Renascent"] .blog-prose > h1,
+[data-theme="Renascent"] .blog-prose > h2,
+[data-theme="Renascent"] .blog-prose > h3,
+[data-theme="Renascent"] .blog-prose > h4,
+[data-theme="Renascent"] .blog-prose > h5,
+[data-theme="Renascent"] .blog-prose > h6 {
+  max-width: 864px;
+}
+
+/* markdown 渲染会把独占一行的图片包成 <p><span class="blog-image">…</span></p>，
+   于是上面那条 p 的限宽会把图片一起卡住。把这类段落放开，图片才能铺满整列。
+   pre / table / blockquote 本来就不在上面的列表里，天然是整列宽。 */
+[data-theme="Renascent"] .blog-prose > p:has(> .blog-image),
+[data-theme="Renascent"] .blog-prose > p:has(> a > .blog-image) {
+  max-width: none;
 }
 
 [data-theme="Renascent"] .blog-prose > p:first-child,
@@ -921,7 +1124,7 @@
 }
 
 [data-theme="Renascent"] .blog-prose h2 {
-  font-size: 40px;
+  font-size: 38px;
   line-height: 1.05;
 }
 
@@ -963,6 +1166,15 @@
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
+  transition: color 160ms ease, text-decoration-color 160ms ease;
+}
+
+/* 正文链接原本没有 hover 态 —— 规范要求 hover 同时给出颜色变化和下划线变化，
+   作为明确的可供性信号。这里保持「默认就是蓝色带下划线」（比规范的「默认灰、
+   hover 才变蓝」对读者更友好，链接一眼可辨），hover 时加深并加粗下划线。 */
+[data-theme="Renascent"] .blog-prose a:hover {
+  color: var(--renascent-blue-dark);
+  text-decoration-thickness: 2px;
 }
 
 [data-theme="Renascent"] .blog-prose blockquote {
@@ -1092,40 +1304,24 @@
   font-weight: 500;
 }
 
-[data-theme="Renascent"] .blog-ai-summary {
-  margin: 0 0 40px;
-  padding: 22px 24px;
-  border: 1px solid var(--renascent-line);
-  border-radius: 0;
-  background: var(--renascent-soft);
-  box-shadow: none;
-}
+/* .blog-ai-summary 的三条规则已删：Renascent 的 PostPage 不再渲染 AI 摘要卡片
+   （文章头部的 <p>{description}</p> 取的就是 excerpt || ai_summary，内容重复）。
+   其余四个主题仍在用这个组件，它们的样式各自在自己的 styles.css 里。 */
 
-[data-theme="Renascent"] .blog-ai-summary-header {
-  margin-bottom: 12px;
-  color: var(--renascent-blue);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 700;
-}
+/* 这里原有一条 `.renascent-article-toc .blog-toc` 规则，**从来没有生效过**：
+   祖先类名漏了 -wrap 后缀 —— PostPage.tsx:112 渲染的是
+   `renascent-article-toc-wrap`，本文件另外两处（1022、1864）也都写的 -wrap，
+   只有这条漏了。2026-08-17 删。
 
-[data-theme="Renascent"] .blog-ai-summary-body {
-  color: var(--renascent-secondary);
-  font-family: var(--font-serif);
-  font-size: 19px;
-  font-weight: 300;
-  line-height: 1.62;
-}
+   它想做的事记在这里，免得连意图一起丢：用
+   `opacity: 1 !important; pointer-events: auto !important` 压过
+   TableOfContents.tsx:143 的行内 `opacity: visible ? 1 : 0`，让 Renascent 的
+   目录**常显**（而不是滚动到一定位置才淡入），再去掉四周边框、只留一条
+   2px 的黑色顶边，配合这个主题的报纸风格。
 
-[data-theme="Renascent"] .renascent-article-toc .blog-toc {
-  opacity: 1 !important;
-  pointer-events: auto !important;
-  padding: 0;
-  border: 0;
-  border-top: 2px solid var(--renascent-black);
-  background: transparent;
-  box-shadow: none;
-}
+   **没有顺手改成 -wrap**：那不是修死代码，那是改渲染 —— 目录会从「滚动才出现」
+   变成常显、并多一条顶边。要不要这个效果得先看一眼再定，不该由一次死代码
+   清理顺带决定。 */
 
 [data-theme="Renascent"] .blog-toc-header {
   margin: 0;
@@ -1274,7 +1470,7 @@
   margin-top: 10px;
   color: var(--renascent-black);
   font-family: var(--font-serif);
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 400;
   line-height: 1.15;
 }
@@ -1453,8 +1649,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  width: min(1168px, calc(100vw - 64px));
-  margin: 56px auto 32px;
+  /* 宽度跟随 .renascent-frame，不再自己声明 —— 这样页头和下方内容左右对齐。
+     左边留 18px 是给 .blog-page-title-rail 那条 absolute 的蓝色竖线让位。 */
+  width: 100%;
+  margin: 56px 0 32px;
   padding: 0 0 24px 18px;
   border-bottom: 1px solid var(--renascent-line-soft);
   background: transparent;
@@ -1506,23 +1704,27 @@
   background: var(--renascent-white);
 }
 
+/* 三块内容整体居中堆叠。原来是 minmax(0,1fr) auto auto —— 第一列吃掉所有
+   剩余空间，把链接和版权推到最右，视觉上是两端对齐。 */
 [data-theme="Renascent"] .renascent-footer-inner {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 32px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 20px;
   padding: 40px 0;
+  text-align: center;
 }
 
 [data-theme="Renascent"] .renascent-footer-brand {
   color: var(--renascent-black);
   font-family: var(--font-serif);
-  font-size: 26px;
+  font-size: 22px;
   text-decoration: none;
 }
 
 [data-theme="Renascent"] .renascent-footer-bio {
-  margin: 8px 0 0;
+  /* 居中布局下外层已有 gap，这里收到 6px 免得品牌名和简介之间太散 */
+  margin: 6px 0 0;
   color: var(--renascent-tertiary);
   font-size: 14px;
 }
@@ -1530,6 +1732,7 @@
 [data-theme="Renascent"] .renascent-footer-links {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 16px;
 }
 
@@ -1557,14 +1760,14 @@
   background: var(--renascent-white);
   color: var(--renascent-blue);
   cursor: pointer;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
 }
 
 @media (max-width: 999px) {
-  [data-theme="Renascent"] .renascent-container,
-  [data-theme="Renascent"] .renascent-header-inner,
-  [data-theme="Renascent"] .renascent-article-cover-wrap,
-  [data-theme="Renascent"] .blog-page-title {
+  /* 移动端同样只调 frame 一处，内层容器保持 100% 跟随。
+     header-inner 在 frame 外（header 是独立的），要单独给。 */
+  [data-theme="Renascent"] .renascent-frame,
+  [data-theme="Renascent"] .renascent-header-inner {
     width: min(100vw - 32px, 720px);
   }
 
@@ -1596,15 +1799,10 @@
     padding: 0 10px;
   }
 
-  [data-theme="Renascent"] .renascent-search-trigger span,
-  [data-theme="Renascent"] .renascent-search-trigger kbd,
+  /* 窄屏只留前两个（搜索 · 随机），其余自定义按钮收进汉堡菜单。
+     按 button 的位置数，跟按钮用什么类无关。 */
   [data-theme="Renascent"] .renascent-actions > .renascent-icon-button:not(.renascent-menu-button):nth-of-type(n+3) {
     display: none;
-  }
-
-  [data-theme="Renascent"] .renascent-search-trigger {
-    width: 44px;
-    padding: 0;
   }
 
   [data-theme="Renascent"] .renascent-hero {
@@ -1612,8 +1810,22 @@
     gap: 32px;
   }
 
-  [data-theme="Renascent"] .renascent-dashboard-item {
-    grid-template-columns: 40px minmax(86px, 0.24fr) minmax(0, 1fr);
+  /* DISPATCH 卡片在窄屏堆叠：地图与城市列表上下排，标签列收窄 */
+  [data-theme="Renascent"] .renascent-dispatch-atlas {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  [data-theme="Renascent"] .renascent-dispatch-bureaux {
+    grid-auto-flow: column;
+    gap: 10px;
+    justify-items: start;
+    justify-content: start;
+    text-align: left;
+  }
+
+  [data-theme="Renascent"] .renascent-hero-facts > div {
+    grid-template-columns: 110px minmax(0, 1fr);
   }
 
   [data-theme="Renascent"] .renascent-section-heading {
@@ -1670,11 +1882,25 @@
   }
 
   [data-theme="Renascent"] .renascent-footer-inner {
-    grid-template-columns: 1fr;
+    gap: 16px;
   }
 }
 
 @media (max-width: 599px) {
+  [data-theme="Renascent"] .renascent-dispatch-list > div {
+    grid-template-columns: 74px minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  [data-theme="Renascent"] .renascent-dispatch-list dd {
+    font-size: 16px;
+  }
+
+  [data-theme="Renascent"] .renascent-hero-facts > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
   [data-theme="Renascent"] .renascent-home {
     padding-top: 32px;
   }
@@ -1692,16 +1918,7 @@
     font-size: 56px;
   }
 
-  [data-theme="Renascent"] .renascent-dashboard-item {
-    grid-template-columns: 34px minmax(0, 1fr);
-    gap: 6px 14px;
-    min-height: auto;
-  }
-
-  [data-theme="Renascent"] .renascent-dashboard-item em {
-    grid-column: 2;
-    font-size: 19px;
-  }[data-theme="Renascent"] .renascent-article-title-block h1 {
+[data-theme="Renascent"] .renascent-article-title-block h1 {
     font-size: 44px;
   }
 
@@ -1834,11 +2051,9 @@
   gap: 18px;
 }
 
-/* 通用页面正文容器（多数页面用 padding: 0 32px 32px 包裹） */
-[data-theme="Renascent"] .blog-main > main {
-  width: min(1168px, calc(100vw - 64px));
-  margin: 0 auto;
-}
+/* 原来这里有条 `.blog-main > main` 规则，但 blog-main 和 renascent-main 是同一个
+   <main> 上的两个类、不是父子关系，选择器永远匹配不到元素 —— 已删。
+   页面宽度统一由 .renascent-frame 控制。 */
 
 /* archive 分类卡 */
 [data-theme="Renascent"] .archive-cat-card {
@@ -1908,7 +2123,7 @@
 [data-theme="Renascent"] .friend-link-name {
   color: var(--renascent-black);
   font-family: var(--font-serif);
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 500;
   line-height: 1.2;
   letter-spacing: 0;
@@ -1959,7 +2174,7 @@
 
 /* 足迹页 */
 [data-theme="Renascent"] .footprint-page {
-  width: min(1168px, calc(100vw - 64px));
+  width: 100%;
   margin: 0 auto;
   padding: 0 0 40px;
 }
@@ -2020,7 +2235,8 @@
 }
 
 /* 评论区直角化 */
-[data-theme="Renascent"] .renascent-comments .comment-item,
+/* 逗号组里原本还有一支 .renascent-comments .comment-item —— 全站没有这个类，
+   而且下面那支 [class*="comment"] 本来就把它整个覆盖了，2026-08-17 删。 */
 [data-theme="Renascent"] .renascent-comments [class*="comment"] {
   border-radius: 0 !important;
 }

@@ -573,6 +573,9 @@ export async function sitemapXmlResponse() {
   const items: { loc: string; lastmod: string; changefreq: string; priority: string }[] = [
     { loc: `${site}/`, lastmod: now, changefreq: 'daily', priority: '1.0' },
   ];
+  // 上游 v3.0.0 把 Coding 页和留言板页整页下线，从 sitemap 里摘掉了这两个路径。
+  // 本站这两个页面都还在（/coding 见 routes/coding.tsx，/guestbook 见
+  // routes/guestbook.tsx），所以路径保留；留言板还可以在后台关掉，关掉就不进 sitemap。
   for (const path of ['/about', '/archives', '/films', '/moments', '/guestbook', '/footprints', '/coding', '/links', '/albums', '/music', '/books', '/games', '/movies', '/goods', '/feeds']) {
     if (path === '/guestbook' && opts.page_guestbook === 'false') continue;
     items.push({ loc: `${site}${path}`, lastmod: now, changefreq: 'weekly', priority: '0.6' });

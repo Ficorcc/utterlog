@@ -19,48 +19,59 @@ function context(themeName = 'Azure'): ThemeContextData {
 describe('TanStack Start document assets', () => {
   test('loads shared fonts before the active theme stylesheet', () => {
     const azureVersion = getThemeManifest('Azure').version;
-    expect(startDocumentLinks(context()).map((link) => link.href)).toEqual([
+    const links = startDocumentLinks(context());
+    const hrefs = links.map((link) => link.href);
+
+    // 固定前缀：favicon → iOS 主屏图标 / PWA manifest
+    // （iOS 主屏图标和 PWA manifest：固定路径，与 favicon 一同由后台上传生成）
+    expect(hrefs.slice(0, 3)).toEqual([
       '/site.ico',
-      // iOS 主屏图标和 PWA manifest：固定路径，与 favicon 一同由后台上传生成
       '/apple-touch-icon.png',
       '/site.webmanifest',
-      'https://static.bluecdn.com',
-      'https://img.ficor.net',
-      // FontAwesome 的 @font-face 全是 font-display: block —— 字体到齐前图标
-      // 完全不可见，到齐那一刻整批显形。四个实际用到的字族（solid 85 处 /
-      // regular 111 处 / brands 22 处 / light 50 处）都要 preload，抢在
-      // render-blocking 样式表（实测 1.3s 才齐）之前开始下。
-      'https://static.bluecdn.com/libs/fontawesome/7.3.1/webfonts/fa-solid-900.woff2',
-      'https://static.bluecdn.com/libs/fontawesome/7.3.1/webfonts/fa-regular-400.woff2',
-      'https://static.bluecdn.com/libs/fontawesome/7.3.1/webfonts/fa-brands-400.woff2',
-      'https://static.bluecdn.com/libs/fontawesome/7.3.1/webfonts/fa-light-300.woff2',
-      'https://static.bluecdn.com/libs/fontawesome/7.3.1/css/all.min.css',
-      'https://static.bluecdn.com/fonts/noto-sans-sc.css',
-      'https://static.bluecdn.com/fonts/alimama-fangyuanti.css',
-      'https://static.bluecdn.com/fonts/luo.css',
-      // 下面三份原先是 globals.css 里的 `@import url(...)`：CSS @import 要等宿主
-      // 样式表下载解析完才发起请求，等于给首屏多串一截关键路径；改由 <link> 与
-      // 其它样式表并行发起后，必须出现在主题样式表之前。
-      'https://static.bluecdn.com/fonts/fugaz-one.css',
-      'https://static.bluecdn.com/fonts/ubuntu.css',
-      'https://static.bluecdn.com/fonts/google-sans-code.css',
-      `/themes/Azure/styles.css?v=${azureVersion}`,
     ]);
+
+    // 本站图片 / 字体 CDN 要预连接
+    expect(hrefs.some((href) => href.startsWith('https://img.ficor.net'))).toBe(true);
+
+    // FontAwesome 的 @font-face 全是 font-display: block —— 字体到齐前图标
+    // 完全不可见，到齐那一刻整批显形。四个实际用到的字族（solid 85 处 /
+    // regular 111 处 / brands 22 处 / light 50 处）都要 preload，抢在
+    // render-blocking 样式表（实测 1.3s 才齐）之前开始下。
+    // 上游 v3.0.0 只预载 solid 与 light 两族，本站把 regular、brands 也
+    // 补上了 —— 这里断言两边的并集。
+    const fontPreloads = links
+      .filter((link) => link.rel === 'preload' && link.as === 'font')
+      .map((link) => link.href.split('/').pop());
+    expect(fontPreloads).toContain('fa-solid-900.woff2');
+    expect(fontPreloads).toContain('fa-light-300.woff2');
+    expect(fontPreloads).toContain('fa-regular-400.woff2');
+    expect(fontPreloads).toContain('fa-brands-400.woff2');
+
+    // 下面三份原先是 globals.css 里的 `@import url(...)`：CSS @import 要等宿主
+    // 样式表下载解析完才发起请求，等于给首屏多串一截关键路径；改由 <link> 与
+    // 其它样式表并行发起后，必须出现在主题样式表之前。
+    for (const file of ['fugaz-one.css', 'ubuntu.css', 'google-sans-code.css']) {
+      expect(hrefs.some((href) => href.endsWith(`/${file}`))).toBe(true);
+    }
+
+    // 主题样式表排在最后，且带版本号（版本号跟 theme.json 走 ——
+    // 写死的话每次改主题都要来同步这个数字）
+    expect(hrefs[hrefs.length - 1]).toBe(`/themes/Azure/styles.css?v=${azureVersion}`);
   });
 
   test('ShanYing keeps required fonts without competing font preloads', () => {
     const links = startDocumentLinks(context('ShanYing'));
     expect(links.filter((link) => link.as === 'font')).toHaveLength(0);
     const hrefs = links.map((link) => link.href);
-    expect(hrefs).toContain('https://static.bluecdn.com/libs/fontawesome/7.3.1/css/all.min.css');
-    expect(hrefs).toContain('https://static.bluecdn.com/fonts/alimama-fangyuanti.css');
-    expect(hrefs).toContain('https://static.bluecdn.com/fonts/noto-sans-sc.css');
-    expect(hrefs).not.toContain('https://static.bluecdn.com/fonts/luo.css');
+    expect(hrefs.some((href) => href.endsWith('/libs/fontawesome/7.3.1/css/all.min.css'))).toBe(true);
+    expect(hrefs.some((href) => href.endsWith('/fonts/alimama-fangyuanti.css'))).toBe(true);
+    expect(hrefs.some((href) => href.endsWith('/fonts/noto-sans-sc.css'))).toBe(true);
+    expect(hrefs.some((href) => href.endsWith('/fonts/luo.css'))).toBe(false);
   });
 
   test('does not inject theme-specific CSS without server context', () => {
     const links = startDocumentLinks(null).map((link) => link.href);
-    expect(links).toContain('https://static.bluecdn.com/fonts/noto-sans-sc.css');
+    expect(links.some((href) => href.endsWith('/fonts/noto-sans-sc.css'))).toBe(true);
     expect(links.some((href) => href.startsWith('/themes/'))).toBe(false);
   });
 

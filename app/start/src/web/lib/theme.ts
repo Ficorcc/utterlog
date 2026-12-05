@@ -53,12 +53,8 @@ import WhonoManifest from '@/themes/Whono/theme.json';
 type ThemeComponent<Props = any> = ComponentType<Props> | LazyExoticComponent<ComponentType<Props>>;
 
 export interface ThemeComponents {
-  Header: ThemeComponent;
-  Footer: ThemeComponent;
   HomePage: ThemeComponent;
   PostPage: ThemeComponent<{ post: any; options?: Record<string, string> }>;
-  PostCard: ThemeComponent<{ post: any }>;
-  CommentSection: ThemeComponent<{ postId: number }>;
   Layout: ThemeComponent<{ children: ReactNode }>;
   ArchivePage?: ThemeComponent;
   CategoryPage?: ThemeComponent;
@@ -102,31 +98,21 @@ export interface ThemeComponents {
   }>;
 }
 
-const SharedCommentSection = lazy(() => import('@/components/blog/CommentList'));
-
 // Keep theme modules out of the common hydration bundle. Only the selected
 // theme and current page type are downloaded by the browser.
 const Azure: ThemeComponents = {
-  Header: lazy(() => import('@/themes/Azure/Header')),
-  Footer: lazy(() => import('@/themes/Azure/Footer')),
   Layout: lazy(() => import('@/themes/Azure/Layout')),
   HomePage: lazy(() => import('@/themes/Azure/HomePage')),
   PostPage: lazy(() => import('@/themes/Azure/PostPage')),
-  PostCard: lazy(() => import('@/themes/Azure/PostCard')),
-  CommentSection: SharedCommentSection,
   GuestbookPage: lazy(() => import('@/themes/Azure/GuestbookPage')),
 };
 
 // Ember 是内置主题：组件与样式表都在 themes/Ember/，styles.css 由
 // scripts/sync-ember-theme-css.mjs 从上游生成。
 const Ember: ThemeComponents = {
-  Header: lazy(() => import('@/themes/Ember/Header')),
-  Footer: lazy(() => import('@/themes/Ember/Footer')),
   Layout: lazy(() => import('@/themes/Ember/Layout')),
   HomePage: lazy(() => import('@/themes/Ember/HomePage')),
   PostPage: lazy(() => import('@/themes/Ember/PostPage')),
-  PostCard: lazy(() => import('@/themes/Ember/PostCard')),
-  CommentSection: lazy(() => import('@/themes/Ember/CommentSection')),
   ArchivePage: lazy(() => import('@/themes/Ember/ArchivePage')),
   CategoryPage: lazy(() => import('@/themes/Ember/CategoryPage')),
   CategoriesPage: lazy(() => import('@/themes/Ember/CategoriesPage')),
@@ -146,13 +132,9 @@ const Ember: ThemeComponents = {
 // Glaze 是内置主题：组件与样式表都在 themes/Glaze/，styles.css 由
 // scripts/sync-glaze-theme-css.mjs 从上游 glaze 样式生成。
 const Glaze: ThemeComponents = {
-  Header: lazy(() => import('@/themes/Glaze/Header')),
-  Footer: lazy(() => import('@/themes/Glaze/Footer')),
   Layout: lazy(() => import('@/themes/Glaze/Layout')),
   HomePage: lazy(() => import('@/themes/Glaze/HomePage')),
   PostPage: lazy(() => import('@/themes/Glaze/PostPage')),
-  PostCard: lazy(() => import('@/themes/Glaze/PostCard')),
-  CommentSection: lazy(() => import('@/themes/Glaze/CommentSection')),
   ArchivePage: lazy(() => import('@/themes/Glaze/ArchivePage')),
   CategoryPage: lazy(() => import('@/themes/Glaze/CategoryPage')),
   CategoriesPage: lazy(() => import('@/themes/Glaze/CategoriesPage')),
@@ -170,23 +152,15 @@ const Glaze: ThemeComponents = {
 };
 
 const Renascent: ThemeComponents = {
-  Header: lazy(() => import('@/themes/Renascent/Header')),
-  Footer: lazy(() => import('@/themes/Renascent/Footer')),
   Layout: lazy(() => import('@/themes/Renascent/Layout')),
   HomePage: lazy(() => import('@/themes/Renascent/HomePage')),
   PostPage: lazy(() => import('@/themes/Renascent/PostPage')),
-  PostCard: lazy(() => import('@/themes/Renascent/PostCard')),
-  CommentSection: lazy(() => import('@/themes/Renascent/PostInteractive').then((module) => ({ default: module.CommentSection }))),
 };
 
 const ShanYing: ThemeComponents = {
-  Header: lazy(() => import('@/themes/ShanYing/Header')),
-  Footer: lazy(() => import('@/themes/ShanYing/Footer')),
   Layout: lazy(() => import('@/themes/ShanYing/Layout')),
   HomePage: lazy(() => import('@/themes/ShanYing/HomePage')),
   PostPage: lazy(() => import('@/themes/ShanYing/PostPage')),
-  PostCard: lazy(() => import('@/themes/ShanYing/PostCard')),
-  CommentSection: SharedCommentSection,
   ArchivePage: lazy(() => import('@/themes/ShanYing/ArchivePage')),
   CategoryPage: lazy(() => import('@/themes/ShanYing/CategoryPage')),
   TagPage: lazy(() => import('@/themes/ShanYing/TagPage')),
@@ -198,13 +172,9 @@ const ShanYing: ThemeComponents = {
 };
 
 const Robes: ThemeComponents = {
-  Header: lazy(() => import('@/themes/Robes/Header')),
-  Footer: lazy(() => import('@/themes/Robes/Footer')),
   Layout: lazy(() => import('@/themes/Robes/Layout')),
   HomePage: lazy(() => import('@/themes/Robes/HomePage')),
   PostPage: lazy(() => import('@/themes/Robes/PostPage')),
-  PostCard: lazy(() => import('@/themes/Robes/PostCard')),
-  CommentSection: SharedCommentSection,
   ArchivePage: lazy(() => import('@/themes/Robes/ArchivePage')),
   CategoryPage: lazy(() => import('@/themes/Robes/CategoryPage')),
   TagPage: lazy(() => import('@/themes/Robes/TagPage')),
@@ -219,13 +189,9 @@ const Robes: ThemeComponents = {
 };
 
 const Whono: ThemeComponents = {
-  Header: lazy(() => import('@/themes/Whono/Header')),
-  Footer: lazy(() => import('@/themes/Whono/Footer')),
   Layout: lazy(() => import('@/themes/Whono/Layout')),
   HomePage: lazy(() => import('@/themes/Whono/HomePage')),
   PostPage: lazy(() => import('@/themes/Whono/PostPage')),
-  PostCard: lazy(() => import('@/themes/Whono/PostCard')),
-  CommentSection: SharedCommentSection,
   ArchivePage: lazy(() => import('@/themes/Whono/ArchivePage')),
   CategoryPage: lazy(() => import('@/themes/Whono/CategoryPage')),
   TagPage: lazy(() => import('@/themes/Whono/TagPage')),
@@ -233,6 +199,57 @@ const Whono: ThemeComponents = {
   TagsPage: lazy(() => import('@/themes/Whono/TagsPage')),
   NotFoundPage: lazy(() => import('@/themes/Whono/NotFoundPage')),
 };
+
+/* 首屏会用到的四个组件的**原始工厂函数**。lazy() 把工厂包起来后就取不到了，
+   所以单列一张表 —— 下面的预热和上面各主题的 lazy() 必须用同一个引用，
+   React 才会复用同一个 in-flight promise 而不是再发一次请求。
+   只列首屏这四个：PostPage 等组件到对应页面时再加载，
+   提前抢带宽反而拖慢首屏。 */
+const themeChunkFactories: Record<string, Array<() => Promise<unknown>>> = {
+  Azure: [
+    () => import('@/themes/Azure/Layout'),
+    () => import('@/themes/Azure/Header'),
+    () => import('@/themes/Azure/Footer'),
+    () => import('@/themes/Azure/HomePage'),
+  ],
+  Renascent: [
+    () => import('@/themes/Renascent/Layout'),
+    () => import('@/themes/Renascent/Header'),
+    () => import('@/themes/Renascent/Footer'),
+    () => import('@/themes/Renascent/HomePage'),
+  ],
+};
+
+/* ── 首屏预热：让激活主题的 chunk 与主 bundle 并行下载 ──────────────
+
+   问题：Header / Footer / Layout / HomePage 都是 lazy()，而 SSR 的 HTML 里
+   **没有**给它们的 modulepreload（实测线上 HTML 里 modulepreload 共 6 条，
+   Layout/Header/Footer/HomePage 出现 0 次）。于是浏览器要等 React 渲染到这些
+   lazy 组件、发现模块没加载，才去发请求 —— 网络时序上，这几个 chunk 的请求
+   排在主 bundle **之后**。
+
+   后果是 hydration 那一刻它们必然还没到，React 挂起，渲染
+   StartThemeShell 里那个 `<main style={{minHeight:'100vh'}}/>` 的空白
+   fallback —— **SSR 已经画好的整页内容被一块空白盖掉**，等 chunk 到了再画
+   回来。用户看到的就是「首页初次加载，显示了又刷新」。
+
+   这里在模块求值时（主 bundle 一执行就发生，早于 hydration）就把激活主题的
+   四个首屏组件 import 掉。lazy() 与这里用的是**同一个工厂函数引用**，所以
+   React 渲染时会复用同一个 in-flight promise，不会重复请求。
+
+   主题名从 <html data-theme> 读 —— __root.tsx 在 SSR 时就写上了，模块求值
+   时一定拿得到。
+
+   ⚠️ 这是**缩短**而不是**消除**挂起窗口：如果 chunk 还是没赶在 hydration
+   之前到（弱网、大主题），照样会闪一下。要彻底消除得让 hydration 等这些
+   模块，或者在 SSR HTML 里发 modulepreload —— 后者需要先在 vite.config 里
+   打开 build.manifest 才拿得到带 hash 的文件名，是更大的改动。 */
+if (typeof document !== 'undefined') {
+  const active = normalizeThemeName(document.documentElement.dataset.theme || DEFAULT_BLOG_THEME);
+  const warm = themeChunkFactories[active] || themeChunkFactories[DEFAULT_BLOG_THEME];
+  // 发出去就不管了：失败不影响渲染，React 之后照常会自己再 import 一次。
+  warm?.forEach((load) => { void load().catch(() => {}); });
+}
 
 const themeRegistry: Record<string, ThemeComponents> = {
   Azure,

@@ -190,7 +190,7 @@ export const mediaApi = {
 };
 
 // Revalidate frontend cache (called after settings/theme/plugin changes).
-// Sends `tags: ['options', 'coding']`; the server maps each tag to the
+// Sends `tags: ['options']`; the server maps each tag to the
 // ephemeral key prefixes it owns and drops them immediately — otherwise the
 // time-based expiry keeps serving the old value and admin changes look like
 // they didn't apply.
@@ -202,7 +202,7 @@ function revalidateCache() {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: JSON.stringify({ paths: ['/', '/about', '/coding'], tags: ['options', 'coding'] }),
+    body: JSON.stringify({ paths: ['/', '/about'], tags: ['options'] }),
   }).catch(() => {});
 }
 
@@ -360,6 +360,10 @@ export const themesApi = {
   list: () => api.get<{ themes: ExtensionManifest[]; active: string; azure_accent?: AzureAccent; requested?: string }>('/themes'),
   activate: (id: string, body?: { accent?: AzureAccent }) => api.post(`/themes/${id}/activate`, body || {}),
   remove: (id: string) => api.delete(`/themes/${id}`),
+  /* 上游 v3.0.0 把后台的主题/插件 zip 上传入口下掉了，但后端
+     POST /api/v1/themes/upload 与 /api/v1/plugins/upload 仍在。
+     本站自研主题（Glaze / Robes / Ember）只能靠 zip 上传安装，
+     所以这里把方法与后台入口都保留回来。 */
   upload: (file: File) => {
     const fd = new FormData();
     fd.append('file', file);

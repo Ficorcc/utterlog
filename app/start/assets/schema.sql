@@ -1,11 +1,12 @@
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
+
 --
 -- PostgreSQL database dump
 --
 
--- \restrict 6ycODpwHtO1bZBhD1SW8boycnYV0UzGzOtWvhb4mYmFUwbeXNdEA2DwrQYRE4Sy  -- psql meta-command, removed for lib/pq compatibility
 
--- Dumped from database version 18.3 (Debian 18.3-1.pgdg12+1)
--- Dumped by pg_dump version 18.3 (Debian 18.3-1.pgdg12+1)
+-- Dumped from database version 19.0
+-- Dumped by pg_dump version 19.0
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -393,6 +394,47 @@ ALTER SEQUENCE public.ul_access_logs_id_seq OWNED BY public.ul_access_logs.id;
 
 
 --
+-- Name: ul_ai_comment_queue; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_ai_comment_queue (
+    id integer NOT NULL,
+    comment_id integer NOT NULL,
+    post_id integer NOT NULL,
+    comment_text text NOT NULL,
+    ai_reply text DEFAULT ''::text NOT NULL,
+    status character varying(20) DEFAULT 'pending'::character varying NOT NULL,
+    created_at bigint NOT NULL,
+    processed_at bigint DEFAULT 0 NOT NULL,
+    error_msg character varying(500),
+    reviewer_id integer DEFAULT 0 NOT NULL,
+    ai_audit_passed boolean,
+    ai_audit_confidence real,
+    ai_audit_reason text
+);
+
+
+--
+-- Name: ul_ai_comment_queue_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ul_ai_comment_queue_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ul_ai_comment_queue_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.ul_ai_comment_queue_id_seq OWNED BY public.ul_ai_comment_queue.id;
+
+
+--
 -- Name: ul_ai_conversations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -693,47 +735,6 @@ CREATE SEQUENCE public.ul_comments_id_seq
 --
 
 ALTER SEQUENCE public.ul_comments_id_seq OWNED BY public.ul_comments.id;
-
-
---
--- Name: ul_ai_comment_queue; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ul_ai_comment_queue (
-    id integer NOT NULL,
-    comment_id integer NOT NULL,
-    post_id integer NOT NULL,
-    comment_text text NOT NULL,
-    ai_reply text DEFAULT ''::text NOT NULL,
-    status character varying(20) DEFAULT 'pending'::character varying NOT NULL,
-    created_at bigint NOT NULL,
-    processed_at bigint DEFAULT 0 NOT NULL,
-    error_msg character varying(500),
-    reviewer_id integer DEFAULT 0 NOT NULL,
-    ai_audit_passed boolean,
-    ai_audit_confidence real,
-    ai_audit_reason text
-);
-
-
---
--- Name: ul_ai_comment_queue_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.ul_ai_comment_queue_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: ul_ai_comment_queue_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.ul_ai_comment_queue_id_seq OWNED BY public.ul_ai_comment_queue.id;
 
 
 --
@@ -1661,17 +1662,17 @@ ALTER SEQUENCE public.ul_videos_id_seq OWNED BY public.ul_videos.id;
 
 
 --
--- Name: migrations id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.migrations ALTER COLUMN id SET DEFAULT nextval('public.migrations_id_seq'::regclass);
-
-
---
 -- Name: ul_access_logs id; Type: DEFAULT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.ul_access_logs ALTER COLUMN id SET DEFAULT nextval('public.ul_access_logs_id_seq'::regclass);
+
+
+--
+-- Name: ul_ai_comment_queue id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_ai_comment_queue ALTER COLUMN id SET DEFAULT nextval('public.ul_ai_comment_queue_id_seq'::regclass);
 
 
 --
@@ -1721,13 +1722,6 @@ ALTER TABLE ONLY public.ul_books ALTER COLUMN id SET DEFAULT nextval('public.ul_
 --
 
 ALTER TABLE ONLY public.ul_comments ALTER COLUMN id SET DEFAULT nextval('public.ul_comments_id_seq'::regclass);
-
-
---
--- Name: ul_ai_comment_queue id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ul_ai_comment_queue ALTER COLUMN id SET DEFAULT nextval('public.ul_ai_comment_queue_id_seq'::regclass);
 
 
 --
@@ -1885,27 +1879,19 @@ ALTER TABLE ONLY public.ul_videos ALTER COLUMN id SET DEFAULT nextval('public.ul
 
 
 --
--- Name: migrations migrations_migration_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.migrations
-    ADD CONSTRAINT migrations_migration_key UNIQUE (migration);
-
-
---
--- Name: migrations migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.migrations
-    ADD CONSTRAINT migrations_pkey PRIMARY KEY (id);
-
-
---
 -- Name: ul_access_logs ul_access_logs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.ul_access_logs
     ADD CONSTRAINT ul_access_logs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ul_ai_comment_queue ul_ai_comment_queue_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_ai_comment_queue
+    ADD CONSTRAINT ul_ai_comment_queue_pkey PRIMARY KEY (id);
 
 
 --
@@ -1978,14 +1964,6 @@ ALTER TABLE ONLY public.ul_comment_likes
 
 ALTER TABLE ONLY public.ul_comments
     ADD CONSTRAINT ul_comments_pkey PRIMARY KEY (id);
-
-
---
--- Name: ul_ai_comment_queue ul_ai_comment_queue_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ul_ai_comment_queue
-    ADD CONSTRAINT ul_ai_comment_queue_pkey PRIMARY KEY (id);
 
 
 --
@@ -2296,6 +2274,20 @@ CREATE INDEX idx_access_visitor ON public.ul_access_logs USING btree (visitor_id
 
 
 --
+-- Name: idx_ai_comment_queue_comment; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_ai_comment_queue_comment ON public.ul_ai_comment_queue USING btree (comment_id);
+
+
+--
+-- Name: idx_ai_comment_queue_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ai_comment_queue_status ON public.ul_ai_comment_queue USING btree (status, created_at DESC);
+
+
+--
 -- Name: idx_ai_conv_updated; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2429,20 +2421,6 @@ CREATE INDEX idx_comments_user ON public.ul_comments USING btree (user_id);
 
 
 --
--- Name: idx_ai_comment_queue_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_ai_comment_queue_status ON public.ul_ai_comment_queue USING btree (status, created_at DESC);
-
-
---
--- Name: idx_ai_comment_queue_comment; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX idx_ai_comment_queue_comment ON public.ul_ai_comment_queue USING btree (comment_id);
-
-
---
 -- Name: idx_fed_tokens_user; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2492,6 +2470,13 @@ CREATE UNIQUE INDEX idx_followers_follower_site ON public.ul_followers USING btr
 
 
 --
+-- Name: idx_followers_following_site; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_followers_following_site ON public.ul_followers USING btree (user_id, source_site) WHERE (((source_site)::text <> ''::text) AND (following_id = 0));
+
+
+--
 -- Name: idx_followers_mutual; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2503,13 +2488,6 @@ CREATE INDEX idx_followers_mutual ON public.ul_followers USING btree (mutual) WH
 --
 
 CREATE INDEX idx_followers_user ON public.ul_followers USING btree (user_id);
-
-
---
--- Name: idx_followers_following_site; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX idx_followers_following_site ON public.ul_followers USING btree (user_id, source_site) WHERE (((source_site)::text <> ''::text) AND (following_id = 0));
 
 
 --
@@ -2884,19 +2862,19 @@ CREATE INDEX idx_users_status ON public.ul_users USING btree (status);
 
 
 --
--- Name: ul_ai_conversations ul_ai_conversations_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ul_ai_conversations
-    ADD CONSTRAINT ul_ai_conversations_provider_id_fkey FOREIGN KEY (provider_id) REFERENCES public.ul_ai_providers(id) ON DELETE SET NULL;
-
---
 -- Name: ul_ai_comment_queue ul_ai_comment_queue_comment_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.ul_ai_comment_queue
     ADD CONSTRAINT ul_ai_comment_queue_comment_fk FOREIGN KEY (comment_id) REFERENCES public.ul_comments(id) ON DELETE CASCADE;
 
+
+--
+-- Name: ul_ai_conversations ul_ai_conversations_provider_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_ai_conversations
+    ADD CONSTRAINT ul_ai_conversations_provider_id_fkey FOREIGN KEY (provider_id) REFERENCES public.ul_ai_providers(id) ON DELETE SET NULL;
 
 
 --
@@ -3070,5 +3048,3 @@ ALTER TABLE ONLY public.ul_relationships
 --
 -- PostgreSQL database dump complete
 --
-
--- \unrestrict 6ycODpwHtO1bZBhD1SW8boycnYV0UzGzOtWvhb4mYmFUwbeXNdEA2DwrQYRE4Sy  -- psql meta-command, removed for lib/pq compatibility

@@ -638,7 +638,7 @@ async function mirrorLinkSubscriptions() {
             -- 跟 friendLinkAvatar() 同一套优先级：logo → 邮箱的 Gravatar → 空
             coalesce(nullif(l.logo,''),
               case when coalesce(l.email,'') <> ''
-                then 'https://gravatar.bluecdn.com/avatar/' || md5(lower(trim(l.email))) || '?s=128&d=mp'
+                then 'https://gravatar.bluecdn.com/avatar/' || md5(lower(trim(l.email))) || '?s=256&d=mp'
                 else '' end),
             0, extract(epoch from now())::bigint
      from ${table('links')} l
@@ -888,7 +888,7 @@ async function findStaleAlbumCoverIds() {
 
 async function clearEphemeralCache() {
   let cleared = 0;
-  for (const prefix of ['captcha:', 'online:', 'coding:', 'weather:', 'reader-chat:', 'ai:batch:']) {
+  for (const prefix of ['captcha:', 'online:', 'weather:', 'reader-chat:', 'ai:batch:']) {
     for (const key of await ephemeral.scan(prefix)) {
       await ephemeral.del(key);
       cleared++;

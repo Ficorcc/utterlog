@@ -19,6 +19,9 @@ import { useI18n } from '@/lib/i18n';
 import { postUrlOf } from '@/lib/site';
 import { usePageBadge } from '@/layouts/DashboardLayout';
 
+// 上游 v3.0.0 把这里的 defaultAvatar 从 s=64 提到 s=256；本站早已把
+// <img> 换成 <CommentAvatar>（走后端给的候选链，全挂了退昵称首字占位），
+// 那个常量没人用了，留着就是死代码，直接去掉。
 
 function commentPostUrl(row: any) {
   if (row.post_type === 'guestbook') return `/guestbook#comment-${row.id}`;

@@ -1,6 +1,12 @@
 import type { PublicPageData } from '../server/public-pages';
 
-const pageTitles: Partial<Record<PublicPageData['kind'], string>> = {
+// 上游 v3.0.0 把 Coding 页和朋友圈页整页下线，从这里摘掉了两个标题。
+// 本站两个页面都还在（/coding 见 routes/coding.tsx，/friends 见
+// routes/friends.tsx），所以标题保留。
+// 类型用 Record<string, string> 而不是 Partial<Record<PublicPageData['kind'], string>>：
+// 上游的 PublicPageData 里没有 'coding' / 'friends' 这两个 kind，用窄类型的话
+// 一旦那边的 kind 联合被裁掉，这里就会编译不过。
+const pageTitles: Record<string, string> = {
   archives: '归档',
   categories: '分类',
   tags: '标签',

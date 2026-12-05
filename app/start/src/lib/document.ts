@@ -17,6 +17,11 @@ export function startDocumentLinks(ctx: ThemeContextData | null | undefined): Do
     // 没上传过就只是 404 一个图标请求，不影响页面。
     { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
     { rel: 'manifest', href: '/site.webmanifest' },
+    // 上游 v3.0.0 把这一段整块换成了 static.bluecdn.com（它自己的 CDN），
+    // 并且只预加载 solid 与 light 两个 FontAwesome 字族。
+    // 本站继续用自建的 img.ficor.net 镜像，并且预加载四个字族
+    // （solid / regular / brands / light）—— 覆盖范围是上游的超集，
+    // 所以上游那两项预加载（solid、light）在这里已经覆盖到了，不会丢。
     { rel: 'preconnect', href: 'https://img.ficor.net', crossOrigin: 'anonymous' },
     // Most article images are served from the site's upload host. Warm its
     // DNS/TCP/TLS connection while the document is parsed so the first image

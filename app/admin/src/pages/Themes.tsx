@@ -4,8 +4,10 @@ import {
   ExternalLink, Trash2, List, IdCard, AppWindow, LayoutGrid, Share2, CalendarDays, Bird, Bell,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import api from '@/lib/api';
 import { themesApi, type AzureAccent, type ExtensionManifest } from '@/lib/api';
 import FooterIconsEditor from '@/components/FooterIconsEditor';
+import RenascentHeroEditor from '@/components/RenascentHeroEditor';
 import AzureProfileSettings from '@/components/AzureProfileSettings';
 import MenusPage from './Menus';
 import { HERO_SOCIAL_LINKS_KEY, heroSocialLinks } from '../../../shared/hero-social-links';
@@ -31,17 +33,23 @@ const normalizeAzureAccent = (value: unknown): AzureAccent => {
 };
 
 export default function Themes() {
-  const [tab, setTab] = useState<'themes' | 'menus' | 'profile' | 'header' | 'footer' | 'hero' | 'discover' | 'social' | 'jieqi' | 'companion' | 'robes' | 'glaze'>(
+  // 上游 v3.0.0 新增了 'rhero'（Renascent 主题首页 Hero），本站另有
+  // jieqi / companion / robes / glaze 四个面板与 social / discover 两个，
+  // 取并集。
+  const [tab, setTab] = useState<'themes' | 'menus' | 'profile' | 'header' | 'footer' | 'hero' | 'discover' | 'social' | 'jieqi' | 'companion' | 'robes' | 'glaze' | 'rhero'>(
     'themes',
   );
   const [themes, setThemes] = useState<ExtensionManifest[]>([]);
   const [active, setActive] = useState<string>('');
   const [requestedTheme, setRequestedTheme] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [uploading, setUploading] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [activating, setActivating] = useState<string | null>(null);
+  // Azure 配色本站扩到四档（蔚蓝 / 中国红 / 青绿 / 浅灰），上游 v3.0.0 只
+  // 留了 blue / red 两档 —— 取本站的 AzureAccent。
   const [azureAccent, setAzureAccent] = useState<AzureAccent>('blue');
+  // 主题包上传（本站保留的上传入口，上游 v3.0.0 删掉了这一段）。
+  const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // 当前 active 主题在 manifest 里声明了哪些自定义 admin panel —— tabs
@@ -56,10 +64,13 @@ export default function Themes() {
   const showHeader = adminPanels.includes('header_buttons');
   const showFooter = adminPanels.includes('footer_icons');
   const showHero = adminPanels.includes('hero_tiles');
+  // 本站四个主题面板（节气提醒 / 小鸟与音乐 / Robes / Glaze）
   const showJieqi = adminPanels.includes('jieqi_notice');
   const showCompanion = adminPanels.includes('companion_music');
   const showRobes = adminPanels.includes('robes_notice');
   const showGlaze = adminPanels.includes('glaze_settings');
+  // 上游 v3.0.0 新增：Renascent 主题首页 Hero 面板
+  const showRenascentHero = adminPanels.includes('renascent_hero');
 
   const fetchList = async () => {
     setLoading(true);
@@ -79,6 +90,7 @@ export default function Themes() {
 
   useEffect(() => { fetchList(); }, []);
 
+  // 主题包上传：上游 v3.0.0 删了这个入口，本站保留。
   const handleUpload = async (file: File) => {
     if (!file.name.toLowerCase().endsWith('.zip')) {
       toast.error('请上传 .zip 格式的主题包');
@@ -98,6 +110,7 @@ export default function Themes() {
     }
   };
 
+  // Azure 配色取本站的 AzureAccent（四档），上游 v3.0.0 只认 'blue' | 'red'。
   const handleActivate = async (id: string, accent?: AzureAccent) => {
     if (id === active && id !== 'Azure') return;
     if (id === active && id === 'Azure' && (!accent || accent === azureAccent)) return;
@@ -143,6 +156,7 @@ export default function Themes() {
     { key: 'glaze', label: 'Glaze 设置', Icon: Palette, visible: showGlaze },
     { key: 'header', label: '头部按钮', Icon: AppWindow, visible: showHeader },
     { key: 'hero', label: '首页图块', Icon: LayoutGrid, visible: showHero },
+    { key: 'rhero', label: '首页 Hero', Icon: LayoutGrid, visible: showRenascentHero },
     { key: 'footer', label: '页脚图标', Icon: Share2, visible: showFooter },
   ];
   const tabs = allTabs.filter(t => t.visible);
@@ -150,7 +164,7 @@ export default function Themes() {
   useEffect(() => {
     if (!tabs.find(t => t.key === tab)) setTab('themes');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showProfile, showHeader, showFooter, showHero, showDiscover, showSocial, showJieqi, showCompanion, showRobes, showGlaze]);
+  }, [showProfile, showHeader, showFooter, showHero, showDiscover, showSocial, showJieqi, showCompanion, showRobes, showGlaze, showRenascentHero]);
 
   return (
     <div>
@@ -224,6 +238,7 @@ export default function Themes() {
           }
         />
       )}
+      {tab === 'rhero' && showRenascentHero && <RenascentHeroEditor />}
       {tab === 'footer' && showFooter && <FooterIconsEditor />}
       {tab === 'themes' && <>
       {/* Toolbar */}
@@ -243,6 +258,7 @@ export default function Themes() {
           <Button variant="outline" size="icon" onClick={fetchList} disabled={loading} title="刷新列表">
             <RefreshCw className="size-4" />
           </Button>
+          {/* 主题包上传入口（本站保留） */}
           <Button size="icon" onClick={() => fileInputRef.current?.click()} disabled={uploading} title={uploading ? '上传中…' : '上传主题 .zip'}>
             {uploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
           </Button>
@@ -256,12 +272,13 @@ export default function Themes() {
         </div>
       </div>
 
-      {/* Upload hint */}
       {requestedTheme && (
         <Callout tone="warning" icon={<TriangleAlert className="text-amber-600 dark:text-amber-400" />} className="mb-4">
           数据库记录的主题为 <strong>{requestedTheme}</strong>，但当前运行时不支持，前台实际渲染 <strong>{active}</strong>。请重新启用内置主题。
         </Callout>
       )}
+
+      {/* 上传提示（本站保留） */}
       <Callout tone="info" icon={<Lightbulb className="text-primary" />} className="mb-5">
         主题包为 <code className="bg-background px-1.5 py-0.5 text-2xs">.zip</code> 格式，根目录包含 <code className="bg-background px-1.5 py-0.5 text-2xs">manifest.json</code>（含 <code>id / name / version</code>）。上传后自动解压到 <code className="bg-background px-1.5 py-0.5 text-2xs">content/themes/&lt;id&gt;/</code>。
       </Callout>

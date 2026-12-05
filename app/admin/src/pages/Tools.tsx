@@ -16,14 +16,21 @@ import RebuildStatsPanel from '@/components/RebuildStatsPanel';
 import { useI18n } from '@/lib/i18n';
 
 const Plugins = lazy(() => import('./Plugins'));
-type ToolTab = 'backup' | 'wp-sync' | 'typecho-sync' | 'plugins';
+// 上游 v3.0.0 把这个类型导出成受控组件用的 ToolsTab；本站把「插件」也收进
+// 同一排子标签，类型名沿用上游的，只是多一个 'plugins'。
+export type ToolsTab = 'backup' | 'wp-sync' | 'typecho-sync' | 'plugins';
 
-export default function ToolsPage({ initialTab = 'wp-sync' }: { initialTab?: ToolTab }) {
+export default function ToolsPage({ initialTab = 'wp-sync' }: { initialTab?: ToolsTab }) {
   const { t } = useI18n();
   // 2026-05: 移除「导入工具」tab —— 历史 WordPress XML 导入只是初版临时
   // 入口，已被「WordPress 同步」插件 + 推送流程完全取代。Typecho 走同样
   // 的同步插件，没必要再保留 XML 上传那个分支。
-  const [activeTab, setActiveTab] = useState<ToolTab>(initialTab);
+  //
+  // 上游 v3.0.0 改成了受控写法（activeTab / onTabChange 由路由的 search
+  // 参数驱动），但本站把「工具」整页收在「设置 → 工具」里，由 Settings.tsx
+  // 以 initialTab 的形式挂载（合并后的 Settings.tsx 仍是这么调的），所以这里
+  // 保留本站的内部状态写法。
+  const [activeTab, setActiveTab] = useState<ToolsTab>(initialTab);
 
   // Backup state
   const [stats, setStats] = useState<any>(null);
@@ -68,6 +75,22 @@ export default function ToolsPage({ initialTab = 'wp-sync' }: { initialTab?: Too
       fetchBackupData();
     } catch (e: any) {
       toast.error(e?.response?.data?.error?.message || e?.response?.data?.message || t('admin.common.deleteFailed', '删除失败'));
+    }
+  };
+
+  const downloadBackup = async (filename: string) => {
+    try {
+      const file = await api.get<Blob, Blob>(`/backup/download/${encodeURIComponent(filename)}`, { responseType: 'blob' });
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch {
+      toast.error(t('admin.tools.toast.downloadFailed', '下载备份失败'));
     }
   };
 
@@ -240,7 +263,7 @@ export default function ToolsPage({ initialTab = 'wp-sync' }: { initialTab?: Too
             {(backupDest === 's3' || backupDest === 'r2') && !s3Configured && (
               <p className="mt-2.5 flex items-center gap-1.5 text-xs text-destructive">
                 <AlertTriangle className="size-4" />
-                {t('admin.tools.backup.configureStoragePrefix', '请先在')} <a href="/settings" className="font-medium text-primary">{t('admin.tools.backup.storageSettingsLink', '系统设置 > 存储')}</a> {t('admin.tools.backup.configureStorageSuffix', '中配置 {driver} 连接信息', { driver: backupDest === 'r2' ? 'R2' : 'S3' })}
+                {t('admin.tools.backup.configureStoragePrefix', '请先在')} <a href="/admin/settings#media" className="font-medium text-primary">{t('admin.tools.backup.storageSettingsLink', '系统设置 > 存储')}</a> {t('admin.tools.backup.configureStorageSuffix', '中配置 {driver} 连接信息', { driver: backupDest === 'r2' ? 'R2' : 'S3' })}
               </p>
             )}
             <div className="mt-3.5 flex items-center justify-between">
@@ -266,7 +289,10 @@ export default function ToolsPage({ initialTab = 'wp-sync' }: { initialTab?: Too
             })}
           </p>
 
-          <Card className="overflow-hidden p-0">
+          {/* 窄屏横向滚动：独立备份页下线后，备份列表挪到「工具 → 备份恢复」，
+              移动端的横向滚动处理跟着挪过来（原来在 pages/Backup.tsx）。 */}
+          <Card className="overflow-x-auto p-0 md:overflow-hidden">
+            <div className="max-md:overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -291,7 +317,9 @@ export default function ToolsPage({ initialTab = 'wp-sync' }: { initialTab?: Too
                       <TableCell className="text-muted-foreground">{b.created}</TableCell>
                       <TableCell>
                         <div className="flex gap-1.5">
-                          <a href={b.url} download className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-7 px-2 text-2xs')}>{t('admin.common.download', '下载')}</a>
+                          <Button variant="outline" size="sm" className="h-7 px-2 text-2xs" onClick={() => downloadBackup(b.filename)}>
+                            {t('admin.common.download', '下载')}
+                          </Button>
                           <RowActions onDelete={() => setDeleteBackupName(b.filename)} />
                         </div>
                       </TableCell>
@@ -300,6 +328,7 @@ export default function ToolsPage({ initialTab = 'wp-sync' }: { initialTab?: Too
                 )}
               </TableBody>
             </Table>
+            </div>
           </Card>
         </>
       )}

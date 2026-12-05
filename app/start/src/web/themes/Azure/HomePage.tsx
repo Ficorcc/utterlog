@@ -5,20 +5,23 @@ import Sidebar from './Sidebar';
 import VisitorWeather from './VisitorWeather';
 import Pagination from './Pagination';
 import FadeCover from '@/components/blog/FadeCover';
+import MosaicReveal from '@/components/blog/MosaicReveal';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { CSSProperties } from 'react';
-import Link from '@/components/AppLink';
-import { getCategoryIcon } from './constants';
 import { useThemeContext } from '@/lib/theme-context';
 import { randomCoverUrl } from '@/lib/blog-image';
 import PostLink from '@/components/blog/PostLink';
-import LoadingSpinner from '@/components/blog/LoadingSpinner';
+import LoadingBars from '@/components/blog/LoadingBars';
+import { getCategoryIcon } from './constants';
+import { useScrollReveal } from '@/lib/use-scroll-reveal';
 import { useLazyVisible } from '@/lib/use-lazy-visible';
 
 const API = '/api/v1';
 
+// hero 轮播的口味。**不含「最新文章」** —— 下面的文章列表本身就是按时间
+// 倒序排的，第一条永远是最新那篇；hero 再放一次等于同一篇文章占了首屏两个
+// 位置。这里只留「最新之外」的几种视角。
 const MODES = [
-  { key: 'latest', label: '最新文章', color: '#0052D9', param: '&order_by=published_at&order=desc' },
   { key: 'hot', label: '热门文章', color: '#e53935', param: '&order_by=view_count&order=desc' },
   { key: 'comments', label: '热评文章', color: '#f57c00', param: '&order_by=comment_count&order=desc' },
   { key: 'random', label: '随机文章', color: '#43a047', param: '&order_by=random' },
@@ -26,81 +29,48 @@ const MODES = [
 
 let latestMomentCache: any | null = null;
 
-export default function HomePage({ posts, page, totalPages, categories: serverCategories = [], archiveStats: serverStats = {}, latestMoment: serverLatestMoment = null, latestComments: serverLatestComments = [], perPage = 8 }: { posts: any[]; page: number; totalPages: number; categories?: any[]; archiveStats?: any; latestMoment?: any; latestComments?: any[]; perPage?: number }) {
-  const [categories, setCategories] = useState<any[]>(serverCategories);
-  const [activeCatIdx, setActiveCatIdx] = useState(0);
+export default function HomePage({ posts, page, totalPages, latestMoment: serverLatestMoment = null, latestComments: serverLatestComments = [] }: { posts: any[]; page: number; totalPages: number; categories?: any[]; archiveStats?: any; latestMoment?: any; latestComments?: any[]; perPage?: number }) {
   // Admin-configured sidebar menu items. When non-empty, each row
   // becomes a static navigation link in the hero sidebar instead of
   // the auto-generated category filter tabs. Empty ⇒ fall back to
   // the category auto-list behavior.
-  const { menus: ctxMenus, options } = useThemeContext();
-  const isAllSidebarItem = (item: any) => {
-    const label = String(item?.label || '').trim();
-    const href = String(item?.href || '').trim();
-    return item?.type === 'all' || href === '__all__' || (label === '全部' && (!href || href === '/' || href === '#'));
-  };
-  const rawSidebarMenu = Array.isArray(ctxMenus?.sidebar) ? ctxMenus.sidebar : [];
-  const sidebarMenu = rawSidebarMenu.filter((item: any) => !isAllSidebarItem(item));
-  const useCustomSidebar = sidebarMenu.length > 0;
+  const { options } = useThemeContext();
   const [modeIdx, setModeIdx] = useState(0);
-  const [heroPost, setHeroPost] = useState<any>(posts[0] || null);
+  // 首屏还没有热门数据（那是挂载后才 fetch 的），先从服务端给的这批文章里
+  // 挑浏览量最高的顶上。直接用 posts[0] 的话首屏就是最新那篇 —— 正是要避开的。
+  // 纯计算、无随机，SSR 与客户端结果一致，不会引起 hydration 失配。
+  const [heroPost, setHeroPost] = useState<any>(
+    () => [...posts].sort((a, b) => (Number(b?.view_count) || 0) - (Number(a?.view_count) || 0))[0] || null,
+  );
   const [latestMoment, setLatestMoment] = useState<any>(latestMomentCache || serverLatestMoment);
   const momentLazy = useLazyVisible<HTMLDivElement>();
-  const [totalPostCount, setTotalPostCount] = useState(serverStats.post_count || 0);
   const [paused, setPaused] = useState(false);
   const timerRef = useRef<ReturnType<typeof setInterval>>(undefined);
-  const sidebarRef = useRef<HTMLDivElement>(null);
 
-  // PJAX 分页状态
-  const [currentPosts, setCurrentPosts] = useState(posts);
-  const [currentPage, setCurrentPage] = useState(page);
-  const [currentTotalPages, setCurrentTotalPages] = useState(totalPages);
-  const [pageLoading, setPageLoading] = useState(false);
-  // Preloaded cache: heroCache[catSlug][modeKey] = post
-  const heroCacheRef = useRef<Record<string, Record<string, any>>>({});
-
-  // Resolve a sidebar menu item to its underlying category (or shape one).
-  const categoryFromMenuItem = (item: any) => {
-    if (!item) return null;
-    const rawSlug = item.slug || String(item.href || '').match(/^\/categor(?:y|ies)\/([^/?#]+)/)?.[1] || '';
-    const slug = rawSlug ? decodeURIComponent(rawSlug) : '';
-    const id = Number(item.category_id || 0);
-    const found = categories.find((cat: any) => (id > 0 && Number(cat.id) === id) || (slug && cat.slug === slug));
-    if (found) return found;
-    if (item.type === 'category') {
-      return {
-        id: item.category_id || item.href || item.label,
-        name: item.label,
-        slug,
-        icon: item.icon,
-        count: item.count || 0,
-      };
-    }
-    return null;
-  };
-
-  // visibleCats = hero 切换实际能落到的分类。自定义 sidebar 时只使用
-  // sidebar 配置里映射成分类的那几项；否则退回全部分类。这样 hero
-  // 状态空间和侧栏 UI 一致，不会切到 sidebar 里看不见的隐藏分类。
-  // 额外过滤 0 篇文章的分类（用户要求"侧栏 / 分类导航 文章数量 0 不显示"）
-  const visibleCats: any[] = (useCustomSidebar
-    ? sidebarMenu.map(categoryFromMenuItem).filter((c: any) => !!c)
-    : categories
-  ).filter((c: any) => (c.count || 0) > 0);
-  const allTabs = ['', ...visibleCats.map((c: any) => c.slug)];
-  // Clamp activeCatIdx to visible range (defensive — user toggling
-  // sidebar config in admin shrinks visibleCats while a stale idx
-  // is still selected).
-  const safeActiveIdx = activeCatIdx < allTabs.length ? activeCatIdx : 0;
-  const activeCatSlug = allTabs[safeActiveIdx] || '';
-
-  useEffect(() => {
-    // Always fetch fresh categories and stats from client
-    fetch(`${API}/categories`).then(r => r.json()).then(r => {
-      setCategories(r.data || []);
-    }).catch(() => {});
-    fetch(`${API}/archive/stats`).then(r => r.json()).then(r => setTotalPostCount(r.data?.post_count || 0)).catch(() => {});
-  }, [serverCategories, serverStats.post_count]);
+  // 分页数据直接用 props —— 由路由 loader 给，翻页即换路由（见下面的注释）。
+  // 这里不留副本 state：page/2 → page/3 是同一条路由，组件不重挂，
+  // 用 useState 存副本的话 props 变了它不跟着变，第二次翻页就换不动内容。
+  // Preloaded cache: heroCache[modeKey] = post
+  //
+  // **用 SSR 已经挑好的那篇预置 'hot' 这一格。** 不预置的话，挂载后那个
+  // effect 必然发一次 `?order_by=view_count` 请求，而它返回的是**全站**最热，
+  // 跟 SSR 从「当前这页文章」里挑出来的通常不是同一篇 → heroSrc 变 →
+  // 整块 hero 盖上模糊 + spinner，至少 hold 500ms → displaySrc 变 →
+  // key={displaySrc} 让 MosaicReveal 重挂、揭示动画重播。
+  //
+  // 效果就是：**每次打开首页，最大的那块视觉元素都会在一秒内重来一次**，
+  // 这正是「显示出来又加载一次」的观感，而且对匿名读者也一样发生。
+  //
+  // 预置之后走 cached 分支，setHeroPost 传的是同一个对象引用，Object.is 相等，
+  // React 不重渲、heroSrc === displaySrc、换图 effect 直接 return —— 一次请求、
+  // 一次 loading、一次动画重播全省掉。5 秒后正常轮到「热评」再换，那是设计
+  // 内的轮播，不是这里要修的东西。
+  //
+  // （更正的做法是让首页 loader 直接下发全站最热那篇，SSR 与客户端选出同一篇；
+  //   那要动 server 端的首页数据源，改动面大得多，先不做。）
+  const heroCacheRef = useRef<Record<string, any>>(
+    heroPost ? { [MODES[0].key]: heroPost } : {},
+  );
 
   useEffect(() => {
     if (!momentLazy.visible || latestMoment) return;
@@ -120,78 +90,57 @@ export default function HomePage({ posts, page, totalPages, categories: serverCa
   // combo until all are seen, then stays cached for the rest of the
   // session — vs the old preload that fired (N+1)×4 fetches up-front.
   useEffect(() => {
-    const cached = heroCacheRef.current[activeCatSlug]?.[MODES[modeIdx].key];
+    const cached = heroCacheRef.current[MODES[modeIdx].key];
     if (cached) {
       setHeroPost(cached);
       return;
     }
     let url = `${API}/posts?per_page=1&status=publish${MODES[modeIdx].param}`;
-    if (activeCatSlug) url += `&category=${activeCatSlug}`;
     fetch(url).then(r => r.json()).then(r => {
       const items = r.data?.posts || r.data || [];
       if (items.length > 0) {
-        if (!heroCacheRef.current[activeCatSlug]) heroCacheRef.current[activeCatSlug] = {};
-        heroCacheRef.current[activeCatSlug][MODES[modeIdx].key] = items[0];
+        heroCacheRef.current[MODES[modeIdx].key] = items[0];
         setHeroPost(items[0]);
       }
     }).catch(() => {});
-  }, [activeCatIdx, modeIdx, activeCatSlug]);
+  }, [modeIdx]);
 
-  // 自动轮播：按 visibleCats 范围循环（[0, visibleCats.length] 之间），
-  // 不会切到 sidebar 配置之外的隐藏分类。鼠标 hover 在 hero 上时暂停。
+  // 自动轮播：只在 MODES（热门 / 热评 / 随机）之间切。
+  // 原来还会同时推进分类维度，但 hero 下方那排分类 tabs 已经删掉了 ——
+  // 没有 UI 能表达「现在看的是哪个分类」，图却在自己换，读者只会觉得乱。
+  // 鼠标 hover 在 hero 上时暂停。
   const advance = useCallback(() => {
-    setActiveCatIdx(prev => (prev + 1) % (visibleCats.length + 1));
-    setModeIdx(Math.floor(Math.random() * MODES.length));
-  }, [visibleCats.length]);
+    setModeIdx(prev => (prev + 1) % MODES.length);
+  }, []);
 
   useEffect(() => {
     if (paused) return;
     timerRef.current = setInterval(advance, 5000);
     return () => clearInterval(timerRef.current);
-  }, [paused, advance, page, safeActiveIdx, modeIdx]);
-
-  // Click same tab = cycle to next mode; click different tab = switch + random mode
-  const handleTabClick = (idx: number) => {
-    if (idx === safeActiveIdx) {
-      setModeIdx(prev => (prev + 1) % MODES.length);
-    } else {
-      setActiveCatIdx(idx);
-      setModeIdx(Math.floor(Math.random() * MODES.length));
-    }
-  };
+  }, [paused, advance, page, modeIdx]);
 
   // 原本这里有播放控制按钮（goFirst/goPrev/goNext/goLast 切换 hero 分类轮播），
   // 但用户反馈这一行没人用，已改为渲染博主社交链接图标。
   // 自动轮播的开关仍然由 hero 区块本身的 hover 控制（onMouseEnter/Leave 改 paused 即可）。
 
-  // PJAX 分页切换
-  const handlePageChange = useCallback(async (newPage: number) => {
-    setPageLoading(true);
-    try {
-      const r = await fetch(`${API}/posts?page=${newPage}&per_page=${perPage}&status=publish&order_by=published_at&order=desc`).then(r => r.json());
-      const items = r.data?.posts || r.data || [];
-      const total = r.meta?.total_pages || r.data?.total_pages || 1;
-      setCurrentPosts(items);
-      setCurrentPage(newPage);
-      setCurrentTotalPages(total);
-      // 更新 URL
-      const url = newPage === 1 ? '/' : `/page/${newPage}`;
-      window.history.pushState({ page: newPage }, '', url);
-      // 滚动到文章列表顶部
-      document.querySelector('.blog-main')?.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch {}
-    setPageLoading(false);
-  }, []);
-
-  // 浏览器前进后退
-  useEffect(() => {
-    const onPop = (e: PopStateEvent) => {
-      const p = e.state?.page || 1;
-      handlePageChange(p);
-    };
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-  }, [handlePageChange]);
+  // 分页交给路由，这里不再自己 fetch。
+  //
+  // 原来这儿有一整套手写 PJAX：fetch 新一页 → setState → pushState 换 URL，
+  // 意图是「原地换内容、不动滚动位置」。实测证明这个前提是错的：
+  //
+  //   页面上给 .blog-main 打记号 → 点第 2 页 → 记号没了、旧元素
+  //   document.contains() === false
+  //
+  // 也就是说 pushState 到 /page/2 之后，TanStack Router 监听到 URL 变化、
+  // 匹配到另一条路由，照样走了完整的路由切换，整个布局重新挂载。
+  // 手写的那份数据白取一遍（等于每次翻页发两份请求），而滚动位置是随
+  // 旧滚动容器一起没的 —— 不是谁把 scrollTop 设成了 0，是那个元素已经
+  // 不在文档里了。所以之前围着 scrollTop 打的补丁（继承 history key、
+  // 双 rAF、轮询、scroll 事件纠正）全都够不着病根。
+  //
+  // 现在页码改走 search 参数（`/?page=2`，见 routes/index.tsx），每一跳都
+  // 在同一条路由内：loader 重跑、这个组件收到新的 posts 就地更新右侧列表，
+  // hero、侧栏、滚动位置都不动 —— 真正的局部替换，而且只发一份请求。
 
   // 文章列表始终显示全部（分类标签只影响 hero 轮播）
 
@@ -203,6 +152,11 @@ export default function HomePage({ posts, page, totalPages, categories: serverCa
   // 现在加一层「先预加载新图 + 显示 loading 蒙层 + 至少展示 700ms」的
   // 过场，新图加载完成且最短时间到了再切 displaySrc，配合 key 触发
   // 现有的 [data-blog-image][data-loaded] 淡入动画。
+  // 后台「图片显示效果」选了马赛克时，hero 换图走逐块揭示。
+  // 时长由 CSS 的 animation-delay 波次决定，不吃 image_display_duration ——
+  // 那个值是给正文小图淡入定的，跟这里的逐块节奏不是一回事。
+  const mosaic = options?.image_display_effect === 'mosaic';
+
   const [displaySrc, setDisplaySrc] = useState(heroSrc);
   const [heroLoading, setHeroLoading] = useState(false);
   useEffect(() => {
@@ -218,11 +172,27 @@ export default function HomePage({ posts, page, totalPages, categories: serverCa
       setTimeout(() => {
         if (cancelled) return;
         setDisplaySrc(heroSrc);
-        // 给浏览器一帧切 src + key，再淡出 spinner，否则 spinner 消失
-        // 时新 img 还没贴上 dom 会闪一下旧图
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => setHeroLoading(false));
-        });
+        // 给浏览器一帧切 src + key，再淡出 spinner，否则 spinner 消失时
+        // 新 img 还没贴上 dom 会闪一下旧图。
+        //
+        // **rAF 必须带 setTimeout 兜底**：隐藏标签页里 requestAnimationFrame
+        // 根本不触发，只靠它的话 setHeroLoading(false) 永远不执行 —— 后台打开
+        // 首页（cmd+点击、「在新标签页打开」）时 hero 会一直卡在模糊 + spinner
+        // 下，直到用户切过去才恢复。实测确认过：隐藏标签页里图片
+        // complete === true、naturalWidth 1920（早就下完了），
+        // .azure-hero-loading 却始终带 active。
+        // 两条路谁先到谁生效，cleared 标志保证只跑一次。
+        //
+        // ⚠️ **这里绝对不能再检查 cancelled。** 上一行的 setDisplaySrc 改的
+        // 正是本 effect 的依赖之一（deps 是 [heroSrc, displaySrc]），React 会
+        // 先执行清理把 cancelled 置 true 再重跑 effect —— 等 rAF / timeout
+        // 触发时 cancelled 必然已经是 true，加了这个守卫就等于永远不清除，
+        // banner 永久卡在 loading。2026-08-18 这么写过一次，线上直接坏掉。
+        // 清除 loading 是幂等的收尾动作，晚一点执行也无害，不需要防重入。
+        let cleared = false;
+        const clear = () => { if (!cleared) { cleared = true; setHeroLoading(false); } };
+        requestAnimationFrame(() => { requestAnimationFrame(clear); });
+        setTimeout(clear, 120);
       }, Math.max(0, minHold - elapsed));
     };
     img.onload = finish;
@@ -231,97 +201,26 @@ export default function HomePage({ posts, page, totalPages, categories: serverCa
     return () => { cancelled = true; };
   }, [heroSrc, displaySrc]);
 
-  // Hero height — tab row count depends on which sidebar mode we're in.
-  // Custom menu still keeps the fixed "全部" tab at the top.
-  // 改用 visibleCats.length（过滤掉 0 count 的分类后），让 hero 高度
-  // 不会为隐藏的空分类预留行高造成空白。
-  const tabCount = useCustomSidebar ? 1 + sidebarMenu.length : 1 + visibleCats.length;
-  const heroHeight = Math.max(280, tabCount * 56); // min 280px
-  // Title bar height = exactly one sidebar tab's height. When the
-  // hero is taller than tabCount * 56 (the min-280 floor kicks in
-  // for sites with very few categories), we still anchor on 56 so
-  // each row stays visually consistent.
-  const heroTitleH = tabCount > 0 ? heroHeight / tabCount : 56;
+  // 高度交给 CSS 的 aspect-ratio 算（16:9 + max-height 限高），这里不再写死。
+  // 早先是 max(280, 分类数 × 56) —— 因为要跟左侧 tabs 那列对齐，分类增减
+  // 会让 banner 忽高忽低；tabs 删掉后那个约束就没了。
+  const heroTitleH = 56;
+  // 文章卡片滚动显现，同批错开 60ms。只对首屏那批生效 —— 翻页后的文章
+  // 不带 data-reveal，直接可见（翻页时读者视线就在列表上，再让内容
+  // 从透明淡进来只会看着像没加载出来）。
+  const listRevealRef = useScrollReveal<HTMLElement>('.azure-post-list-item', 60);
+
   const heroVars = {
-    '--azure-hero-height': `${heroHeight}px`,
     '--azure-hero-title-height': `${heroTitleH}px`,
   } as CSSProperties;
   const heroModeStyle = {
     '--azure-hero-mode-color': MODES[modeIdx].color,
   } as CSSProperties;
-  const renderAllHeroTab = () => (
-    <button key="__all" type="button" onClick={() => handleTabClick(0)} className={`azure-hero-tab${safeActiveIdx === 0 ? ' active' : ''}`}>
-      <span className="azure-hero-tab-label">
-        全部 <span className="azure-hero-tab-count">({totalPostCount})</span>
-      </span>
-      <i className="fa-sharp fa-light fa-grid-2 azure-hero-tab-icon" aria-hidden="true" />
-    </button>
-  );
-
   return (
     <div className="azure-home">
       {/* ===== Hero area: tabs + image — single unit, scrolls together ===== */}
       {(
         <div className="azure-grid azure-hero-grid" style={heroVars}>
-          {/* Left: sidebar — admin-configured menu if set, otherwise
-              auto-generated category filter tabs. */}
-          <aside className="azure-hero-tabs">
-            <div className="azure-hero-tabs-inner">
-              {useCustomSidebar ? (
-                <>
-                  {renderAllHeroTab()}
-                  {sidebarMenu.map((item: any, i: number) => {
-                    const cat = categoryFromMenuItem(item);
-                    if (cat) {
-                      // 0 篇文章的分类不显示（用户要求只展示有内容的）
-                      if ((cat.count || 0) === 0) return null;
-                      // tabIdx 按 visibleCats 顺序（即 sidebar 配置中分类
-                      // 项的相对位置 + 1），不再走全集 categories.findIndex。
-                      // 这样 activeCatIdx 永远落在 sidebar 实际显示的范围
-                      // 内，hero 状态空间和 UI 完全一致。
-                      const found = visibleCats.findIndex((c: any) => c.slug === cat.slug);
-                      const tabIdx = found >= 0 ? found + 1 : -1;
-                      const active = safeActiveIdx === tabIdx;
-                      return (
-                        <button
-                          key={i}
-                          type="button"
-                          onClick={() => { if (tabIdx >= 0) handleTabClick(tabIdx); }}
-                          className={`azure-hero-tab${active ? ' active' : ''}`}
-                          disabled={tabIdx < 0}
-                        >
-                          <span className="azure-hero-tab-label">
-                            {cat.name} <span className="azure-hero-tab-count">({cat.count || 0})</span>
-                          </span>
-                          <i className={`${getCategoryIcon(cat)} azure-hero-tab-icon`} aria-hidden="true" />
-                        </button>
-                      );
-                    }
-                    return (
-                      <Link key={i} href={item.href || '#'} prefetch={false} className="azure-hero-tab link">
-                        <span className="azure-hero-tab-label">{item.label}</span>
-                        <i className={`${item.icon || 'fa-sharp fa-light fa-circle-arrow-right'} azure-hero-tab-icon`} aria-hidden="true" />
-                      </Link>
-                    );
-                  })}
-                </>
-              ) : (
-                <>
-                  {renderAllHeroTab()}
-                  {/* 用 visibleCats（已 filter 0 count）保证渲染顺序和
-                     allTabs / activeCatIdx 索引完全对齐 */}
-                  {visibleCats.map((cat: any, i: number) => (
-                    <button key={cat.id} type="button" onClick={() => handleTabClick(i + 1)} className={`azure-hero-tab${safeActiveIdx === i + 1 ? ' active' : ''}`}>
-                      <span className="azure-hero-tab-label">
-                        {cat.name} <span className="azure-hero-tab-count">({cat.count || 0})</span>
-                      </span>
-                      <i className={`${getCategoryIcon(cat)} azure-hero-tab-icon`} aria-hidden="true" />
-                    </button>
-                  ))}
-                </>
-              )}
-            </div>
-          </aside>
           {/* Right: Hero image — overlaps border line */}
           <section className="azure-hero-panel">
             {heroPost && (
@@ -338,7 +237,19 @@ export default function HomePage({ posts, page, totalPages, categories: serverCa
                     的状态机，触发现有的淡入动画。配合上面的 displaySrc
                     延迟切换，得到「loading 圈展示一会儿 → 新图淡入」效果。 */}
                 <PostLink post={heroPost} className="azure-hero-link">
-                  <FadeCover key={displaySrc} src={displaySrc} alt={heroPost.title} className="azure-hero-cover" />
+                  {/* 后台把「图片显示效果」设成 pixel 时，hero 换图走马赛克消散；
+                      其余效果仍走 FadeCover 那套淡入。像素化只给 hero 用 ——
+                      正文里几十张图各跑一条 rAF 不划算，而 hero 一次只有一张。 */}
+                  {mosaic ? (
+                    <MosaicReveal
+                      key={displaySrc}
+                      src={displaySrc}
+                      alt={heroPost.title}
+                      className="azure-hero-cover"
+                    />
+                  ) : (
+                    <FadeCover key={displaySrc} src={displaySrc} alt={heroPost.title} className="azure-hero-cover" />
+                  )}
                   {/* Loading overlay —— 切分类时盖在旧图上，模糊 + 半透黑底
                       + 中央旋转环 spinner。淡出由 transition 0.4s 控制，跟新图
                       淡入并行，整体过渡总长 ≈ 500ms（最短展示）+ 0.4s（淡出）。 */}
@@ -346,12 +257,10 @@ export default function HomePage({ posts, page, totalPages, categories: serverCa
                     aria-hidden={!heroLoading}
                     className={`azure-hero-loading${heroLoading ? ' active' : ''}`}
                   >
-                    {/* 纯 CSS 旋转环 —— 之前用 SVG + SMIL animateTransform 在 React
-                        hydration 边界仍有可能被 Chromium 冻结，肉眼看到的就是静态圆
-                        环"卡死"。换成纯 CSS 旋转环（跟 .azure-weather-loading 同款）
-                        就稳了：border-style 圆 + 单边 highlight + @keyframes rotate，
-                        不依赖任何 SMIL / SVG transform。 */}
-                    <i className="azure-hero-loading-icon" aria-hidden="true" />
+                    {/* banner 是块状区域，用三条竖条比圆环压得住；小尺寸的
+                        行内位置仍用 LoadingSpinner。动画同样是 CSS 而非 SMIL ——
+                        SMIL 在 hydration 边界会被冻住，这里原本就是为此换过一次。 */}
+                    <LoadingBars size={34} color="#fff" />
                   </div>
                   {/* Title strip: same height as one left-sidebar tab
                       so the baseline lines up with the last tab. No
@@ -360,6 +269,14 @@ export default function HomePage({ posts, page, totalPages, categories: serverCa
                       text stays legible over both dark and bright
                       covers without dimming the image itself. */}
                   <div className="azure-hero-titlebar">
+                    {/* 分类图标 —— heroPost.categories[0] 带 icon 字段，
+                        没配图标的分类由 getCategoryIcon 按名字给兜底 */}
+                    {heroPost.categories?.[0] && (
+                      <i
+                        className={`${getCategoryIcon(heroPost.categories[0])} azure-hero-title-icon`}
+                        aria-hidden="true"
+                      />
+                    )}
                     <h2 className="azure-hero-title">{heroPost.title}</h2>
                   </div>
                 </PostLink>
@@ -403,22 +320,24 @@ export default function HomePage({ posts, page, totalPages, categories: serverCa
           </div>
         </aside>
         {/* Right: Post list */}
-        <section className="azure-post-list">
-          {pageLoading ? (
-            <div className="azure-loading">
-              <LoadingSpinner size={18} />加载中…
+        <section className="azure-post-list" ref={listRevealRef}>
+          {posts.length > 0 ? (
+            <div className="azure-page-swap">
+              {posts.map((post, idx) => (
+                // 滚动显现只在第一页做。第 2 页往后是读者主动翻过来的，
+                // 落地就该看见内容，再让它逐条淡入等于凭空多等一拍。
+                <div key={post.id} className="azure-post-list-item" {...(page > 1 ? {} : { 'data-reveal': '' })}>
+                  <PostCard post={post} isNewest={page === 1 && idx === 0} priority={page === 1 && idx === 0} />
+                </div>
+              ))}
             </div>
-          ) : currentPosts.length > 0 ? (
-            currentPosts.map((post, idx) => (
-              <div key={post.id} className="azure-post-list-item">
-                <PostCard post={post} isNewest={currentPage === 1 && idx === 0} priority={currentPage === 1 && idx === 0} />
-              </div>
-            ))
           ) : (
             <div className="azure-empty">暂无文章</div>
           )}
           <div className="azure-pagination-wrap">
-            <Pagination currentPage={currentPage} totalPages={currentTotalPages} onPageChange={handlePageChange} />
+            {/* 不传 onPageChange —— 让它渲染成真链接，由路由接管（见上面的注释）。
+                顺带白拿两样：中键 / 右键能开新标签页，爬虫也跟得下去。 */}
+            <Pagination currentPage={page} totalPages={totalPages} />
           </div>
         </section>
       </div>

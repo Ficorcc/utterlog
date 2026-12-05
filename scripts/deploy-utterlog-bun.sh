@@ -51,7 +51,6 @@ USER="${UTTERLOG_DEPLOY_USER:-root}"
 REMOTE_PATH="${UTTERLOG_DEPLOY_PATH:?请设置 UTTERLOG_DEPLOY_PATH（服务器上的部署目录）}"
 SERVICE="${UTTERLOG_SERVICE:-utterlog-app}"
 REMOTE_BUN="${UTTERLOG_REMOTE_BUN:-/opt/bun/bin/bun}"
-HEALTH_PATH="/api/v1/install/status"
 APP_URL="${UTTERLOG_APP_URL:?请设置 UTTERLOG_APP_URL（如 https://your-domain.com）}"
 
 case "$USER" in (*[!a-zA-Z0-9_.-]*|'') echo "UTTERLOG_DEPLOY_USER 无效: $USER" >&2; exit 1 ;; esac
@@ -85,11 +84,10 @@ log "部署目标: ${USER}@${HOST}:${REMOTE_PATH}  服务: ${SERVICE}"
 # ---- 1. 本地构建（纯 JS dist，可跨平台传输；backend 直接跑 TS 源码不需构建）----
 if [ "$BUILD" -eq 1 ]; then
   log "本地: bun install --frozen-lockfile"; bun install --frozen-lockfile
-  log "本地: server typecheck";              bun run server:check
-  log "本地: admin 构建 (Vite)";             (cd app/admin && bun run build)
-  log "本地: start(web) 构建";               bun run start:build
+  log "本地: 类型检查";                      bun run check
+  log "本地: 构建前台与后台";                bun run build
   if [ "$SKIP_TESTS" -eq 0 ]; then
-    log "本地: server tests"; JWT_SECRET=test-secret-for-server-tests bun test app/start/test
+    log "本地: 服务端测试"; bun run test:server
   else warn "跳过 server tests（--skip-tests）"; fi
 else
   warn "跳过本地构建（--no-build），复用现有 dist"
@@ -103,38 +101,89 @@ if [ "$DRY_RUN" -eq 1 ]; then
   exit 0
 fi
 
-# ---- 2. rsync 到服务器（排除 node_modules；不碰 content/uploads/.env/pgdata）----
+# 服务器端跑命令的公共前奏：查出服务以哪个用户运行，并提供 run_app。
+# 下面两个 ssh 段各是独立的 shell，函数带不过去，只能各注入一次。
+REMOTE_PRELUDE='set -euo pipefail
+cd REMOTE_PATH_PLACEHOLDER
+export PATH=/opt/bun/bin:$PATH
+app_user=$(systemctl show -p User --value SERVICE_PLACEHOLDER)
+[ -n "$app_user" ] || app_user=root
+app_group=$(id -gn "$app_user")
+app_home=$(getent passwd "$app_user" | cut -d: -f6)
+run_app() {
+  if [ "$app_user" = root ]; then
+    env HOME="$app_home" PATH=/opt/bun/bin:/usr/local/bin:/usr/bin:/bin "$@"
+  else
+    runuser -u "$app_user" -- env HOME="$app_home" PATH=/opt/bun/bin:/usr/local/bin:/usr/bin:/bin "$@"
+  fi
+}'
+REMOTE_PRELUDE="${REMOTE_PRELUDE//REMOTE_PATH_PLACEHOLDER/${REMOTE_PATH}}"
+REMOTE_PRELUDE="${REMOTE_PRELUDE//SERVICE_PLACEHOLDER/${SERVICE}}"
+
+# ---- 2. 先传依赖清单并装依赖 ----
+#
+# **顺序很重要，别改回去。** bun install 要跑几十秒，而 rsync --delete 一旦
+# 换掉带 hash 的 dist，老进程引用的旧 chunk 就没了 —— 这期间任何未预热的
+# 路由都是 ENOENT → SSR 500 白页。日志里有过 15 条实证。
+#
+# 所以把「慢且不依赖 app/」的 bun install 放在换代码之前：它只需要
+# package.json 和 bun.lock。等它跑完，换代码到重启之间只剩 rsync + 一次
+# 主题样式同步，窗口从几十秒压到秒级。
 "${SSH[@]}" "mkdir -p '${REMOTE_PATH}/app' '${REMOTE_PATH}/scripts'"
 log "rsync 根依赖清单文件"
 rsync -az -e "$RSYNC_SSH" package.json bun.lock bunfig.toml tsconfig.json "${USER}@${HOST}:${REMOTE_PATH}/"
 rsync -az -e "$RSYNC_SSH" scripts/update-bun.sh "${USER}@${HOST}:${REMOTE_PATH}/scripts/"
+
+# workspace 成员的 package.json 也要在 install 之前就位。
+#
+# 这是个 bun workspace（根 package.json 的 workspaces 指向 app/*），
+# --frozen-lockfile 会校验 **每个成员**的 package.json 与 bun.lock 是否一致。
+# 上面只传了根清单，而 app/ 要等第 3 步才同步 —— 于是改动任何一个
+# app/*/package.json（加减依赖）都会让服务器在 install 那一刻拿到
+# 「新 bun.lock + 旧成员 package.json」，直接报：
+#     error: lockfile had changes, but lockfile is frozen
+# 2026-08-17 摘掉 app/admin 的 motion 依赖时踩到，部署在这里中断
+# （好在这一步在换代码之前，线上仍是旧版本、服务正常）。
+#
+# 只传 package.json，不传其余源码 —— 第 3 步「换代码」的窗口该多短还是多短。
+log "rsync workspace 成员的 package.json"
+for wsdir in app/*/; do
+  [ -f "${wsdir}package.json" ] || continue
+  "${SSH[@]}" "mkdir -p '${REMOTE_PATH}/${wsdir}'"
+  rsync -az -e "$RSYNC_SSH" "${wsdir}package.json" "${USER}@${HOST}:${REMOTE_PATH}/${wsdir}"
+done
+
+log "服务器: bun install --frozen-lockfile（此时线上仍是旧版本，服务正常）"
+"${SSH[@]}" bash -s <<EOF
+${REMOTE_PRELUDE}
+chown "\$app_user:\$app_group" package.json bun.lock bunfig.toml tsconfig.json
+chown -R "\$app_user:\$app_group" scripts
+run_app ${REMOTE_BUN} install --frozen-lockfile
+EOF
+ok "依赖就绪"
+
+# ---- 3. 换代码（从这里开始进入新旧不一致窗口，到重启为止，要尽量短）----
+#
+# **assets/ 不参与 --delete。** 站点是 SPA：读者此刻打开着的页面，引用的是
+# 上一版那批带 hash 的 chunk，之后的每次导航都会按需去取。把旧 chunk 删掉，
+# 他们下一次点导航就是
+#   Failed to fetch dynamically imported module: /assets/Layout-xxx.js
+# 页面直接卡住。文件名带 hash，留着不会冲突，只是占点磁盘。
 log "rsync app/（含 dist，排除 node_modules）"
 rsync -az --delete -e "$RSYNC_SSH" --exclude node_modules --exclude .DS_Store \
+  --filter='protect /start/dist/client/assets/**' \
+  --filter='protect /admin/dist/client/assets/**' \
   app/ "${USER}@${HOST}:${REMOTE_PATH}/app/"
-ok "源码+dist 已同步"
-
-# ---- 3. 服务器端装依赖（原生模块必须服务器装）+ 同步主题样式 ----
-log "服务器: bun install --frozen-lockfile + sync-theme-styles"
 "${SSH[@]}" bash -s <<EOF
-set -euo pipefail
-cd ${REMOTE_PATH}
-export PATH=/opt/bun/bin:\$PATH
-app_user=\$(systemctl show -p User --value ${SERVICE})
-[ -n "\$app_user" ] || app_user=root
-app_group=\$(id -gn "\$app_user")
-chown -R "\$app_user:\$app_group" app scripts package.json bun.lock bunfig.toml tsconfig.json
-app_home=\$(getent passwd "\$app_user" | cut -d: -f6)
-run_app() {
-  if [ "\$app_user" = root ]; then
-    env HOME="\$app_home" PATH=/opt/bun/bin:/usr/local/bin:/usr/bin:/bin "\$@"
-  else
-    runuser -u "\$app_user" -- env HOME="\$app_home" PATH=/opt/bun/bin:/usr/local/bin:/usr/bin:/bin "\$@"
-  fi
-}
-run_app ${REMOTE_BUN} install --frozen-lockfile
+${REMOTE_PRELUDE}
+chown -R "\$app_user:\$app_group" app
 run_app ${REMOTE_BUN} app/start/src/web/scripts/sync-theme-styles.mjs
+# 旧 chunk 留 3 天再清：足够覆盖长会话的读者，也不会无限堆积。
+# 按 mtime 而不是版本数 —— 一天发十次和十天发一次，要保的都是「最近这几天」。
+find app/start/dist/client/assets app/admin/dist/client/assets \\
+  -type f -mtime +3 -delete 2>/dev/null || true
 EOF
-ok "服务器依赖就绪"
+ok "源码+dist 已同步（旧 chunk 保留 3 天）"
 
 # ---- 4. 重启服务 + 健康检查 ----
 log "重启 ${SERVICE}"
@@ -145,11 +194,13 @@ if [ -z "$REMOTE_PORT" ]; then
 fi
 REMOTE_PORT="${REMOTE_PORT:-9260}"
 case "$REMOTE_PORT" in (*[!0-9]*|'') err "服务器 PORT 无效: $REMOTE_PORT" ;; esac
-log "健康检查（本机 127.0.0.1:${REMOTE_PORT}${HEALTH_PATH}）"
+log "检查数据库和 schema（本机 127.0.0.1:${REMOTE_PORT}）"
 for i in $(seq 1 20); do
-  code="$("${SSH[@]}" "curl -s -o /dev/null -w '%{http_code}' -m5 http://127.0.0.1:${REMOTE_PORT}${HEALTH_PATH}" || true)"
-  [ "$code" = "200" ] && { ok "健康检查通过 (200)"; break; }
-  [ "$i" = "20" ] && err "健康检查超时（末次 code=$code）。查看: ssh -i ${SSH_KEY} ${USER}@${HOST} 'journalctl -u ${SERVICE} -n 50'"
+  if "${SSH[@]}" "bash '${REMOTE_PATH}/scripts/check-host.sh' 'http://127.0.0.1:${REMOTE_PORT}' '${REMOTE_BUN}' '' setup"; then
+    ok '健康检查通过'
+    break
+  fi
+  [ "$i" = "20" ] && err "健康检查超时。查看: ssh -i ${SSH_KEY} ${USER}@${HOST} 'journalctl -u ${SERVICE} -n 50'"
   sleep 3
 done
 

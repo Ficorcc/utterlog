@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import api from '@/lib/api';
+import LoadingSpinner from './LoadingSpinner';
 
 interface CaptchaResult {
   challenge: string;
@@ -23,7 +24,10 @@ async function sha256(message: string): Promise<string> {
 }
 
 // PoW solver
-async function solvePoW(challenge: string, difficulty: number, onProgress?: (attempts: number) => void): Promise<string> {
+// onProgress 参数已删（2026-08-17）：唯一的实参是 CommentCaptcha 里那个
+// attempts state，而它 set 了从不读 —— 界面上没有任何地方显示尝试次数。
+// 连带这里每 1000 次迭代一回的回调也省了。
+async function solvePoW(challenge: string, difficulty: number): Promise<string> {
   const prefix = '0'.repeat(difficulty);
   let nonce = 0;
   const batchSize = 1000;
@@ -34,7 +38,6 @@ async function solvePoW(challenge: string, difficulty: number, onProgress?: (att
       if (hash.startsWith(prefix)) return n;
       nonce++;
     }
-    onProgress?.(nonce);
     await new Promise(r => setTimeout(r, 0));
   }
 }
@@ -43,7 +46,6 @@ export default function CommentCaptcha({ onVerified, onReset }: CommentCaptchaPr
   const [mode, setMode] = useState<'pow' | 'image' | 'off' | null>(null);
   // PoW state
   const [powState, setPowState] = useState<'idle' | 'loading' | 'solving' | 'verified' | 'hidden'>('idle');
-  const [attempts, setAttempts] = useState(0);
   const challengeRef = useRef<string>('');
   const timerRef = useRef<NodeJS.Timeout>(undefined);
   // Image captcha state
@@ -84,7 +86,7 @@ export default function CommentCaptcha({ onVerified, onReset }: CommentCaptchaPr
       setPowState('solving');
       const expiresIn = (expires - Math.floor(Date.now() / 1000)) * 1000;
       timerRef.current = setTimeout(() => { setPowState('idle'); onReset?.(); }, expiresIn);
-      const nonce = await solvePoW(challenge, difficulty, setAttempts);
+      const nonce = await solvePoW(challenge, difficulty);
       setPowState('verified');
       onVerified({ challenge, nonce });
       setTimeout(() => setPowState('hidden'), 2000);
@@ -156,12 +158,7 @@ export default function CommentCaptcha({ onVerified, onReset }: CommentCaptchaPr
             transition: 'all 0.3s',
           }}>
             {isWorking && (
-              <svg width="22" height="22" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="#0052D9">
-                <path d="M12,1A11,11,0,1,0,23,12,11,11,0,0,0,12,1Zm0,19a8,8,0,1,1,8-8A8,8,0,0,1,12,20Z" opacity=".25"/>
-                <path d="M10.14,1.16a11,11,0,0,0-9,8.92A1.59,1.59,0,0,0,2.46,12,1.52,1.52,0,0,0,4.11,10.7a8,8,0,0,1,6.66-6.61A1.42,1.42,0,0,0,12,2.69h0A1.57,1.57,0,0,0,10.14,1.16Z">
-                  <animateTransform attributeName="transform" type="rotate" dur="0.75s" values="0 12 12;360 12 12" repeatCount="indefinite"/>
-                </path>
-              </svg>
+              <LoadingSpinner size={22} color="currentColor" />
             )}
             {isVerified && (
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">

@@ -9,6 +9,7 @@ import { commentFloorPage, commentPageForId, loadApprovedComments } from '@/lib/
 import { BrowserIcon, OSIcon } from '@/lib/tech-icons';
 import { getVisitorId } from '@/lib/fingerprint';
 import { useThemeContext } from '@/lib/theme-context';
+import { useScrollReveal } from '@/lib/use-scroll-reveal';
 import { formatDateTimeInTimeZone } from '@/lib/timezone';
 import toast from 'react-hot-toast';
 import LoadingSpinner from '@/components/blog/LoadingSpinner';
@@ -279,7 +280,7 @@ function CommentRow({ comment, postId, depth, floor, parentComment, onReplySucce
         {/* 头像 */}
         {!isReply && (
           <div style={{ flexShrink: 0 }}>
-            <CommentAvatar
+<CommentAvatar
               name={comment.author}
               candidates={comment.avatar_candidates}
               src={comment.avatar_url}
@@ -295,7 +296,7 @@ function CommentRow({ comment, postId, depth, floor, parentComment, onReplySucce
           {/* Meta 行 */}
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px', marginBottom: '6px', fontSize: '12px' }}>
             {isReply && (
-              <CommentAvatar
+<CommentAvatar
                 name={comment.author}
                 candidates={comment.avatar_candidates}
                 src={comment.avatar_url}
@@ -496,7 +497,7 @@ function CommentRow({ comment, postId, depth, floor, parentComment, onReplySucce
                     display: 'none', fontSize: '12px', lineHeight: 1.6, color: 'var(--color-text-sub, #666)',
                   }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                      <CommentAvatar
+<CommentAvatar
                         name={parentComment.author}
                         candidates={parentComment.avatar_candidates}
                         src={parentComment.avatar_url}
@@ -583,15 +584,15 @@ function CommentRow({ comment, postId, depth, floor, parentComment, onReplySucce
 /* 将嵌套回复扁平化，保留各自的 parentComment */
 function flattenReplies(comment: Comment): { child: Comment; parent: Comment }[] {
   const result: { child: Comment; parent: Comment }[] = [];
-  function walk(node: Comment, parent: Comment) {
+  function walk(node: Comment) {
     if (node.children) {
       for (const child of node.children) {
         result.push({ child, parent: node });
-        walk(child, node);
+        walk(child);
       }
     }
   }
-  walk(comment, comment);
+  walk(comment);
   return result;
 }
 
@@ -604,7 +605,7 @@ function CommentCard({ comment, postId, floor, onReplySuccess, editableIds }: {
   editableIds: Set<number>;
 }) {
   return (
-    <div className="comment-thread" style={{ marginTop: '16px', border: '1px solid var(--color-border, #eee)', scrollMarginTop: '100px' }}>
+<div className="comment-thread" data-reveal style={{ marginTop: '16px', border: '1px solid var(--color-border, #eee)', scrollMarginTop: '100px' }}>
       <CommentRow comment={comment} postId={postId} depth={0} floor={floor} onReplySuccess={onReplySuccess} editableIds={editableIds} />
     </div>
   );
@@ -612,7 +613,11 @@ function CommentCard({ comment, postId, floor, onReplySuccess, editableIds }: {
 
 export default function CommentList({ postId, title, onCommentCountChange, formPlacement = 'top' }: { postId: number; title?: string; onCommentCountChange?: (count: number) => void; formPlacement?: 'top' | 'bottom' }) {
   const { options } = useThemeContext();
+  // 评论逐条显现，同批错开 40ms（比首页卡片密，错开小一点）
   const [comments, setComments] = useState<Comment[]>([]);
+  // 评论逐条显现，同批错开 40ms。评论是异步拉的，把条数当 revision 传进去，
+  // 数据到了 hook 才能观察到那些新节点。
+  const listRevealRef = useScrollReveal<HTMLDivElement>('[data-reveal]', 40, undefined, comments.length);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [total, setTotal] = useState(0);
@@ -746,7 +751,7 @@ export default function CommentList({ postId, title, onCommentCountChange, formP
       {formPlacement === 'top' && <CommentForm postId={postId} onSuccess={handleCommentSuccess} />}
 
       {!loading && tree.length > 0 && (
-        <div style={{ position: 'relative' }}>
+<div ref={listRevealRef} style={{ position: 'relative' }}>
           {paged.floors.map(({ comment, floor }) => {
             return <CommentCard key={comment.id} comment={comment} postId={postId} floor={floor} onReplySuccess={(id) => { if (id) addEditableId(id); fetchComments('background'); }} editableIds={editableIds} />;
           })}

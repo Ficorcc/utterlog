@@ -1,7 +1,9 @@
-import postgres from 'postgres';
+import postgres, { type TransactionSql } from 'postgres';
 import { existsSync, readFileSync } from 'node:fs';
 import { config, table } from '../config';
 import { schemaCandidates } from '../paths';
+
+export const POSTGRES_MAJOR = 19;
 
 export const sql = postgres({
   host: config.dbHost,
@@ -9,6 +11,8 @@ export const sql = postgres({
   database: config.dbName,
   username: config.dbUser,
   password: config.dbPassword || undefined,
+  // Preserve v3 parameter typing for existing imports that write Dates to timestamp columns.
+  infer: true,
   max: 20,
   idle_timeout: 30,
   connect_timeout: 10,
@@ -149,22 +153,33 @@ export function splitSqlStatements(raw: string) {
   return statements;
 }
 
-export async function bootstrapSchemaIfFresh() {
-  if (await tableExists(table('users'))) return;
+async function bootstrapSchemaIfFresh(tx: TransactionSql) {
+  const [existing] = await tx<{ exists: boolean }[]>`
+    select to_regclass(${`public.${table('users')}`}) is not null as exists`;
+  if (existing?.exists) return false;
+
   const schemaPath = schemaCandidates().find((path) => existsSync(path));
-  if (!schemaPath) return;
+  if (!schemaPath) throw new Error('Cannot initialize database: schema.sql is missing');
   const raw = readFileSync(schemaPath, 'utf8').replace(/\bul_/g, config.dbPrefix);
   for (const statement of splitSqlStatements(raw)) {
     try {
-      await sql.unsafe(statement);
+      await tx.unsafe(statement);
     } catch (err) {
       const preview = statement.replace(/\s+/g, ' ').slice(0, 180);
       throw new Error(`schema bootstrap failed near: ${preview}`, { cause: err });
     }
   }
+  return true;
 }
 
-export async function runCoreMigrations() {
+async function dropLegacyIndex(tx: TransactionSql, name: string, relation: string, onlyNonUnique = false) {
+  const [index] = await tx`select 1 from pg_index
+    where indexrelid = to_regclass(${`public.${name}`}) and indrelid = to_regclass(${`public.${relation}`})
+      and (not ${onlyNonUnique} or not indisunique)`;
+  if (index) await tx`drop index ${tx(`public.${name}`)}`;
+}
+
+async function runCoreMigrations(sql: TransactionSql, fresh: boolean) {
   await sql`create extension if not exists vector`;
   await sql.unsafe(`alter table ${table('posts')} add column if not exists embedding vector(1536)`);
   await sql.unsafe(`create index if not exists idx_posts_embedding on ${table('posts')} using hnsw (embedding vector_cosine_ops)`);
@@ -195,7 +210,7 @@ export async function runCoreMigrations() {
   await sql.unsafe(`create unique index if not exists idx_comments_sync_provenance on ${table('comments')} (source_site_uuid, source_type, source_id) where source_site_uuid != ''`);
   await sql.unsafe(`create unique index if not exists idx_metas_sync_provenance on ${table('metas')} (source_site_uuid, source_type, source_id) where source_site_uuid != ''`);
   await sql.unsafe(`create unique index if not exists idx_links_sync_provenance on ${table('links')} (source_site_uuid, source_type, source_id) where source_site_uuid != ''`);
-  await sql.unsafe(`drop index if exists idx_media_sync_provenance`);
+  await dropLegacyIndex(sql, 'idx_media_sync_provenance', table('media'));
   await sql.unsafe(`alter table ${table('followers')} add column if not exists following_id integer default 0`);
   await sql.unsafe(`alter table ${table('users')} add column if not exists reset_token varchar(64) default ''`);
   await sql.unsafe(`alter table ${table('users')} add column if not exists reset_token_expires_at bigint default 0`);
@@ -275,7 +290,7 @@ export async function runCoreMigrations() {
   // on conflict do nothing，数据库层兜底。先清掉可能已存在的重复行（保留最早的）。
   await sql.unsafe(`delete from ${table('ai_comment_queue')} a using ${table('ai_comment_queue')} b
     where a.comment_id = b.comment_id and a.id > b.id`);
-  await sql.unsafe(`drop index if exists idx_ai_comment_queue_comment`);
+  await dropLegacyIndex(sql, 'idx_ai_comment_queue_comment', table('ai_comment_queue'), true);
   await sql.unsafe(`create unique index if not exists idx_ai_comment_queue_comment on ${table('ai_comment_queue')} (comment_id)`);
   // 外键补齐：本文件的 create table 带 references … on delete cascade，但全新安装
   // 走的是 schema.sql，那份没有外键 —— 硬删评论后队列行原地残留，点「发布」会插出
@@ -459,6 +474,9 @@ export async function runCoreMigrations() {
   )`);
   await sql.unsafe(`create index if not exists idx_stats_visitor_post_dates_post on ${table('stats_visitor_post_dates')} (post_id, date)`);
   await sql.unsafe(`create index if not exists idx_stats_visitor_post_dates_date on ${table('stats_visitor_post_dates')} (date)`);
+  // 说说点赞 / 评论点赞 / 私密评论是本站自定义的三块表结构，上游 v3.0.0 没有。
+  // 放在 `if (fresh) return;` **之前**：全新安装时 schema.sql 里未必有这几张表
+  // （或者列不全），迁移必须照跑一次。
   await sql.unsafe(`create table if not exists ${table('moment_likes')} (
     moment_id integer not null references ${table('moments')}(id) on delete cascade,
     visitor_token varchar(64) not null,
@@ -478,6 +496,10 @@ export async function runCoreMigrations() {
   // 私密评论：仅站长与作者本人可见，其余访客只看到打码骨架。
   await sql.unsafe(`alter table ${table('comments')} add column if not exists is_private boolean not null default false`);
   await sql.unsafe(`create index if not exists idx_comments_private on ${table('comments')} (post_id, is_private)`);
+
+  // 上游 v3.0.0：全新安装时 schema.sql 已经是最终形态，后面这些「老库清理」
+  // （删旧表、删残留 option）不用跑。放在本站自定义表结构之后，两者互不影响。
+  if (fresh) return;
   // 安全中心（IP 封禁 / 安全事件 / IP 信誉）整体下线，schema.sql 里已经不再建
   // 这三张表；老库升上来还留着，在这里清掉。ip_reputation 早就没代码碰了。
   await sql.unsafe(`drop table if exists ${table('ip_bans')}`);
@@ -486,13 +508,67 @@ export async function runCoreMigrations() {
   // 段落点评（读者对文章某段落做批注）整体下线，schema.sql 里已不再建这张表；
   // 老库升上来还留着，在这里清掉。
   await sql.unsafe(`drop table if exists ${table('annotations')}`);
+  // coding 页（GitHub 贡献热力图 / 仓库列表 / 提交动态）整体下线。
+  // 五个专属配置项没有别的消费方，直接删。
+  await sql.unsafe(`delete from ${table('options')} where name in (
+    'coding_github_url', 'coding_include_following', 'coding_selected_repos',
+    'coding_github_following', 'coding_github_following_max'
+  )`);
+  // 导航菜单里指向 /coding 的条目要单独摘掉。**不能整行删 menu_***
+  // —— 那是全站导航的唯一存储，删一行等于清空用户配的整组菜单，
+  // 所以只能读出来改数组再写回。
+  const menuRows = await sql.unsafe<{ name: string; value: string }[]>(
+    `select name, value from ${table('options')}
+     where name like 'menu\\_%' and value like '%/coding%'`,
+  );
+  for (const row of menuRows) {
+    try {
+      const list = JSON.parse(String(row.value ?? ''));
+      if (!Array.isArray(list)) continue;
+      const next = list.filter((item: any) => String(item?.href || '') !== '/coding');
+      if (next.length === list.length) continue;
+      await sql.unsafe(`update ${table('options')} set value = $1 where name = $2`, [
+        JSON.stringify(next),
+        row.name,
+      ]);
+    } catch {
+      // 菜单值不是合法 JSON（用户手工改过之类）就跳过。
+      // 一条脏数据不该把整个启动流程挡住。
+    }
+  }
+
+  // 2026-08-17 死代码普查扫出来的 option 残留：代码里既没有写入方、也没有
+  // 读取方，只是躺在表里。每一条都在 app/start/src 与 app/admin/src 全量
+  // grep 过，确认 0 命中才列进来。
+  await sql.unsafe(`delete from ${table('options')} where name in (
+    -- coding 页下线时漏掉的一条。上面那段删了 coding_* 五个专属配置，
+    -- 但 page_coding 属于 page_* 那组页面开关（page_albums / page_books /
+    -- page_movies ...），当时没跟着一起清。
+    'page_coding',
+    -- 评论限流（cc = comment control）。限流后来改成走 comment_rate_limits
+    -- 队列表，这三个阈值再没人读过。
+    'cc_enabled', 'cc_limit_5s', 'cc_limit_60s',
+    -- 按国家做访问限制。中间件随安全中心一并下线，配置留着没人看。
+    'geo_enabled', 'geo_mode', 'geo_countries',
+    -- 后台 Settings 表单里塞过这两个键，但页面上没有控件渲染它们、后端也不读。
+    -- **注意真正的 2FA 是活的**，它存在 users.totp_enabled 列上，
+    -- 走 services/auth-security.ts，跟这两个同名 option 无关。
+    'two_factor_enabled', 'two_factor_code',
+    -- 早已迁到 SEO 标签页的 seo_default_keywords，旧键空着没人用。
+    'site_keywords'
+  )`);
 }
 
 export async function initDb() {
   if (!(await dbReady())) return false;
-  await bootstrapSchemaIfFresh();
-  if (await tableExists(table('users'))) {
-    await runCoreMigrations();
-  }
-  return true;
+  return sql.begin(async (tx) => {
+    const [{ version }] = await tx<{ version: number }[]>`select current_setting('server_version_num')::int as version`;
+    if (Math.floor(version / 10_000) !== POSTGRES_MAJOR) {
+      throw new Error(`Utterlog requires PostgreSQL ${POSTGRES_MAJOR}. Migrate the database before starting this version.`);
+    }
+    await tx`select pg_advisory_xact_lock(hashtext('utterlog:bootstrap'))`;
+    const fresh = await bootstrapSchemaIfFresh(tx);
+    await runCoreMigrations(tx, fresh);
+    return true;
+  });
 }

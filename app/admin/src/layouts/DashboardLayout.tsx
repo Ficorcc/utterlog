@@ -3,7 +3,12 @@ import {
   Gauge, SquarePen, Plus, Folder, Tag, MonitorPlay, FileText, FilePlus,
   MessageCircle, MapPin, MessagesSquare, Bot, Link as LinkIcon, Images,
   GalleryVerticalEnd, Music, ListMusic, Film, Video, BookOpen, Gamepad2,
-  ShoppingBag, LineChart, Palette, Database,
+  // 上游 v3.0.0 把「插件」「工具」提成了独立后台页（Plug/Wrench），
+  // 本站把这两块收进了「设置 → 工具」子标签，/plugins 与 /tools 路由都会
+  // 先跳到 /settings#...，布局根本不会渲染，所以这里不引入那两个图标。
+  // 上游同批删掉的 Database（/backup）同理：备份页已并入「设置 → 工具 →
+  // 备份恢复」，独立的 /backup 路由随页面一起下线。
+  ShoppingBag, LineChart, Palette,
   Settings, User, ScrollText, SlidersHorizontal, Pencil, Menu,
   Clock, Ban, Trash2, UserPen, ChevronUp, ChevronDown, LogOut,
   type LucideIcon,
@@ -70,7 +75,10 @@ const pageTitleMap: Record<string, PageMeta> = {
   '/goods':          { label: '好物管理',      en: 'Goods',           icon: ShoppingBag },
   '/analytics':      { label: '数据统计',      en: 'Analytics',       icon: LineChart },
   '/themes':         { label: '主题管理',      en: 'Themes',          icon: Palette },
-  '/backup':         { label: '备份恢复',      en: 'Backup',          icon: Database },
+  // 上游 v3.0.0 删掉了独立的「备份恢复」页（备份并入「工具 → 备份恢复」），
+  // 本站跟着删掉同一份映射；「插件」「工具」两个上游新增条目也不加 —— 本站
+  // 把它们收在「设置」页里，/plugins 与 /tools 会先重定向，走到这里时
+  // 布局并不会渲染。
   '/settings':       { label: '系统设置',      en: 'Settings',        icon: Settings },
   '/profile':        { label: '个人资料',      en: 'Profile',         icon: User },
   '/ai/logs':        { label: 'AI 调用日志',   en: 'AI Logs',         icon: ScrollText },

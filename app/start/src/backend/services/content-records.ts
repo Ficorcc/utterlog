@@ -1,6 +1,6 @@
 import { table } from '../config';
 import { exec, many, nowUnix, one } from '../db/helpers';
-import { friendLinkAvatar, invalidateFriendLinks } from './friend-links';
+import { friendLinkAvatar, invalidateFriendLinks, lastPostAtByFeed } from './friend-links';
 
 export const contentResources = ['albums', 'books', 'games', 'goods', 'links', 'movies', 'music', 'playlists', 'videos'] as const;
 export type ContentResource = typeof contentResources[number];
@@ -87,8 +87,19 @@ export async function listContentRecords(resource: ContentResource, options: {
     [...params, perPage, (page - 1) * perPage],
   );
   const total = Number(totalRow?.count || 0);
+  // 友链带上「最后更新」。SSR 走 public-read 的同名逻辑，两边共用 lastPostAtByFeed，
+  // 免得 SSR 失败降级到这条 fetch 路径时时间就没了。后台友链列表也能看到，
+  // 顺带能发现哪些友链已经停更。
+  const lastPostByRss = resource === 'links' && rows.length
+    ? await lastPostAtByFeed(rows.map((row) => String(row.rss_url || '')))
+    : new Map<string, number>();
   return {
-    rows: resource === 'links' ? rows.map((row) => publicLinkRow(row, options.authed)) : rows,
+    rows: resource === 'links'
+      ? rows.map((row) => ({
+          ...publicLinkRow(row, options.authed),
+          last_post_at: lastPostByRss.get(String(row.rss_url || '').trim()) || 0,
+        }))
+      : rows,
     meta: { total, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(total / perPage)) },
   };
 }
@@ -157,7 +168,7 @@ async function mirrorLinkRssSubscription(link: Record<string, unknown>) {
       siteUrl, feedUrl, String(link.name || siteUrl),
       // 订阅页的头像就是这一列 —— 带上 Gravatar 兜底，回填过邮箱的友链在订阅页
       // 也能显示头像，不用再退回 favicon 服务
-      friendLinkAvatar({ email: String(link.email || ''), logo: String(link.logo || ''), iconUrl: String(link.icon_url || '') }, 128),
+      friendLinkAvatar({ email: String(link.email || ''), logo: String(link.logo || ''), iconUrl: String(link.icon_url || '') }, 256),
       nowUnix(),
     ],
   );
@@ -176,7 +187,7 @@ async function mirrorLinkRssSubscription(link: Record<string, unknown>) {
  */
 function publicLinkRow(row: Record<string, unknown>, authed?: boolean) {
   const email = String(row.email || '');
-  const avatar = friendLinkAvatar({ email, logo: String(row.logo || ''), iconUrl: String(row.icon_url || '') }, 128);
+  const avatar = friendLinkAvatar({ email, logo: String(row.logo || ''), iconUrl: String(row.icon_url || '') }, 256);
   if (authed) return { ...row, avatar };
   const { email: _omitted, ...rest } = row;
   return { ...rest, avatar };

@@ -3,7 +3,6 @@ import { getRequestHeader } from '@tanstack/react-start/server';
 import type { ThemeContextData } from '@/lib/theme-context';
 import { datePartsInTimeZone, resolveSiteTimeZone } from '@/lib/timezone';
 import { postDateInput } from '@/lib/post-date';
-import { codingPayload } from '@backend/routes/coding';
 import {
   getPostBySlug,
   getOptionsMap,
@@ -18,6 +17,7 @@ import {
   searchPublicPosts,
 } from '@backend/public-read';
 import { requestIp } from '@backend/request-ip';
+import { codingPayload } from '@backend/routes/coding';
 import { table } from '@backend/config';
 import { many } from '@backend/db/helpers';
 import { bumpSiteViewOnRender, type ReadVisitor } from '@backend/services/tracking';
@@ -28,6 +28,11 @@ import { loadStartThemeContextDirect } from './theme';
 export type PublicPageRequest =
   | { kind: 'home'; page?: number }
   | { kind: 'post' | 'film'; slug: string }
+  // 本站比上游多出的公共页：guestbook（说说墙）、friends（友链订阅页）、
+  // dashboard（站点控制面板）。
+  // 'coding' 也一并留着：上游 v3.0.0 把 Coding 页整体下线（路由、抓取接口、
+  // 后台面板、五个 coding_* 配置项全撤），本站是否跟着下线由后续统一决定，
+  // 先保留 kind 与取数分支（可逆的默认选择）。
   | { kind: 'archives' | 'categories' | 'tags' | 'about' | 'coding' | 'footprints' | 'moments' | 'guestbook' | 'links' | 'feeds' | 'friends' | 'albums' | 'music' | 'dashboard' }
   | { kind: 'category' | 'tag'; slug: string }
   | { kind: 'search'; query?: string }
@@ -146,6 +151,8 @@ export type PublicPageBody =
   | { kind: 'category'; category: any; posts: any[] }
   | { kind: 'tags' }
   | { kind: 'tag'; tag: any; posts: any[] }
+  // 本站把「最近更新 / 好物 / 音乐」一起塞进关于页（见下面的 about 分支），
+  // 说说墙另有一个 body；上游 v3.0.0 的 about 只有空壳，这里取本站的。
   | { kind: 'about'; recentPosts: any[]; goodsItems: any[]; musicItems: any[] }
   | { kind: 'guestbook'; postId: number; commentCount: number; commentAuthors: number; lastCommentAt: number }
   | { kind: 'coding'; data: any; timeZone: string }

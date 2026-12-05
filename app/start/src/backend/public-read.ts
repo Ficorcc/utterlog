@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import { table } from './config';
-import { exec, intParam, many, nowUnix, one } from './db/helpers';
+import { intParam, many, nowUnix, one } from './db/helpers';
 import { optionValue } from './db/options';
 import { parsePermalinkPath } from './services/permalink';
 import { readOptionMap } from './services/options';
 import { siteTotalViews } from './services/analytics';
-import { friendLinkAvatar, friendLinkIndex, matchFriendBadge } from './services/friend-links';
+import { friendLinkAvatar, friendLinkIndex, lastPostAtByFeed, matchFriendBadge } from './services/friend-links';
 import { avatarCandidates } from './services/avatar';
-import { type ReadVisitor } from './services/tracking';
+import { bumpPostViewOnRead, type ReadVisitor } from './services/tracking';
 import { naiveWallClockString } from './wall-clock';
 import { defaultWeatherLocation, fetchVisitorWeather, visitorWeatherLocation, type VisitorWeatherResponse } from './weather';
 
@@ -42,15 +42,85 @@ function normalizeDirection(input: string | undefined) {
   return input?.toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
 }
 
+/**
+ * 把 comments.geo 这一列还原成对象。
+ *
+ * 库里存的格式不统一：有的是正常的 `{"country_code":"cn",…}`，有的被序列化了
+ * 两次，长这样 —— `"{\"country_code\":\"cn\",…}"`（最外层多一对引号、内部全是
+ * 转义）。对后者 JSON.parse 一次只剥掉外层，拿到的还是字符串，于是前台
+ * `comment.geo?.country_code` 取不到值，国旗和城市整块不渲染。
+ *
+ * 所以这里循环解析，直到拿到对象或解不动为止。限 3 次够用又不会被恶意数据
+ * 拖住。
+ */
 function commentGeoFromRow(value: unknown) {
   if (!value) return null;
-  if (typeof value === 'object') return value;
-  if (typeof value !== 'string') return null;
-  try {
-    return JSON.parse(value) as Record<string, unknown>;
-  } catch {
-    return null;
+  if (typeof value === 'object') return value as Record<string, unknown>;
+  let current: unknown = value;
+  for (let i = 0; i < 3; i++) {
+    if (typeof current !== 'string') break;
+    try {
+      current = JSON.parse(current);
+    } catch {
+      return null;
+    }
   }
+  return current && typeof current === 'object' ? current as Record<string, unknown> : null;
+}
+
+/**
+ * 按累计评论数换算等级（1-10）。
+ *
+ * 前台的等级徽章有 10 档配色，这里给出对应的门槛。曲线前密后疏：
+ * 前几级容易上去给新访客正反馈，高等级要长期参与才够得着。
+ */
+const LEVEL_THRESHOLDS = [1, 3, 6, 10, 20, 35, 60, 100, 160, 250];
+
+function levelForCount(count: number) {
+  let level = 1;
+  for (let i = 0; i < LEVEL_THRESHOLDS.length; i++) {
+    if (count >= LEVEL_THRESHOLDS[i]) level = i + 1;
+  }
+  return level;
+}
+
+/**
+ * 一次查出这批评论涉及的所有作者的累计评论数，避免每行一次查询。
+ *
+ * 按邮箱聚合：同一个人可能换过昵称，但邮箱通常稳定；登录用户则按 user_id
+ * 归并（他们的邮箱在 users 表里，评论行上可能是空的）。
+ */
+async function commentCountsByAuthor(rows: Array<Record<string, unknown>>) {
+  const emails = [...new Set(rows
+    .map((r) => String(r.author_email || '').trim().toLowerCase())
+    .filter(Boolean))];
+  const userIds = [...new Set(rows
+    .map((r) => Number(r.user_id || 0))
+    .filter((id) => id > 0))];
+  const byEmail = new Map<string, number>();
+  const byUser = new Map<number, number>();
+
+  if (emails.length) {
+    const counts = await many<{ email: string; n: string }>(
+      `select lower(author_email) as email, count(*)::text as n
+       from ${table('comments')}
+       where status = 'approved' and lower(author_email) = any($1)
+       group by lower(author_email)`,
+      [emails],
+    ).catch(() => []);
+    for (const row of counts) byEmail.set(String(row.email), Number(row.n) || 0);
+  }
+  if (userIds.length) {
+    const counts = await many<{ uid: string; n: string }>(
+      `select user_id::text as uid, count(*)::text as n
+       from ${table('comments')}
+       where status = 'approved' and user_id = any($1)
+       group by user_id`,
+      [userIds],
+    ).catch(() => []);
+    for (const row of counts) byUser.set(Number(row.uid), Number(row.n) || 0);
+  }
+  return { byEmail, byUser };
 }
 
 /**
@@ -71,7 +141,7 @@ const ANONYMOUS_COMMENT_REDACTIONS = {
   visitor_id: '',
 } as const;
 
-function gravatarUrlForEmail(email: string, size = 64) {
+function gravatarUrlForEmail(email: string, size = 256) {
   const normalized = email.trim().toLowerCase();
   if (!normalized) return '';
   const hash = createHash('md5').update(normalized).digest('hex');
@@ -151,7 +221,7 @@ async function ownerPublicPayload(user: Record<string, unknown> | null) {
   const email = String(user.email || '');
   const profileAvatar = String(user.avatar || '');
   const utterlogAvatar = String(user.utterlog_avatar || '') || utterlogAvatarUrlForEmail(email);
-  const gravatarUrl = gravatarUrlForEmail(email, 128);
+  const gravatarUrl = gravatarUrlForEmail(email, 256);
   const avatarSource = await optionValue('avatar_source', 'auto');
   const ownerAvatarOption = await optionValue('owner_avatar', '');
 
@@ -444,7 +514,14 @@ async function getPostBy(column: 'id' | 'display_id' | 'slug', value: string | n
     [value],
   ).catch(() => null);
   if (!post || post.type === 'guestbook' || (!authed && post.status !== 'publish')) return null;
-  void reader;
+  // 上游 v3.0.0：阅读量在读取的同一请求里 +1，并把 +1 后的值返回给 SSR 渲染，
+  // 所以页面上的数字就是这次访问之后的值。
+  // 注意：本站 services/tracking.ts 里的 bumpPostViewOnRead 目前是返回 false
+  // 的空壳（「读取不计阅读量」），所以这里实际仍是空操作；一旦那边换回真实
+  // 实现，这条路径自动生效。
+  if (reader && post.status === 'publish' && post.type === 'post' && await bumpPostViewOnRead(Number(post.id), reader)) {
+    post.view_count = Number(post.view_count || 0) + 1;
+  }
   const metas = await many<Record<string, unknown>>(
     `select m.* from ${table('relationships')} r join ${table('metas')} m on m.id = r.meta_id where r.post_id = $1 order by m.type, m.name`,
     [post.id],
@@ -664,13 +741,19 @@ export async function listPublicContent(name: PublicContentTable, params: { page
     [status, perPage, offset],
   ).catch(() => []);
   const count = Number(total?.count || 0);
+  // 友链的「最后更新」取自各自 RSS 已抓回来的条目，聚合逻辑见 lastPostAtByFeed。
+  const lastPostByRss = name === 'links' && rows.length
+    ? await lastPostAtByFeed(rows.map((row) => String(row.rss_url || '')))
+    : new Map<string, number>();
   return {
     // 友链存了站长邮箱（拿来算 Gravatar），而这里是 select * 直出的公开接口。
     // 邮箱换成算好的头像 URL 再发出去 —— 否则等于把友链站长的邮箱挂在公网上。
     data: name === 'links'
       ? rows.map(({ email, ...rest }) => ({
           ...rest,
-          avatar: friendLinkAvatar({ email: String(email || ''), logo: String(rest.logo || ''), iconUrl: String(rest.icon_url || '') }, 128),
+          avatar: friendLinkAvatar({ email: String(email || ''), logo: String(rest.logo || ''), iconUrl: String(rest.icon_url || '') }, 256),
+          // 没抓到 / 没填 RSS 的给 0，前端据此不显示时间
+          last_post_at: lastPostByRss.get(String(rest.rss_url || '').trim()) || 0,
         }))
       : Array.from(rows),
     meta: { total: count, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(count / perPage)) },
@@ -711,15 +794,80 @@ export async function listPublicFootprints(filters: { city?: string; country?: s
   ).catch(() => []);
 }
 
+/**
+ * 按邮箱查一个访客的公开档案，给侧栏「欢迎回来」用。
+ *
+ * 前台只在 localStorage 里存了访客自己填过的昵称 / 邮箱 / 网址（评论表单缓存的），
+ * 头像要 MD5 算 Gravatar、等级要聚合评论数，这两件事都得后端做。
+ *
+ * **只返回公开信息**：邮箱本身不回显（前端本来就有），也不暴露 IP、具体评论内容。
+ * 查不到就返回 found:false，让前台退回默认欢迎语。
+ */
+export async function visitorProfileByEmail(email: string) {
+  const normalized = String(email || '').trim().toLowerCase();
+  if (!normalized || !normalized.includes('@')) return { found: false };
+
+  const [base, sofa, sitePosts] = await Promise.all([
+    one<{ n: string; posts: string; name: string; first_at: string; last_at: string }>(
+      `select count(*)::text as n,
+              count(distinct post_id)::text as posts,
+              max(author_name) as name,
+              min(created_at)::text as first_at,
+              max(created_at)::text as last_at
+       from ${table('comments')}
+       where status = 'approved' and lower(author_email) = $1`,
+      [normalized],
+    ).catch(() => null),
+    // 沙发 = 某篇文章的第一条评论是他留的
+    one<{ n: string }>(
+      `select count(*)::text as n from (
+         select distinct on (post_id) post_id, lower(author_email) as em
+         from ${table('comments')}
+         where status = 'approved'
+         order by post_id, created_at asc, id asc
+       ) firsts where firsts.em = $1`,
+      [normalized],
+    ).catch(() => null),
+    one<{ n: string }>(
+      `select count(*)::text as n from ${table('posts')} where status = 'publish'`,
+    ).catch(() => null),
+  ]);
+
+  const count = Number(base?.n || 0);
+  if (!count) return { found: false };
+
+  const postsCommented = Number(base?.posts || 0);
+  const totalPosts = Number(sitePosts?.n || 0);
+
+  return {
+    found: true,
+    name: String(base?.name || ''),
+    avatar: gravatarUrlForEmail(normalized, 256),
+    level: levelForCount(count),
+    comment_count: count,
+    // 覆盖率按「评论过的文章数 / 站点文章数」算，不是按评论条数 ——
+    // 在同一篇下面刷十条不该等于读了十篇。
+    posts_commented: postsCommented,
+    total_posts: totalPosts,
+    coverage: totalPosts > 0 ? Math.round((postsCommented / totalPosts) * 100) : 0,
+    sofa_count: Number(sofa?.n || 0),
+    first_comment_at: Number(base?.first_at || 0) || null,
+    last_comment_at: Number(base?.last_at || 0) || null,
+  };
+}
+
 export async function listPostComments(postId: number) {
+  // join users 是为了拿 role —— 博主的地理位置不对外露（理由见 listComments
+  // 里那段注释）。这个函数只服务前台，没有 authed 分支，一律隐藏。
   const rows = await many<Record<string, unknown>>(
-    `select c.*, coalesce((
-          select u.avatar from ${table('users')} u
-          where lower(trim(u.email)) = lower(trim(coalesce(c.author_email,'')))
-            and coalesce(u.avatar, '') <> ''
+    `select c.*, u.role as user_role, coalesce((
+          select au.avatar from ${table('users')} au
+          where lower(trim(au.email)) = lower(trim(coalesce(c.author_email,'')))
+            and coalesce(au.avatar, '') <> ''
           limit 1
         ), '') as site_avatar
      from ${table('comments')} c
+     left join ${table('users')} u on u.id = c.user_id
      where c.post_id = $1 and c.status = 'approved'
      order by c.created_at asc, c.id asc`,
     [postId],
@@ -727,9 +875,9 @@ export async function listPostComments(postId: number) {
   const friendIndex = await friendLinkIndex();
   return rows.map((row) => ({
     ...row,
-    geo: commentGeoFromRow(row.geo),
+    geo: row.user_role === 'admin' ? null : commentGeoFromRow(row.geo),
     friend: matchFriendBadge(String(row.author_url || ''), friendIndex),
-    avatar_url: gravatarUrlForEmail(String(row.author_email || ''), 64),
+    avatar_url: gravatarUrlForEmail(String(row.author_email || ''), 256),
     avatar_candidates: avatarCandidates(String(row.author_email || ''), String(row.site_avatar || ''), 64),
     ...ANONYMOUS_COMMENT_REDACTIONS,
   }));
@@ -798,19 +946,6 @@ export async function getPublicAlbum(idOrSlug: string, page = 1, perPage = 20) {
       .catch(() => null),
   ]);
   return { ...album, album, photos, total: Number(total?.count || 0), page: safePage };
-}
-
-function commentLevelFromCount(commentCount: number) {
-  if (commentCount <= 5) return 1;
-  if (commentCount <= 10) return 2;
-  if (commentCount <= 20) return 3;
-  if (commentCount <= 30) return 4;
-  if (commentCount <= 45) return 5;
-  if (commentCount <= 60) return 6;
-  if (commentCount <= 80) return 7;
-  if (commentCount <= 100) return 8;
-  if (commentCount <= 120) return 9;
-  return 10;
 }
 
 export async function listComments(params: {
@@ -929,29 +1064,41 @@ export async function listComments(params: {
   ).catch(() => []);
   const friendIndex = await friendLinkIndex();
   const viewerVisitorId = String(params.viewerVisitorId || '');
+  // 等级和累计评论数原来是写死的 comment_count: 1 / level: 1 —— 所有人永远
+  // 显示 Lv.1、1 条评论，跟实际完全无关（线上有人已经 25 条，照样显示 Lv.1）。
+  const { byEmail, byUser } = await commentCountsByAuthor(rows);
   const data = rows.map((row) => {
     const parentContent = String(row.parent_content || '');
-    const commentCount = Math.max(1, Number(row.visitor_comment_count || 1));
     // 私密评论：正文只给站长和作者本人看，别人拿到的是空串 + masked 标记，
     // 前端据此渲染打码骨架（原站 .cmt-mosaic 的效果）。
     const isPrivate = row.is_private === true || row.is_private === 't';
     const isOwner = Boolean(viewerVisitorId) && String(row.visitor_id || '') === viewerVisitorId;
     const masked = isPrivate && !params.viewerIsAdmin && !isOwner;
+    const uid = Number(row.user_id || 0);
+    const mail = String(row.author_email || '').trim().toLowerCase();
+    const authorCommentCount = (uid > 0 ? byUser.get(uid) : undefined)
+      ?? (mail ? byEmail.get(mail) : undefined)
+      ?? 1;  // 查不到就按 1 算，至少不会显示 0
+    // 博主的地理位置不对外露 —— 访客的归属地是社区氛围的一部分，但博主每条
+    // 评论都标出常驻城市等于公开自己的行踪。在后端抹掉而不是只在前台隐藏：
+    // 否则 API 照样查得到。后台（authed）保留，站长自己要能看。
+    const isAdmin = row.user_role === 'admin';
+    const hideGeo = isAdmin && !params.authed;
     return {
       ...row,
-      geo: commentGeoFromRow(row.geo),
+      geo: hideGeo ? null : commentGeoFromRow(row.geo),
       author: row.author_name,
       email: row.author_email,
       url: row.author_url,
       ip: row.author_ip,
       friend: matchFriendBadge(String(row.author_url || ''), friendIndex),
       user_agent: row.author_agent,
-      avatar_url: gravatarUrlForEmail(String(row.author_email || ''), 64),
-      author_avatar: gravatarUrlForEmail(String(row.author_email || ''), 48),
+      avatar_url: gravatarUrlForEmail(String(row.author_email || ''), 256),
+      author_avatar: gravatarUrlForEmail(String(row.author_email || ''), 256),
       avatar_candidates: avatarCandidates(String(row.author_email || ''), String(row.site_avatar || ''), 64),
-      is_admin: row.user_role === 'admin',
-      comment_count: commentCount,
-      level: commentLevelFromCount(commentCount),
+      is_admin: isAdmin,
+      comment_count: authorCommentCount,
+      level: levelForCount(authorCommentCount),
       like_count: Number(row.like_count || 0),
       liked: Boolean(row.liked),
       is_private: isPrivate,

@@ -1,12 +1,15 @@
-import { createFileRoute, Outlet, useRouterState } from '@tanstack/react-router';
-import { PublicPage } from '../components/PublicPage';
-import { loadPublicPage, publicPageHead } from '../lib/public-route';
+import { createFileRoute } from '@tanstack/react-router';
+import { PublicPage } from '../../components/PublicPage';
+import { loadPublicPage, publicPageHead } from '../../lib/public-route';
 
 function searchText(value: unknown) {
   return typeof value === 'string' ? value : '';
 }
 
-export const Route = createFileRoute('/films')({
+// 同 categories/index.tsx：上游 v3.0.0 把 films.tsx 挪进 films/index.tsx，
+// $slug 与本页变成平级路由，「影视详情页显示成列表页」的 bug 随之修好，
+// 本站原先那套 <Outlet/> + useRouterState 的判断不再需要。
+export const Route = createFileRoute('/films/')({
   validateSearch: (search: Record<string, unknown>) => ({
     page: Math.max(1, Number(search.page) || 1),
     video_type: searchText(search.video_type),
@@ -26,11 +29,5 @@ export const Route = createFileRoute('/films')({
 });
 
 function FilmsPage() {
-  // /films/$slug 是本路由的子级；命中子级时渲染 Outlet，
-  // 否则具体影片页永远被列表页盖住（tags.tsx 同款处理）。
-  const hasFilmPage = useRouterState({
-    select: (state) => state.matches.some((match) => match.routeId === '/films/$slug'),
-  });
-  const data = Route.useLoaderData();
-  return hasFilmPage ? <Outlet /> : <PublicPage data={data} />;
+  return <PublicPage data={Route.useLoaderData()} />;
 }

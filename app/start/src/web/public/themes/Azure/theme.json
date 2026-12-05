@@ -22,8 +22,16 @@
     "headerStyle": "fixed"
   },
   "menuPositions": [
-    { "key": "header", "label": "顶部导航", "description": "网站顶部 Header 的导航菜单" },
-    { "key": "sidebar", "label": "侧栏导航", "description": "首页左侧分类标签导航" }
+    {
+      "key": "header",
+      "label": "顶部导航",
+      "description": "网站顶部 Header 的导航菜单"
+    },
+    {
+      "key": "sidebar",
+      "label": "侧栏导航",
+      "description": "首页左侧分类标签导航"
+    }
   ],
   "adminPanels": ["profile_card", "header_buttons", "footer_icons"],
   "features": ["sidebar", "search", "darkMode", "guestbook"]

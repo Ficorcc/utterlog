@@ -10,6 +10,7 @@ import CommentCaptcha from './CommentCaptcha';
 import { useThemeContext } from '@/lib/theme-context';
 import CommentAvatar from '@/components/CommentAvatar';
 import { avatarCandidatesForEmail } from '@/lib/avatar';
+import LoadingSpinner from './LoadingSpinner';
 
 
 function getGreeting(timeZone?: string): string {
@@ -177,7 +178,7 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
     }
   };
 
-  // 预览「这个邮箱会显示哪个头像」：候选链与后端同序，全挂了退回昵称首字
+// 预览「这个邮箱会显示哪个头像」：候选链与后端同序，全挂了退回昵称首字
   const [avatarPreview, setAvatarPreview] = useState<string[]>([]);
   useEffect(() => {
     const mail = email.trim();
@@ -388,11 +389,14 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
         </div>
 
         {/* 评论礼仪提示 */}
+        {/* opacity 与 transition 已挪进 CSS（themes/_base/blog-components.css 的
+            .comment-hint）。留在这里的话是行内样式，只有 !important 压得住，
+            而分层之后 important 的优先级会反转、把主题的覆盖顶掉。 */}
         <span className="comment-hint" style={{
           position: 'absolute', right: '34px', bottom: '8px',
-          fontSize: '11px', color: 'var(--color-text-dim, #999)', opacity: 0.55,
+          fontSize: '11px', color: 'var(--color-text-dim, #999)',
           display: 'inline-flex', alignItems: 'center', gap: '4px',
-          pointerEvents: 'none', userSelect: 'none', transition: 'opacity 0.2s',
+          pointerEvents: 'none', userSelect: 'none',
         }}>
           <i className="fa-regular fa-circle-exclamation" style={{ fontSize: '11px' }} />
           请理性讨论，禁止广告及无关内容
@@ -442,12 +446,7 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
       <button onClick={handleSubmit} disabled={submitting} className="comment-submit-button"
         style={{ padding: '8px 20px', fontSize: '13px', fontWeight: 600, border: 'none', background: 'var(--color-primary)', color: 'var(--color-primary-text, #fff)', cursor: submitting ? 'wait' : 'pointer', opacity: submitting ? 0.6 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: '80px' }}>
         {submitting ? (
-          <svg width="14" height="14" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="currentColor">
-            <path d="M12,1A11,11,0,1,0,23,12,11,11,0,0,0,12,1Zm0,19a8,8,0,1,1,8-8A8,8,0,0,1,12,20Z" opacity=".25"/>
-            <path d="M10.14,1.16a11,11,0,0,0-9,8.92A1.59,1.59,0,0,0,2.46,12,1.52,1.52,0,0,0,4.11,10.7a8,8,0,0,1,6.66-6.61A1.42,1.42,0,0,0,12,2.69h0A1.57,1.57,0,0,0,10.14,1.16Z">
-              <animateTransform attributeName="transform" type="rotate" dur="0.75s" values="0 12 12;360 12 12" repeatCount="indefinite"/>
-            </path>
-          </svg>
+          <LoadingSpinner size={14} color="currentColor" />
         ) : '提交评论'}
       </button>
     </div>

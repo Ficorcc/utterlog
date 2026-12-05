@@ -11,7 +11,32 @@ const API = '/api/v1';
 
 export default function Footer() {
   const pathname = usePathname();
-  const { user, login: storeLogin, logout: storeLogout, isAuthenticated, validate2FA: storeValidate2FA, cancel2FA: storeCancel2FA, checkAuth } = useAuthStore();
+  const { user, login: storeLogin, logout: storeLogout, validate2FA: storeValidate2FA, cancel2FA: storeCancel2FA, checkAuth } = useAuthStore();
+
+  // ── 首帧必须按「未登录」渲染，否则整页 hydration 失败 ──
+  //
+  // useAuthStore 的 persist 配置没有 skipHydration（见 lib/store.ts，对照同文件
+  // 的 useThemeStore 是显式写了的），所以 zustand 在模块求值时就同步从
+  // localStorage 注水 —— 客户端**第一次渲染**就拿得到 user。而 SSR 端没有
+  // localStorage，user 恒为 null。
+  //
+  // 下面 JSX 里 user 的分支不只是文案差异，还有元素类型差异（<img> vs <i>），
+  // 那是结构性失配。而 StartThemeShell 只有一层 <Suspense> 包住整个 ThemeLayout
+  // （Header + children + Footer），所以 footer 里一个图标的差异，代价是 React
+  // 丢弃整棵 SSR 树重新客户端渲染 —— 页面上所有图片重建、mosaic / fade 动画
+  // 全部重播，看起来就是「显示出来又整个重新加载一次」。
+  // router.tsx 开着 defaultViewTransition，还会把这一下放大成可见的交叉淡化。
+  //
+  // 只有登录过的人（localStorage 里有 auth-storage）会撞上，匿名读者两端都是
+  // 未登录分支，不失配 —— 所以站长自己看得见、读者不报。
+  //
+  // 这里只网住**渲染**：hydration 比对的是第一次客户端渲染的输出，authReady
+  // 初值 false 在两端都成立，首帧逐字节对齐；setAuthReady(true) 发生在 commit
+  // 之后，走正常 re-render（React 直接 patch DOM，不再校验 hydration）。
+  // 上面那些 store 方法和下面的 effect 拿到的仍是真实 user，逻辑不受影响。
+  const [authReady, setAuthReady] = useState(false);
+  useEffect(() => { setAuthReady(true); }, []);
+  const shownUser = authReady ? user : null;
 
   // Refresh persisted user (avatar, nickname, etc.) once on mount so
   // localStorage stale data (e.g. old avatar URL) is replaced with the
@@ -22,19 +47,12 @@ export default function Footer() {
   const [siteOptions, setSiteOptions] = useState<any>({});
   const [visitor, setVisitor] = useState<{ city?: string; code?: string }>({});
   const [onlineCount, setOnlineCount] = useState(0);
-  const [onlineList, setOnlineList] = useState<any[]>([]);
-  const [onlineOpen, setOnlineOpen] = useState(false);
   const [onlineEnabled, setOnlineEnabled] = useState(true);
 
-  // Scroll to top visibility — 超过 2 倍视口高度才显示
-  const [showScrollTop, setShowScrollTop] = useState(false);
-  useEffect(() => {
-    const main = document.querySelector('.blog-main');
-    if (!main) return;
-    const onScroll = () => setShowScrollTop(main.scrollTop > 300);
-    main.addEventListener('scroll', onScroll, { passive: true });
-    return () => main.removeEventListener('scroll', onScroll);
-  }, []);
+  // 这里原有 showScrollTop state + 一个 .blog-main 的 scroll 监听，用来控制
+  // 「回到顶部」按钮的显隐。但那个按钮早已改成常驻渲染（固定 opacity 0.18、
+  // absolute 定位在 footer 内），从不读这个 state —— 滚到 footer 才看得见它，
+  // 本来就不需要门控。2026-08-17 删，顺带摘掉一个全站的 scroll 监听。
 
   // Login state
   const [showLogin, setShowLogin] = useState(false);
@@ -55,7 +73,6 @@ export default function Footer() {
     const fetchOnline = () => fetch(`${API}/online`, { cache: 'no-store' }).then(r => r.json()).then(r => {
       const d = r.data || r;
       setOnlineCount(d.count || 0);
-      setOnlineList(d.online || []);
       setOnlineEnabled(d.enabled !== false);
     }).catch(() => {});
     fetchOnline();
@@ -271,14 +288,25 @@ export default function Footer() {
   }
   const iconLinks: Array<{ icon: string; label: string; href?: string; copy?: string }> = [fixedRssIcon, ...customIconLinks];
 
-  const avatarUrl = user?.avatar || (user ? `https://gravatar.bluecdn.com/avatar/0?s=64&d=mp` : null);
+  const avatarUrl = shownUser?.avatar || (shownUser ? `https://gravatar.bluecdn.com/avatar/0?s=256&d=mp` : null);
 
-  const handleIconClick = async (item: { href?: string; copy?: string; label: string }, e: React.MouseEvent) => {
+  // 复制成功后把图标换成绿色对号，2 秒还原。toast 一闪就没，鼠标还停在按钮上时
+  // 图标本身给个持续状态，"到底复制上没有"一眼可见。
+  // 存索引而不是布尔：几个图标共用这套逻辑，布尔会让点 A 时 B 也变对号。
+  const [copiedIcon, setCopiedIcon] = useState<number | null>(null);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (copiedTimer.current) clearTimeout(copiedTimer.current); }, []);
+
+  const handleIconClick = async (item: { href?: string; copy?: string; label: string }, e: React.MouseEvent, index: number) => {
     if (item.copy) {
       e.preventDefault();
       try {
         await navigator.clipboard.writeText(item.copy);
         toast.success(`${item.label} 链接已复制`);
+        // 连点时重新计时，否则第一次的定时器会把第二次的对号提前撤掉
+        if (copiedTimer.current) clearTimeout(copiedTimer.current);
+        setCopiedIcon(index);
+        copiedTimer.current = setTimeout(() => setCopiedIcon(null), 2000);
       } catch {
         toast.error('复制失败，请手动复制');
       }
@@ -363,67 +391,11 @@ export default function Footer() {
               <i className="fa-regular fa-eye" style={{ fontSize: '11px' }} /> 总浏览量 {totalViews}
             </span>
             {onlineEnabled && (
-              <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                <button onClick={() => setOnlineOpen(!onlineOpen)} style={{
-                  display: 'flex', alignItems: 'center', gap: '5px',
-                  background: 'none', border: 'none', cursor: 'pointer', color: '#999', fontSize: '12px', padding: 0,
-                }}>
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#22c55e', boxShadow: '0 0 4px #22c55e' }} />
-                  {onlineCount} 人在线
-                </button>
-                {onlineOpen && (
-                  <>
-                    <div onClick={() => setOnlineOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 90 }} />
-                    <div className="azure-footer-online-popover" style={{
-                      position: 'absolute', left: 0, bottom: '100%', marginBottom: '10px', zIndex: 91,
-                      width: '280px', maxHeight: '300px', overflowY: 'auto',
-                      background: 'rgba(255,255,255,0.95)', backdropFilter: 'blur(16px)',
-                      border: '1px solid rgba(0,0,0,0.08)', boxShadow: '0 8px 32px rgba(0,0,0,0.12)',
-                    }}>
-                    <div style={{ padding: '10px 14px', borderBottom: '1px solid rgba(0,0,0,0.06)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px', color: '#333' }}>
-                        <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#22c55e' }} />
-                        实时在线访客
-                      </span>
-                      <button onClick={() => setOnlineOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#999', fontSize: '14px' }}>
-                        <i className="fa-regular fa-xmark" />
-                      </button>
-                    </div>
-                    {onlineList.length === 0 ? (
-                      <div style={{ padding: '20px', textAlign: 'center', fontSize: '12px', color: '#999' }}>暂无在线访客</div>
-                    ) : (
-                      onlineList.map((u: any, i: number) => (
-                        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 14px', borderBottom: '1px solid rgba(0,0,0,0.04)' }}>
-                          {/* Avatar or fallback icon */}
-                          {u.avatar ? (
-                            <img src={u.avatar} alt="" style={{ width: '28px', height: '28px', objectFit: 'cover', clipPath: 'url(#squircle)', flexShrink: 0, background: '#f0f0f0' }} />
-                          ) : (
-                            <div style={{ width: '28px', height: '28px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f0f0f0', clipPath: 'url(#squircle)', flexShrink: 0 }}>
-                              <i className="fa-solid fa-user" style={{ fontSize: '12px', color: '#bbb' }} />
-                            </div>
-                          )}
-                          {/* Info */}
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <span style={{ fontSize: '13px', fontWeight: 500, color: u.name ? '#333' : '#999', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {u.name || u.ip_masked || '匿名'}
-                              </span>
-                              {u.country_code && (
-                                <img src={`https://flagcdn.io/flags/4x3/${u.country_code.toLowerCase()}.svg`} alt="" style={{ width: '14px', height: '10px', objectFit: 'cover', flexShrink: 0 }} />
-                              )}
-                            </div>
-                            <div style={{ fontSize: '11px', color: '#999' }}>
-                              {[u.country, u.city].filter(Boolean).join(' · ') || u.path}
-                            </div>
-                          </div>
-                          {/* Green dot */}
-                          <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#22c55e', flexShrink: 0 }} />
-                        </div>
-                      ))
-                    )}
-                    </div>
-                  </>
-                )}
+              // 只显示人数。原来点一下会展开一个弹层，逐个列出在线访客的头像、
+              // 昵称、国旗和所在城市 —— 那等于把每个访客的位置摆给所有人看。
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#999', fontSize: '12px' }}>
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#22c55e', boxShadow: '0 0 4px #22c55e' }} />
+                {onlineCount} 人在线
               </span>
             )}
           </div>
@@ -467,10 +439,24 @@ export default function Footer() {
             const onEnter = (e: React.MouseEvent<HTMLElement>) => { e.currentTarget.style.color = '#0052D9'; e.currentTarget.style.borderColor = '#0052D9'; };
             const onLeave = (e: React.MouseEvent<HTMLElement>) => { e.currentTarget.style.color = '#bbb'; e.currentTarget.style.borderColor = '#ddd'; };
             if (item.copy) {
+              const copied = copiedIcon === i;
               return (
-                <button key={i} onClick={(e) => handleIconClick(item, e)} title={`${item.label}（点击复制）`}
-                  style={baseStyle} onMouseEnter={onEnter} onMouseLeave={onLeave}>
-                  {renderIcon(item.icon)}
+                <button key={i} onClick={(e) => handleIconClick(item, e, i)}
+                  title={copied ? '已复制' : `${item.label}（点击复制）`}
+                  style={copied
+                    ? { ...baseStyle, color: '#16a34a', borderColor: '#16a34a' }
+                    : baseStyle}
+                  // 对号亮着的时候不让 hover 把绿色改回蓝色
+                  onMouseEnter={copied ? undefined : onEnter}
+                  onMouseLeave={copied ? undefined : onLeave}>
+                  {copied
+                    ? (
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M20 6 9 17l-5-5" />
+                      </svg>
+                    )
+                    : renderIcon(item.icon)}
                 </button>
               );
             }
@@ -493,11 +479,11 @@ export default function Footer() {
                 color: '#bbb', transition: 'all 0.15s',
                 overflow: 'hidden',
               }}
-              title={user ? user.nickname || user.username : '管理员登录'}
+              title={shownUser ? shownUser.nickname || shownUser.username : '管理员登录'}
               onMouseEnter={e => { e.currentTarget.style.color = '#0052D9'; e.currentTarget.style.borderColor = '#0052D9'; }}
               onMouseLeave={e => { e.currentTarget.style.color = '#bbb'; e.currentTarget.style.borderColor = '#ddd'; }}
             >
-              {user ? (
+              {shownUser ? (
                 avatarUrl ? <img src={avatarUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : null
               ) : (
                 <i className="fa-light fa-user" style={{ fontSize: '15px' }} />
@@ -505,7 +491,7 @@ export default function Footer() {
             </button>
 
             {/* Login popup */}
-            {showLogin && !user && (
+            {showLogin && !shownUser && (
               <div ref={loginRef} className="azure-footer-login-popover" style={{
                 position: 'absolute', bottom: '40px', right: 0, zIndex: 100,
                 width: '280px', background: '#fff', border: '1px solid #e0e0e0',
@@ -646,7 +632,7 @@ export default function Footer() {
             )}
 
             {/* Logged in: click avatar shows menu */}
-            {user && showLogin && (
+            {shownUser && showLogin && (
               <div ref={loginRef} className="azure-footer-login-popover" style={{
                 position: 'absolute', bottom: '36px', right: 0, zIndex: 100,
                 background: '#fff', border: '1px solid #e0e0e0', boxShadow: '0 4px 16px rgba(0,0,0,0.1)',

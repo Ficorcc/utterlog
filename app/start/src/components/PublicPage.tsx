@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Link, rootRouteId, useLoaderData } from '@tanstack/react-router';
 import { getThemeComponents } from '@/lib/theme';
 import PageTitle from '@/components/blog/PageTitle';
@@ -18,16 +18,111 @@ import type { ThemeContextData } from '@/lib/theme-context';
 import type { PublicPageData } from '../server/public-pages';
 import { StartThemeShell } from './StartThemeShell';
 
-const FootprintsClient = lazy(() => import('@/components/pages/footprints/FootprintsClient'));
-const MomentsClient = lazy(() => import('@/components/pages/moments/MomentsClient'));
-const LinksClient = lazy(() => import('@/components/pages/links/LinksClient'));
-const FeedsClient = lazy(() => import('@/components/pages/feeds/FeedsClient'));
-const FriendsClient = lazy(() => import('@/components/pages/friends/FriendsClient'));
-const AlbumsClient = lazy(() => import('@/components/pages/albums/AlbumsClient'));
-const MusicClient = lazy(() => import('@/components/pages/music/MusicClient'));
-const AboutContent = lazy(() => import('@/components/pages/about/AboutContent'));
+/**
+ * 各页面的动态导入。**单独拎出来是为了能提前触发**。
+ *
+ * 这些组件是 lazy 的，默认要等 React 渲染到它才开始下载 chunk。而路由的
+ * `defaultPreload: 'intent'` 只预取数据、不碰组件代码 —— 结果就是数据到了、
+ * 组件还在路上，框架（header/footer）已经在那儿而内容区空着，看起来像
+ * 「先出框架再出内容」。
+ *
+ * 把 import 函数存下来，loader 取数的同时按 kind 把对应 chunk 也拉下来，
+ * 两件事并行。等数据回来组件通常已经就绪，Suspense 不触发，整页一起出现。
+ */
+const pageImports = {
+  footprints: () => import('@/components/pages/footprints/FootprintsClient'),
+  moments: () => import('@/components/pages/moments/MomentsClient'),
+  links: () => import('@/components/pages/links/LinksClient'),
+  feeds: () => import('@/components/pages/feeds/FeedsClient'),
+  albums: () => import('@/components/pages/albums/AlbumsClient'),
+  music: () => import('@/components/pages/music/MusicClient'),
+  about: () => import('@/components/pages/about/AboutContent'),
+  // 本站自带的朋友圈页：同样挂进预取表，和上游那批页面一个待遇
+  friends: () => import('@/components/pages/friends/FriendsClient'),
+} as const;
+
+/**
+ * 已经取回来、可以直接渲染的页面组件。
+ *
+ * **这个 Map 是消除切页面空白的关键。** 光把 chunk 提前下载下来还不够：
+ * React.lazy 每次首渲染都要挂起一个微任务周期才拿到模块 —— 哪怕 chunk
+ * 早在缓存里。实测那 260ms 空窗就是这么来的，Suspense 一挂起，内容区
+ * 就空一下。
+ *
+ * 所以预取时顺手把解析好的组件存进来，渲染时优先取这里的：命中就是
+ * 同步渲染，根本不进 Suspense，一帧空白都没有。
+ */
+const readyPages = new Map<string, React.ComponentType<any>>();
+
+/**
+ * 提前把某个页面的组件 chunk 拉下来并缓存组件本身。由路由 loader 调用。
+ *
+ * 只在浏览器里做：服务端渲染没有 chunk 的概念，调了也是白费。
+ * 失败静默 —— 这只是提前量，真正需要时 lazy 会兜底。
+ */
+export function preloadPageChunk(kind: string) {
+  if (typeof window === 'undefined') return;
+  if (readyPages.has(kind)) return;
+  const load = pageImports[kind as keyof typeof pageImports];
+  if (!load) return;
+  void load()
+    .then((mod) => {
+      readyPages.set(kind, mod.default);
+    })
+    .catch(() => {});
+}
+
+/**
+ * 取某个页面该用的组件：预取好了就用现成的（同步、不挂起），
+ * 否则退回 lazy 版本（会挂起，走 Suspense）。
+ *
+ * 服务端一律用 lazy —— 那边靠流式 Suspense 输出，readyPages 永远是空的。
+ * 客户端首屏 hydration 时它也还是空的，但此时 SSR 已经把 HTML 吐出来了，
+ * React 会保留那段 HTML 等 lazy resolve，不会闪 fallback。真正吃到好处的
+ * 是之后的每一次客户端导航。
+ */
+function pageComponent(kind: string, fallback: React.ComponentType<any>) {
+  if (typeof window === 'undefined') return fallback;
+  return readyPages.get(kind) || fallback;
+}
+
+/**
+ * 首屏安顿下来之后，把其余页面的组件 chunk 也悄悄拉了。
+ *
+ * loader 里的按需预取（preloadPageChunk）只能让组件和数据并行，实测
+ * 组件仍比数据慢 300 多毫秒 —— 首次进某个页面还是会看到内容区空一下。
+ * 这里补一刀：空闲时把七个页面全预取，之后无论点哪个都是命中缓存，
+ * 组件即时可用，页面整块出现。
+ *
+ * 走 requestIdleCallback，不跟首屏抢带宽；失败静默。七个 chunk 合计
+ * 一百多 KB，对已经加载完的页面是无感的后台流量。
+ */
+function useIdlePreloadPages() {
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const idle: (cb: () => void) => number =
+      (window as any).requestIdleCallback || ((cb: () => void) => window.setTimeout(cb, 2000));
+    const cancel: (id: number) => void =
+      (window as any).cancelIdleCallback || window.clearTimeout;
+    const id = idle(() => {
+      // 走 preloadPageChunk 而不是直接调 pageImports —— 前者会把解析好的
+      // 组件存进 readyPages，后者只是让浏览器缓存 chunk，渲染时仍要挂起。
+      for (const kind of Object.keys(pageImports)) preloadPageChunk(kind);
+    });
+    return () => cancel(id);
+  }, []);
+}
+
+const FootprintsClient = lazy(pageImports.footprints);
+const MomentsClient = lazy(pageImports.moments);
+const LinksClient = lazy(pageImports.links);
+const FeedsClient = lazy(pageImports.feeds);
+const AlbumsClient = lazy(pageImports.albums);
+const MusicClient = lazy(pageImports.music);
+const AboutContent = lazy(pageImports.about);
+const FriendsClient = lazy(pageImports.friends);
+// 留言板兜底：主题没接管 GuestbookPage 时用共享的评论列表组件
 const DefaultGuestbookComments = lazy(() => import('@/components/blog/CommentList'));
-const CodingPage = lazy(() => import('@/components/pages/coding/CodingPage'));
 
 const shelfMeta = {
   movies: { title: '电影', subtitle: '我看过的', icon: 'fa-sharp fa-light fa-film', unit: '部电影', imageRatio: '2/3' },
@@ -45,9 +140,44 @@ const filmTabs = [
   { key: 'doc', label: '纪录片' },
 ];
 
+/**
+ * 页面组件加载时的占位 —— 骨架屏。
+ *
+ * 演进过三版：一开始是个空的 60vh div（只剩主题外框那几条边框线，
+ * 看着像卡住），后来换成居中转圈（知道在加载了，但仍是「一个圈孤零零
+ * 转在空白里」），现在是骨架 —— 一眼能看出内容马上就来、版面长什么样，
+ * 而且高度稳定，内容顶上来时页脚不会跳。
+ *
+ * 整块延迟 200ms 才淡入（CSS animation-delay，不用 JS 计时）：多数切换
+ * 快过这个数，读者根本看不到骨架；只有真慢下来才浮出来，不会每次切页
+ * 都闪一下灰块。
+ */
+function RouteFallback() {
+  return (
+    <div className="route-skeleton" role="status" aria-label="加载中">
+      <div className="route-skeleton-head">
+        <span className="route-skeleton-bar" style={{ width: '38%', height: 26 }} />
+        <span className="route-skeleton-bar" style={{ width: '18%', height: 14 }} />
+      </div>
+      {/* 六行足够铺满一屏；再多也只是屏幕外的灰块，白占 DOM */}
+      {Array.from({ length: 6 }, (_, i) => (
+        <div className="route-skeleton-row" key={i}>
+          <span className="route-skeleton-thumb" />
+          <div className="route-skeleton-lines">
+            {/* 两行不等宽，比两条齐头的横线更像真实的标题 + 摘要 */}
+            <span className="route-skeleton-bar" style={{ width: '62%', height: 15 }} />
+            <span className="route-skeleton-bar" style={{ width: '88%', height: 12 }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Shell({ ctx, children }: { ctx: ThemeContextData | null; children: React.ReactNode }) {
+  useIdlePreloadPages();
   const content = (
-    <Suspense fallback={<div style={{ minHeight: '60vh' }} aria-hidden="true" />}>
+    <Suspense fallback={<RouteFallback />}>
       {children}
       {ctx ? (
         <ImageEffects
@@ -286,9 +416,11 @@ export function PublicPage({ data }: { data: PublicPageData }) {
           // 主题可以接管关于页（Robes 复刻了原站的 about.php 结构），没接管时用应用层默认页。
           const Component = ctx ? getThemeComponents(ctx.theme.name).AboutPage : undefined;
           if (Component) return <Component recentPosts={data.recentPosts} />;
-          return <AboutContent goodsItems={data.goodsItems} musicItems={data.musicItems} />;
+          const C = pageComponent('about', AboutContent);
+          return <C goodsItems={data.goodsItems} musicItems={data.musicItems} />;
         }
         if (data.kind === 'guestbook') {
+          // 主题可以接管留言板（Azure 复刻了本站的留言板结构），没接管时用共享评论区。
           const Component = ctx ? getThemeComponents(ctx.theme.name).GuestbookPage : undefined;
           if (Component) return <Component postId={data.postId} commentCount={data.commentCount} commentAuthors={data.commentAuthors} lastCommentAt={data.lastCommentAt} />;
           return <div style={{ maxWidth: 960, margin: '0 auto', padding: 32 }}>
@@ -296,20 +428,38 @@ export function PublicPage({ data }: { data: PublicPageData }) {
             <DefaultGuestbookComments postId={data.postId} title="留言板" formPlacement="bottom" />
           </div>;
         }
-        if (data.kind === 'coding') return <CodingPage data={data.data} timeZone={data.timeZone} />;
-        if (data.kind === 'footprints') return <FootprintsClient initialRows={data.rows} options={ctx?.options || {}} />;
+        if (data.kind === 'coding') {
+          // coding 页的组件（components/pages/coding/CodingPage）被上游 v3.0.0
+          // 删掉了，是否跟着下线由后续统一决定。先保留 kind 与取数分支，组件
+          // 回来后把这里换回 <CodingPage data={data.data} timeZone={data.timeZone} />。
+          return (
+            <section className="hero-band">
+              <div>
+                <p className="eyebrow">Coding</p>
+                <h1>编码页暂不可用</h1>
+                <p className="lede">该页面的组件正在恢复中，稍后再来。</p>
+              </div>
+            </section>
+          );
+        }
+        if (data.kind === 'footprints') {
+          const C = pageComponent('footprints', FootprintsClient);
+          return <C initialRows={data.rows} options={ctx?.options || {}} />;
+        }
         if (data.kind === 'moments') {
           // 主题可以接管说说页（Robes 改成了主题自己的卡片流，正文不截断），
           // 没接管时用应用层默认的散落式瀑布。
           const Component = ctx ? getThemeComponents(ctx.theme.name).MomentsPage : undefined;
           if (Component) return <Component initialMoments={data.moments} />;
-          return <MomentsClient initialLoaded initialMoments={data.moments} initialTags={data.tags} initialFetchedAt={data.fetchedAt} />;
+          const C = pageComponent('moments', MomentsClient);
+          return <C initialLoaded initialMoments={data.moments} initialTags={data.tags} initialFetchedAt={data.fetchedAt} />;
         }
         if (data.kind === 'client' && data.page === 'links') {
           // 主题可以接管友链页（Robes 复刻了原站的 links.php 结构），没接管时用应用层默认页。
           const Component = ctx ? getThemeComponents(ctx.theme.name).LinksPage : undefined;
           if (Component) return <Component initialLinks={data.items || []} initialOptions={ctx?.options || {}} />;
-          return <LinksClient initialLinks={data.items || []} initialOptions={ctx?.options || {}} />;
+          const C = pageComponent('links', LinksClient);
+          return <C initialLinks={data.items || []} initialOptions={ctx?.options || {}} />;
         }
         if (data.kind === 'client' && data.page === 'feeds') {
           // 主题可以接管订阅页（Ember 复刻了上游的动态流结构，不铺好友标签栏）；
@@ -318,16 +468,24 @@ export function PublicPage({ data }: { data: PublicPageData }) {
           if (Feeds) return <Feeds friends={data.friends || []} total={data.total} withPosts={data.withPosts} />;
           const Friends = ctx ? getThemeComponents(ctx.theme.name).FriendsPage : undefined;
           if (Friends) return <Friends friends={data.friends || []} />;
-          return <FeedsClient />;
+          const C = pageComponent('feeds', FeedsClient);
+          return <C />;
         }
         if (data.kind === 'friends') {
           // 主题可以接管朋友圈页（Robes 复刻了原站的 friends.php 结构），没接管时用应用层默认页。
           const Component = ctx ? getThemeComponents(ctx.theme.name).FriendsPage : undefined;
           if (Component) return <Component friends={data.friends} total={data.total} withPosts={data.withPosts} />;
-          return <FriendsClient friends={data.friends} />;
+          const C = pageComponent('friends', FriendsClient);
+          return <C friends={data.friends} />;
         }
-        if (data.kind === 'client' && data.page === 'albums') return <AlbumsClient initialAlbums={data.items || []} />;
-        if (data.kind === 'client' && data.page === 'music') return <MusicClient initialItems={data.items || []} />;
+        if (data.kind === 'client' && data.page === 'albums') {
+          const C = pageComponent('albums', AlbumsClient);
+          return <C initialAlbums={data.items || []} />;
+        }
+        if (data.kind === 'client' && data.page === 'music') {
+          const C = pageComponent('music', MusicClient);
+          return <C initialItems={data.items || []} />;
+        }
         if (data.kind === 'shelf') return <MediaGrid data={data} />;
         if (data.kind === 'search') return <SearchPage data={data} />;
         if (data.kind === 'films') return <FilmsPage data={data} />;
