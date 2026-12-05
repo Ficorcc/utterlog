@@ -3942,8 +3942,9 @@ html[data-theme='ShanYing'] .sy-tag-browser-empty a {
    不整包引 base kit 是有意的：它还带 .blog-image 等 30 条图片规则，会顺手
    改掉本站文章页图片的呈现，超出「统一页标题」这件事的范围。
 
-   竖条挂在 .blog-page-title-main 上而不是标题栏本身：窄屏时统计 / 操作会换到
-   第二行，挂在标题栏身上的话竖条会落到整块的中线上，跟标题文字错开。
+   竖条挂在 .blog-page-title-main 上（PageTitle.tsx 里它就是标题行的第一个子节点）
+   而不是标题栏本身：窄屏时统计 / 操作会换到第二行，挂在标题栏身上的话竖条会落到
+   整块的中线上，跟标题文字错开。
    竖条锚在内容左缘（left:0）而不是悬在页边距里 —— 窄屏时 .sy-frame 是满宽的，
    悬出去会被裁掉。
    ═══════════════════════════════════════════════════════════════════════ */
@@ -6969,12 +6970,14 @@ html[data-theme='ShanYing'] .sy-main {
    而布局规则住在 base kit 里、本站没引，于是图标与标题叠成两行、统计掉到下面；
    顺带覆盖过 rail 的 top（29px）与高度，会压过统一规格的垂直居中。现在统一。 */
 
+/* 概览条：标题下方的「一句话 + 90 天热力图」。左边距跟着统一标题的竖条内缘走
+   （19px），原先的 40px 是照着旧的双线大标题算的，标题改成 bar 型后会跟标题文字错位。 */
 html[data-theme='ShanYing'] .moments-page .sy-moments-overview {
   display: grid;
   grid-template-columns: minmax(230px, 0.72fr) minmax(480px, 1.28fr);
   align-items: center;
   gap: 46px;
-  padding: 24px 28px 26px 40px;
+  padding: 24px 28px 26px 19px;
 }
 
 html[data-theme='ShanYing'] .moments-page .sy-moments-overview p {
@@ -7015,7 +7018,7 @@ html[data-theme='ShanYing'] .moments-page .sy-moments-overview .sy-heatmap-mini 
   html[data-theme='ShanYing'] .moments-page .sy-moments-overview {
     grid-template-columns: minmax(0, 1fr);
     gap: 18px;
-    padding: 20px 16px 24px 24px;
+    padding: 20px 16px 24px 19px;
   }
 }
 
