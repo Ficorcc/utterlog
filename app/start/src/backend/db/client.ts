@@ -508,43 +508,18 @@ async function runCoreMigrations(sql: TransactionSql, fresh: boolean) {
   // 段落点评（读者对文章某段落做批注）整体下线，schema.sql 里已不再建这张表；
   // 老库升上来还留着，在这里清掉。
   await sql.unsafe(`drop table if exists ${table('annotations')}`);
-  // coding 页（GitHub 贡献热力图 / 仓库列表 / 提交动态）整体下线。
-  // 五个专属配置项没有别的消费方，直接删。
-  await sql.unsafe(`delete from ${table('options')} where name in (
-    'coding_github_url', 'coding_include_following', 'coding_selected_repos',
-    'coding_github_following', 'coding_github_following_max'
-  )`);
-  // 导航菜单里指向 /coding 的条目要单独摘掉。**不能整行删 menu_***
-  // —— 那是全站导航的唯一存储，删一行等于清空用户配的整组菜单，
-  // 所以只能读出来改数组再写回。
-  const menuRows = await sql.unsafe<{ name: string; value: string }[]>(
-    `select name, value from ${table('options')}
-     where name like 'menu\\_%' and value like '%/coding%'`,
-  );
-  for (const row of menuRows) {
-    try {
-      const list = JSON.parse(String(row.value ?? ''));
-      if (!Array.isArray(list)) continue;
-      const next = list.filter((item: any) => String(item?.href || '') !== '/coding');
-      if (next.length === list.length) continue;
-      await sql.unsafe(`update ${table('options')} set value = $1 where name = $2`, [
-        JSON.stringify(next),
-        row.name,
-      ]);
-    } catch {
-      // 菜单值不是合法 JSON（用户手工改过之类）就跳过。
-      // 一条脏数据不该把整个启动流程挡住。
-    }
-  }
+  // 上游 v3.0.0 把 Coding 页整站下线，并在这里清掉 coding_* 配置与菜单条目。
+  // 本站保留 Coding 页（页脚菜单挂着 /coding，且已配好 GitHub 仓库），
+  // 所以这段清理必须去掉 —— 否则每次启动都会把 coding_* 配置和菜单条目删掉。
+  //
+  // 2026-12-06 · 本次升级 · 保留 coding 页
+  //
+  // 若之后决定跟随上游下线，把下面这段恢复回去即可（连同 'page_coding'）。
 
   // 2026-08-17 死代码普查扫出来的 option 残留：代码里既没有写入方、也没有
   // 读取方，只是躺在表里。每一条都在 app/start/src 与 app/admin/src 全量
   // grep 过，确认 0 命中才列进来。
   await sql.unsafe(`delete from ${table('options')} where name in (
-    -- coding 页下线时漏掉的一条。上面那段删了 coding_* 五个专属配置，
-    -- 但 page_coding 属于 page_* 那组页面开关（page_albums / page_books /
-    -- page_movies ...），当时没跟着一起清。
-    'page_coding',
     -- 评论限流（cc = comment control）。限流后来改成走 comment_rate_limits
     -- 队列表，这三个阈值再没人读过。
     'cc_enabled', 'cc_limit_5s', 'cc_limit_60s',

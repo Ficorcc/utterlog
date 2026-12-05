@@ -1612,6 +1612,7 @@
     "admin.playlists.edit": "Edit playlist",
     "admin.playlists.setDefault": "Set as default playlist",
     "admin.playlists.noSongs": "No tracks yet — add them under Music first",
-    "admin.playlists.neteaseIdHint": "The NetEase playlist ID is in the URL: music.163.com/playlist?id="
+    "admin.playlists.neteaseIdHint": "The NetEase playlist ID is in the URL: music.163.com/playlist?id=",
+    "admin.menus.builtin.coding": "Coding"
   }
 }

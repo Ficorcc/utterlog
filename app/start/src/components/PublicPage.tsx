@@ -39,6 +39,8 @@ const pageImports = {
   about: () => import('@/components/pages/about/AboutContent'),
   // 本站自带的朋友圈页：同样挂进预取表，和上游那批页面一个待遇
   friends: () => import('@/components/pages/friends/FriendsClient'),
+  // Coding 页（GitHub 仓库与贡献热力图）：上游 v3.0.0 整站下线，本站保留
+  coding: () => import('@/components/pages/coding/CodingPage'),
 } as const;
 
 /**
@@ -121,6 +123,7 @@ const AlbumsClient = lazy(pageImports.albums);
 const MusicClient = lazy(pageImports.music);
 const AboutContent = lazy(pageImports.about);
 const FriendsClient = lazy(pageImports.friends);
+const CodingPage = lazy(pageImports.coding);
 // 留言板兜底：主题没接管 GuestbookPage 时用共享的评论列表组件
 const DefaultGuestbookComments = lazy(() => import('@/components/blog/CommentList'));
 
@@ -429,18 +432,8 @@ export function PublicPage({ data }: { data: PublicPageData }) {
           </div>;
         }
         if (data.kind === 'coding') {
-          // coding 页的组件（components/pages/coding/CodingPage）被上游 v3.0.0
-          // 删掉了，是否跟着下线由后续统一决定。先保留 kind 与取数分支，组件
-          // 回来后把这里换回 <CodingPage data={data.data} timeZone={data.timeZone} />。
-          return (
-            <section className="hero-band">
-              <div>
-                <p className="eyebrow">Coding</p>
-                <h1>编码页暂不可用</h1>
-                <p className="lede">该页面的组件正在恢复中，稍后再来。</p>
-              </div>
-            </section>
-          );
+          const C = pageComponent('coding', CodingPage);
+          return <C data={data.data} timeZone={data.timeZone} />;
         }
         if (data.kind === 'footprints') {
           const C = pageComponent('footprints', FootprintsClient);

@@ -1287,7 +1287,7 @@
     "admin.settings.services.mapbox.apiUrl": "Mapbox API 地址",
     "admin.settings.services.mapbox.apiUrlHint": "一般保持默认。只有自建代理或特殊网络环境才需要修改。",
     "admin.settings.services.github.section": "GitHub",
-    "admin.settings.services.github.description": "全站统一 GitHub Token。可不填；填写后用于服务端 GitHub API 调用并提升速率上限。",
+    "admin.settings.services.github.description": "全站统一 GitHub Token。Coding 页面读取公开项目时可不填；填写后用于服务端贡献统计和提升 GitHub API 速率。",
     "admin.settings.services.github.footer": "建议只授予最小只读权限。Token 只保存在服务端，不会输出到前台；公开页面不会因为配置 Token 自动混入私有仓库。",
     "admin.settings.services.github.token": "GitHub Token",
     "admin.settings.services.google.section": "Google Maps",
@@ -1612,6 +1612,7 @@
     "admin.playlists.edit": "编辑歌单",
     "admin.playlists.setDefault": "设为默认歌单",
     "admin.playlists.noSongs": "暂无歌曲，请先在音乐管理中添加",
-    "admin.playlists.neteaseIdHint": "网易云歌单 ID 在链接中：music.163.com/playlist?id="
+    "admin.playlists.neteaseIdHint": "网易云歌单 ID 在链接中：music.163.com/playlist?id=",
+    "admin.menus.builtin.coding": "Coding"
   }
 }

@@ -1612,6 +1612,7 @@
     "admin.playlists.edit": "Редактировать плейлист",
     "admin.playlists.setDefault": "Сделать плейлистом по умолчанию",
     "admin.playlists.noSongs": "Треков пока нет — сначала добавьте их в разделе «Музыка»",
-    "admin.playlists.neteaseIdHint": "ID плейлиста NetEase находится в ссылке: music.163.com/playlist?id="
+    "admin.playlists.neteaseIdHint": "ID плейлиста NetEase находится в ссылке: music.163.com/playlist?id=",
+    "admin.menus.builtin.coding": "Coding"
   }
 }
