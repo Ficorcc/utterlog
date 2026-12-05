@@ -46,11 +46,21 @@ if [ -n "$(git status --porcelain)" ]; then
   fi
   git add -A
   git commit -q -m "$MSG"
-  git push origin main
-  echo "✓ 已提交并推送: $(git log --oneline -1)"
+  echo "✓ 已提交: $(git log --oneline -1)"
 else
   echo "✓ 无文件改动，跳过提交"
 fi
+# 推送要无条件做：本地可能已经提交好了（改动在 HEAD 里而不在工作区），
+# 此时工作区是干净的，但 origin/main 还停在旧提交 —— 2026-12-06 踩过：
+# 服务器 git reset --hard origin/main 会把代码回退到旧版本，
+# 随后「防回退校验」报工作区与 HEAD 不一致，部署直接失败。
+BRANCH=$(git rev-parse --abbrev-ref HEAD)
+if [ "$BRANCH" != "main" ]; then
+  echo "✗ 当前分支是 $BRANCH，部署脚本只支持 main"
+  exit 1
+fi
+git push origin main
+echo "✓ 已推送: $(git rev-parse --short HEAD)"
 
 echo "── 3/4 同步到服务器 ──"
 # 依赖指纹：**必须比对本地与远端两个文件**，而不是本地文件的前后 md5。
