@@ -53,8 +53,14 @@ else
 fi
 
 echo "── 3/4 同步到服务器 ──"
-# 依赖指纹（变化才在服务器重装）
-LOCK_BEFORE=$(md5 -q bun.lock 2>/dev/null || echo none)
+# 依赖指纹：**必须比对本地与远端两个文件**，而不是本地文件的前后 md5。
+# 2026-12-06 踩坑：原来比的是本地 bun.lock 在 rsync 前后的 md5，而 rsync 并不
+# 改本地文件 —— 两边永远相等，于是服务器永远不执行 bun install。升级到
+# utterlog 3.0.0 时依赖从 postgres 3.4.9 换成 4.1.1、又新增了 motion，
+# 服务器 node_modules 还是旧的，服务起来直接 500（TanStack Start 的
+# router.latestLocation 解构失败）。现在改成：先记下远端旧 bun.lock 的
+# md5，rsync 之后再跟本地的新 bun.lock 比，不同才装。
+LOCK_LOCAL=$(md5 -q bun.lock 2>/dev/null || echo none)
 # REMOTE_DIR 是指向发布目录的符号链接（/opt/utterlog-v1.6.0 -> /opt/utterlog-releases/<sha>）。
 # rsync 3.5 起默认拒绝跟随「非调用者拥有」的符号链接，会报
 # "refusing to follow a symlink owned by an untrusted user" 并以 ELOOP 收场，
@@ -62,6 +68,8 @@ LOCK_BEFORE=$(md5 -q bun.lock 2>/dev/null || echo none)
 REMOTE_REAL=$($SSH_CMD "$SERVER" "readlink -f '$REMOTE_DIR'")
 [ -n "$REMOTE_REAL" ] || { echo "✗ 无法解析远端部署目录"; exit 1; }
 echo "  远端目标: $REMOTE_REAL"
+LOCK_REMOTE_BEFORE=$($SSH_CMD "$SERVER" "md5sum '$REMOTE_REAL/bun.lock' 2>/dev/null | cut -d' ' -f1" || echo none)
+[ -n "$LOCK_REMOTE_BEFORE" ] || LOCK_REMOTE_BEFORE=none
 # --exclude .env/.runtime：服务器专属文件（符号链接与运行时目录），
 # 本地仓库没有它们，不加排除会被 --delete 删掉导致服务起不来。
 rsync -az --delete \
@@ -71,8 +79,7 @@ rsync -az --delete \
 echo "✓ 文件已同步"
 
 echo "── 4/4 服务器收尾 ──"
-LOCK_AFTER=$(md5 -q bun.lock 2>/dev/null || echo none)
-$SSH_CMD "$SERVER" bash -s "$REMOTE_DIR" "$LOCK_BEFORE" "$LOCK_AFTER" <<'EOF'
+$SSH_CMD "$SERVER" bash -s "$REMOTE_DIR" "$LOCK_REMOTE_BEFORE" "$LOCK_LOCAL" <<'EOF'
 set -e
 DIR="$1"; BEFORE="$2"; AFTER="$3"
 cd "$DIR"
@@ -86,9 +93,12 @@ if [ "$LOCAL_HEAD" != "$REMOTE_HEAD" ]; then
   git reset --hard origin/main -q
   echo "（git 已对齐 $REMOTE_HEAD）"
 fi
+# 依赖指纹：BEFORE 是同步前远端 bun.lock 的 md5，AFTER 是本地新 bun.lock 的
+# md5（rsync 已把新 lock 送过去）。两者不同才装依赖。
 if [ "$BEFORE" != "$AFTER" ]; then
-  echo "依赖变化，服务器 bun install…"
+  echo "依赖变化（远端 $BEFORE → 本地 $AFTER），服务器 bun install…"
   sudo -u utterlog /opt/bun/bin/bun install --frozen-lockfile >/dev/null 2>&1 || sudo -u utterlog /opt/bun/bin/bun install >/dev/null
+  echo "  依赖已更新"
 fi
 chown -R utterlog:utterlog "$DIR"
 # 防回退校验：部署后源码必须与 HEAD 一致（曾发生工作区被静默回退的事故）
@@ -99,9 +109,19 @@ if ! git diff --quiet; then
 fi
 systemctl restart utterlog-app.service
 sleep 3
-systemctl is-active --quiet utterlog-app.service || { echo "✗ 服务未启动"; exit 1; }
+systemctl is-active --quiet utterlog-app.service || {
+  echo "✗ 服务未启动"; journalctl -u utterlog-app.service --no-pager -n 30 | tail -20; exit 1; }
 code=$(curl -sk -o /dev/null --resolve ficor.net:443:127.0.0.1 -w "%{http_code}" https://ficor.net/ --max-time 8)
-[ "$code" = "200" ] || { echo "✗ 健康检查失败 ($code)"; exit 1; }
+if [ "$code" != "200" ]; then
+  echo "✗ 健康检查失败 ($code)"
+  # 500 最常见的原因是服务器 node_modules 与 package.json 不同步
+  # （依赖指纹那一步没跑成或 bun install 失败）。
+  echo "  排查线索："
+  echo "  · 服务器依赖：cd $DIR && sudo -u utterlog /opt/bun/bin/bun install"
+  echo "  · 应用日志：journalctl -u utterlog-app.service --no-pager -n 40 | tail -30"
+  journalctl -u utterlog-app.service --no-pager -n 40 2>/dev/null | tail -25
+  exit 1
+fi
 echo "✓ 服务重启且站点 200"
 EOF
 echo "── 全部完成 ──"
