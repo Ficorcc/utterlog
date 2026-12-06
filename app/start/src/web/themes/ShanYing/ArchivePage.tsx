@@ -9,6 +9,7 @@
 
 import Link from '@/components/AppLink';
 import PostLink from '@/components/blog/PostLink';
+import PageTitle from '@/components/blog/PageTitle';
 import { datePartsInTimeZone, formatMonthDayInTimeZone } from '@/lib/timezone';
 import { postDateInput } from '@/lib/post-date';
 import { renderCatIcon, relativeTime, ShanYingYearHeatmap } from './shanying-shared';
@@ -73,21 +74,24 @@ export default function ArchivePage({
 
   return (
     <div className="sy-archive">
-      <header className="sy-archive-head">
-        <h1>
-          <span className="sy-archive-title-icon" aria-hidden="true">
-            <i className="fa-regular fa-books" />
-          </span>
-          归档
-        </h1>
-        <div className="sy-archive-stats">
-          {headline.map((item) => (
-            <span key={item.label}>
-              <b>{Number(item.value || 0).toLocaleString()}</b> {item.label}
-            </span>
-          ))}
-        </div>
-      </header>
+      {/* 头部走全站统一的页标题规格（跟留言板 / 订阅页一致）：
+          图标 + 标题在左，统计在右，底下一条线。
+          原来这里是自己写的大标题（42px + 46px 白底图标方块），统计另起一行，
+          跟其它页面不是一个版式。 */}
+      <PageTitle
+        title="归档"
+        icon="fa-regular fa-books"
+        className="sy-archive-title"
+        meta={
+          <>
+            {headline.map((item) => (
+              <span className="blog-page-title-stat" key={item.label}>
+                <strong>{Number(item.value || 0).toLocaleString()}</strong> {item.label}
+              </span>
+            ))}
+          </>
+        }
+      />
 
       <section className="sy-archive-block">
         <header className="sy-archive-block-head">

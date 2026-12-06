@@ -3789,6 +3789,14 @@ html[data-theme='ShanYing'] .sy-archive-stats b {
   font-variant-numeric: tabular-nums;
 }
 
+/* 归档页头：走全站统一的页标题规格（.blog-page-title）——图标 + 标题在左、
+   统计在右、底下一条线，跟留言板 / 订阅页同一版式。
+   .sy-archive 是 flex 列 + gap 22px，标题自带 26px 下边距会跟 gap 叠加，
+   这里归零，间距统一交给 gap。 */
+html[data-theme='ShanYing'] .sy-archive > .blog-page-title {
+  margin-bottom: 0;
+}
+
 html[data-theme='ShanYing'] .sy-taxonomy-desc {
   max-width: 760px;
   margin: 0;
@@ -4356,18 +4364,15 @@ html[data-theme='ShanYing'] .sy-tag-browser-empty a {
 
    这里给 ShanYing 补一套自己的页标题规则，并让友链页的 .sy-links-head
    走同一套规格（全站统一的 bar 型标题栏）：
-     左侧 3px 竖条 + accent 图标 + 25px 品牌字标题 + 底部一条线，
-     右侧放统计 / 操作。
+     accent 图标 + 25px 品牌字标题 + 底部一条线，右侧放统计 / 操作。
    归档 / 分类 / 标签保留各自的大标题造型（那是刻意的视觉重心，不在统一范围内）。
 
    不整包引 base kit 是有意的：它还带 .blog-image 等 30 条图片规则，会顺手
    改掉本站文章页图片的呈现，超出「统一页标题」这件事的范围。
 
-   竖条挂在 .blog-page-title-main 上（PageTitle.tsx 里它就是标题行的第一个子节点）
-   而不是标题栏本身：窄屏时统计 / 操作会换到第二行，挂在标题栏身上的话竖条会落到
-   整块的中线上，跟标题文字错开。
-   竖条锚在内容左缘（left:0）而不是悬在页边距里 —— 窄屏时 .sy-frame 是满宽的，
-   悬出去会被裁掉。
+   标题左侧的竖条（.blog-page-title-rail）2026-12-06 起不再显示：
+   用户要求把各页左上角的竖线去掉。这里保留 DOM 里的那个 span（PageTitle
+   组件是共享的，Azure / Renascent 还在用它），只在本站主题里隐藏。
    ═══════════════════════════════════════════════════════════════════════ */
 
 html[data-theme='ShanYing'] .blog-page-title {
@@ -4387,19 +4392,11 @@ html[data-theme='ShanYing'] .blog-page-title-main {
   align-items: center;
   gap: 12px;
   min-width: 0;
-  padding-left: 19px;
 }
 
-/* 标题左侧的竖条 */
+/* 标题左侧的竖条：2026-12-06 起本站不再显示（DOM 保留，Azure / Renascent 仍在用） */
 html[data-theme='ShanYing'] .blog-page-title-rail {
-  position: absolute;
-  top: 50%;
-  left: 0;
-  display: block;
-  width: 3px;
-  height: 28px;
-  background: var(--sy-accent);
-  transform: translateY(-50%);
+  display: none;
 }
 
 html[data-theme='ShanYing'] .blog-page-title-icon {
@@ -4473,16 +4470,12 @@ html[data-theme='ShanYing'] .blog-page-title-stat {
     min-height: 0;
     padding: 18px 0 0;
   }
-  html[data-theme='ShanYing'] .blog-page-title-rail {
-    height: 25px;
-  }
   html[data-theme='ShanYing'] .blog-page-title-text {
     font-size: 23px;
   }
   html[data-theme='ShanYing'] .blog-page-title-side {
     justify-content: flex-start;
     flex-wrap: wrap;
-    padding-left: 19px;
   }
   html[data-theme='ShanYing'] .blog-page-title-meta {
     gap: 12px;
@@ -4497,8 +4490,7 @@ html[data-theme='ShanYing'] .sy-links-page {
 }
 
 /* 友链页头：与 .blog-page-title 同一套 bar 型规格。
-   竖条挂在 h1 上（而不是 .sy-links-head 身上）——窄屏时操作区会换到第二行，
-   挂在整块身上的话竖条会落到中线上，跟标题文字错开。 */
+   竖条（h1::before）2026-12-06 起一并去掉，跟站内其它页面一致。 */
 html[data-theme='ShanYing'] .sy-links-head {
   position: relative;
   display: flex;
@@ -4515,21 +4507,13 @@ html[data-theme='ShanYing'] .sy-links-head h1 {
   align-items: center;
   gap: 12px;
   margin: 0;
-  padding-left: 19px;
   font-family: var(--sy-brand-font);
   font-size: 25px;
   font-weight: 700;
 }
 
 html[data-theme='ShanYing'] .sy-links-head h1::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 0;
-  width: 3px;
-  height: 28px;
-  background: var(--sy-accent);
-  transform: translateY(-50%);
+  content: none;
 }
 
 html[data-theme='ShanYing'] .sy-links-head h1 i {
@@ -4580,8 +4564,13 @@ html[data-theme='ShanYing'] .sy-links-apply-button:hover {
   filter: brightness(1.08);
 }
 
+/* 标题下方的一句话说明：跟留言板页的引导卡同一套白色方块（surface + 描边 + 圆角） */
 html[data-theme='ShanYing'] .sy-links-intro {
-  margin: 26px 0 36px;
+  margin: 4px 0 30px;
+  padding: 18px 24px;
+  border: 1px solid var(--sy-line);
+  border-radius: var(--sy-radius-panel);
+  background: var(--sy-surface);
   color: var(--sy-muted);
   font-size: 13px;
 }
@@ -4976,17 +4965,12 @@ html[data-theme='ShanYing'] .sy-link-profile-row button {
     padding: 18px 0 0;
   }
 
-  html[data-theme='ShanYing'] .sy-links-head h1::before {
-    height: 25px;
-  }
-
   html[data-theme='ShanYing'] .sy-links-head h1 {
     font-size: 23px;
   }
 
   html[data-theme='ShanYing'] .sy-links-head-actions {
     flex-wrap: wrap;
-    padding-left: 19px;
   }
 
   html[data-theme='ShanYing'] .sy-links-apply-button {
@@ -7391,14 +7375,17 @@ html[data-theme='ShanYing'] .sy-main {
    而布局规则住在 base kit 里、本站没引，于是图标与标题叠成两行、统计掉到下面；
    顺带覆盖过 rail 的 top（29px）与高度，会压过统一规格的垂直居中。现在统一。 */
 
-/* 概览条：标题下方的「一句话 + 90 天热力图」。左边距跟着统一标题的竖条内缘走
-   （19px），原先的 40px 是照着旧的双线大标题算的，标题改成 bar 型后会跟标题文字错位。 */
+/* 概览条：标题下方的「一句话 + 90 天热力图」，跟留言板页的引导卡一样
+   做成白色方块（surface + 描边 + 圆角）。 */
 html[data-theme='ShanYing'] .moments-page .sy-moments-overview {
   display: grid;
   grid-template-columns: minmax(230px, 0.72fr) minmax(480px, 1.28fr);
   align-items: center;
   gap: 46px;
-  padding: 24px 28px 26px 19px;
+  padding: 24px 28px 26px;
+  border: 1px solid var(--sy-line);
+  border-radius: var(--sy-radius-panel);
+  background: var(--sy-surface);
 }
 
 html[data-theme='ShanYing'] .moments-page .sy-moments-overview p {
@@ -7439,7 +7426,7 @@ html[data-theme='ShanYing'] .moments-page .sy-moments-overview .sy-heatmap-mini 
   html[data-theme='ShanYing'] .moments-page .sy-moments-overview {
     grid-template-columns: minmax(0, 1fr);
     gap: 18px;
-    padding: 20px 16px 24px 19px;
+    padding: 20px 16px 24px;
   }
 }
 
