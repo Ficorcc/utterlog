@@ -14,7 +14,21 @@ export const sql = postgres({
   // Preserve v3 parameter typing for existing imports that write Dates to timestamp columns.
   infer: true,
   max: 20,
-  idle_timeout: 30,
+  // idle_timeout / max_lifetime 都设 0 = 关掉这两个回收定时器。
+  //
+  // 为什么要关：postgres.js 的 timer() 在「连接空闲到期」或「连接满 30 分钟」
+  // 时会调 end() 把连接关掉，而 end() 会把这条连接上**正在跑的查询一起拒掉** ——
+  // bun 抛出来的是 DOMException AbortError("The connection was closed.")，
+  // 落到 TanStack Start 就是 "TanStack Start request error"，该请求直接 500，
+  // 用户侧表现就是「页面打不开」（2026-12-06 线上实测：服务重启后 6.5 小时里
+  // 撞了 2 次，18:22 与 20:38 各一次，都是这条错）。
+  //
+  // 本站是低流量个人站、PG 跑在本机 docker 里，20 条连接常驻几乎不耗资源
+  // （PG max_connections=100，服务端内存 8G），换来的是不再随机 500。
+  // 真出现连接被 PG 断开（PG 重启等）的情况，驱动会自己把坏连接踢出池子、
+  // 重建新连接，那属于真正的故障，本来就该报错而不是被吞掉。
+  idle_timeout: 0,
+  max_lifetime: 0,
   connect_timeout: 10,
 });
 
