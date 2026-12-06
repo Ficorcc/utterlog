@@ -3018,6 +3018,19 @@ html[data-theme='ShanYing'] .sy-article-text .blog-prose .blog-image {
   margin: 2em 0;
 }
 
+/* 裁切这层挪到 .blog-image-media 之后，占位底色会从图片的圆角处
+   露出来，所以让内框跟图片本身用同一个圆角。 */
+html[data-theme='ShanYing'] .sy-article-text .blog-prose .blog-image-media {
+  border-radius: var(--sy-radius-thumb);
+}
+
+/* 图注：图下居中的小灰字（▲ 标记来自 globals 的 .blog-image-caption::before） */
+html[data-theme='ShanYing'] .sy-article-text .blog-prose .blog-image-caption {
+  margin-top: 10px;
+  color: var(--sy-muted);
+  font-size: 13px;
+}
+
 html[data-theme='ShanYing'] .sy-article-text .blog-prose .blog-image img {
   width: 100%;
 }

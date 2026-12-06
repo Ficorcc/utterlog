@@ -239,15 +239,27 @@
 
 /* Blog image: lazy load with blur-fade effect.
    Single image = 80% width centered + 16:9. Multi-image grid images
-   get their own aspect-ratio overrides below. */
+   get their own aspect-ratio overrides below.
+
+   结构分两层（2026-12-06）：
+     .blog-image        外层，只管排版（图 + 图注竖排）
+     .blog-image-media  内层，才是图片框：裁切、占位底色、EXIF 按钮定位
+   以前图注是浮在图内右下角的浮层，和图片共用一个盒子；现在图注改成
+   排在图片下面（居中小字），外层 overflow:hidden 会把图注裁掉，所以
+   裁切这层职责整体挪到 .blog-image-media。 */
 .blog-image {
   position: relative;
   display: block;
-  overflow: hidden;
   margin: 1.5rem 0;
-  border-radius: 0;
-  min-height: 80px;
   cursor: zoom-in;
+}
+.blog-image-media {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  /* 跟随外层圆角（主题给 .blog-image 设了圆角就一起生效） */
+  border-radius: inherit;
+  min-height: 80px;
   background: var(--color-bg-soft);
 }
 .blog-image img {
@@ -286,21 +298,23 @@
 
 /* Post list hover — title changes to primary color */
 
-/* Image caption — bottom-right overlay inside image */
+/* Image caption — 排在图片下面，居中小灰字，前面带一个 ▲ 标记。
+   以前是浮在图片右下角的白色浮层（position:absolute），现在改成
+   常规流里的块级元素：图注自己占位，不会压到下一段正文上。 */
 .blog-image-caption {
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  margin-bottom: 4px;
-  z-index: 5;
-  padding: 8px;
+  display: block;
+  margin-top: 8px;
   font-size: 13px;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.4);
-  border-radius: 0;
+  line-height: 1.6;
+  color: var(--color-text-dim);
+  text-align: center;
   cursor: default;
-  line-height: 1.4;
-  max-width: 70%;
+}
+.blog-image-caption::before {
+  content: '▲';
+  margin-right: 5px;
+  font-size: 0.8em;
+  opacity: 0.75;
 }
 
 /* ========================================
@@ -320,6 +334,10 @@
   /* Grid children should fill their cell, not inherit the single-
      image 80% width cap. */
   width: 100%;
+}
+/* 宫格里的图片框跟着格子走，不留占位高度 */
+.image-grid .blog-image-media {
+  min-height: 0;
 }
 .image-grid .blog-image img {
   aspect-ratio: 4 / 3;
