@@ -3738,7 +3738,10 @@ html[data-theme='ShanYing'] .sy-archive-head h1 {
   gap: 14px;
   margin: 0;
   font-family: var(--sy-brand-font);
-  font-size: clamp(28px, 4.4vw, 42px);
+  /* 固定 42px：归档 / 分类 / 分类详情 / 标签列表四个页面共用这一个标题规则，
+     原来写的是 clamp(28px, 4.4vw, 42px) —— 同一套版式在不同视口下会缩到 28px，
+     跟站里其它固定字号的标题对不齐。固定成 42px 后四页在任何视口都是同一个字号。 */
+  font-size: 42px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
