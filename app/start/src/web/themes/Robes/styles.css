@@ -14,6 +14,18 @@
    末尾的 UTTERLOG ADAPT 段是给 Utterlog 应用层组件补的玻璃拟态皮肤。
    ═══════════════════════════════════════════════════════════════════════════ */
 
+/* 页面级样式：视频文章正文。
+   上游 v3.0.0 把「页面级」样式从 globals.css 的 @import 挪进了
+   themes/_base/blog-components.css，而 base kit 是各主题 opt-in 引的
+   （只有 Azure / Renascent 引了）—— 没引 base kit 的主题就丢了这些页面的样式。
+   Robes 的关于页有自己的实现（themes/Robes/AboutPage.tsx），不依赖
+   about-content.css；但视频文章正文用的是共享的 VideoPostBody 组件，
+   这份 video-post.css 是实打实要的。
+   构建期由 app/start/src/web/scripts/sync-theme-styles.mjs 内联进
+   public/themes/Robes/styles.css，浏览器只看到一个 <link>。 */
+@import "../_base/about-content.css";
+@import "../_base/video-post.css";
+
 
 /* ═══ 1. base · 设计令牌、玻璃外壳、顶栏、侧栏、通知面板 ═══ */
 

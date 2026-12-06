@@ -266,9 +266,30 @@ try {
   console.warn('[sync-glaze-theme-css] parts 目录不存在，跳过分页补丁');
 }
 
+/* ---------- 页面级样式（关于页 / 视频文章正文） ----------
+ *
+ * 上游 v3.0.0 把这两份「页面级」样式从 globals.css 的 @import 挪进了
+ * themes/_base/blog-components.css，而 base kit 是各主题 opt-in 引的
+ * （只有 Azure / Renascent 引了），于是没引 base kit 的主题就丢了这两页的样式。
+ * Glaze 没引 base kit，所以在这里补一条 @import。
+ *
+ * 放在产物最前面：构建期由 app/start/src/web/scripts/sync-theme-styles.mjs
+ * 就地内联展开，主题自身的规则随后加载、优先级更高 —— 与 Azure / Renascent
+ * 通过 base kit 引入时的层叠顺序一致。
+ *
+ * 注意：Glaze 的关于页有自己的实现（themes/Glaze/AboutPage.tsx + parts/about.css），
+ * 这份 about-content.css 对它是惰性的；引入主要是兜底（万一哪天回退到共享的
+ * AboutContent 组件），以及让四个主题的「页面级样式来源」保持一致。
+ */
+const PAGE_IMPORTS = [
+  '@import "../_base/about-content.css";',
+  '@import "../_base/video-post.css";',
+  '',
+].join('\n');
+
 writeFileSync(
   OUT,
-  `${HEADER}\n${parts.join('\n\n')}\n\n/* ---------- adapter ---------- */\n${scopeCss(adapter)}\n${partsCss}`,
+  `${HEADER}\n${PAGE_IMPORTS}\n${parts.join('\n\n')}\n\n/* ---------- adapter ---------- */\n${scopeCss(adapter)}\n${partsCss}`,
   'utf-8',
 );
 console.log(`[sync-glaze-theme-css] 已生成 ${OUT}`);

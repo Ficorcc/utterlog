@@ -4,6 +4,9 @@
  * 请勿手改本文件；改样式请改 adapter.css 或重新运行生成脚本。
  * ============================================================ */
 
+@import "../_base/about-content.css";
+@import "../_base/video-post.css";
+
 /* ---------- upstream: main.css ---------- */
 
 html[data-theme="Ember"] {

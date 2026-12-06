@@ -7,6 +7,17 @@
    深色模式用 data-whono-color（不能用 data-theme，那个槽位被主题名占了）。
    ========================================================================== */
 
+/* 页面级样式：关于页 + 视频文章正文。
+   上游 v3.0.0 把这两份「页面级」样式从 globals.css 的 @import 挪进了
+   themes/_base/blog-components.css，而 base kit 是各主题 opt-in 引的
+   （只有 Azure / Renascent 引了）—— 没引 base kit 的主题就丢了这两页的样式。
+   Whono 没引 base kit，而本站的关于页用的是共享的 AboutContent 组件
+   （Whono 没有自己的 AboutPage），所以这份 about-content.css 是实打实要的。
+   构建期由 app/start/src/web/scripts/sync-theme-styles.mjs 内联进
+   public/themes/Whono/styles.css，浏览器只看到一个 <link>。 */
+@import "../_base/about-content.css";
+@import "../_base/video-post.css";
+
 /* --------------------------------------------------------------------------
    1. 设计令牌
    -------------------------------------------------------------------------- */
