@@ -59,7 +59,12 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
   const [editing, setEditing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const emojiRef = useRef<HTMLDivElement>(null);
-  const formRef = useRef<HTMLDivElement>(null);
+  // 身份框（非受控）：值由浏览器自动填充决定，React 不覆盖
+  const nameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const urlRef = useRef<HTMLInputElement>(null);
+  // 身份框重挂载计数：「退出」/「注销」后靠它把非受控输入框里残留的值清空
+  const [fieldsEpoch, setFieldsEpoch] = useState(0);
   const [captchaResult, setCaptchaResult] = useState<{ challenge: string; nonce: string; captcha_id?: string; captcha_code?: string } | null>(null);
   const [captchaVersion, setCaptchaVersion] = useState(0);
 
@@ -110,37 +115,30 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
   /* 浏览器原生自动填充（Chrome 的「姓名 / 邮箱 / 网站」档案）有两个坑：
      1. 没有 name / autocomplete 时，Chrome 根本认不出这三个框该填什么，
         于是既不下拉建议也不填 —— 这是「表单自动填入不生效」的根因；
-     2. 就算认出来了，自动填充也不一定触发 React 的 onChange，
-        受控组件下一次渲染就会把填进去的值冲回 state 里的空串。
-     所以：给三个框补上 name / autocomplete（让浏览器认得），
-     再在挂载后和提交前各读一次 DOM 的实际值兜底。 */
-  function readDomField(field: string) {
-    const el = formRef.current?.querySelector(`input[name="${field}"]`) as HTMLInputElement | null;
-    return el ? el.value : '';
-  }
-
+     2. 就算认出来了，自动填充也不一定触发 React 的 onChange。而受控输入
+        （value + onChange）在 React 每次重渲染时都会把 node.value 强制写回
+        state；评论框的重渲染很频繁（表情面板、验证码、头像预览），
+        填进去的内容于是被清掉（实测：点一下表情按钮就被冲没了）。
+     所以三个身份框改成非受控（defaultValue + ref）：DOM 里的值由浏览器说了算，
+     React 不再碰它；下面这个 effect 把 DOM 的实际值同步回 state（供头像预览与
+     顶部问候语使用），提交时也直接读 DOM —— 两条路都能拿到自动填充的值。 */
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const domName = readDomField('author');
-      const domEmail = readDomField('email');
-      const domUrl = readDomField('url');
-      if (domName) setName((prev) => prev || domName);
-      if (domEmail) setEmail((prev) => prev || domEmail);
-      if (domUrl) setUrl((prev) => prev || domUrl);
-    }, 600);
-    return () => window.clearTimeout(timer);
-    // 只在挂载时补一次，之后由 onChange 正常维护
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const domName = nameRef.current?.value ?? '';
+    const domEmail = emailRef.current?.value ?? '';
+    const domUrl = urlRef.current?.value ?? '';
+    if (domName && !name) setName(domName);
+    if (domEmail && !email) setEmail(domEmail);
+    if (domUrl && !url) setUrl(domUrl);
+  });
 
-  const handleLogout = () => { logout(); setHasCached(false); setName(''); setEmail(''); setUrl(''); setEditing(false); };
-  const handleClearCache = () => { localStorage.removeItem('comment_user'); setHasCached(false); setName(''); setEmail(''); setUrl(''); setEditing(false); window.dispatchEvent(new CustomEvent('utterlog-comment-user')); };
+  const handleLogout = () => { logout(); setHasCached(false); setName(''); setEmail(''); setUrl(''); setEditing(false); setFieldsEpoch((v) => v + 1); };
+  const handleClearCache = () => { localStorage.removeItem('comment_user'); setHasCached(false); setName(''); setEmail(''); setUrl(''); setEditing(false); setFieldsEpoch((v) => v + 1); window.dispatchEvent(new CustomEvent('utterlog-comment-user')); };
 
   const handleSubmit = async () => {
-    // 自动填充的值可能没进 state（见 readDomField 的注释），提交前兜底读一次 DOM
-    const finalName = (name || readDomField('author')).trim();
-    const finalEmail = (email || readDomField('email')).trim();
-    const finalUrl = (url || readDomField('url')).trim();
+    // 身份框是非受控的（浏览器自动填充的值只在 DOM 里），提交前直接读 DOM
+    const finalName = (nameRef.current?.value ?? name).trim();
+    const finalEmail = (emailRef.current?.value ?? email).trim();
+    const finalUrl = (urlRef.current?.value ?? url).trim();
     if (!finalName) { toast.error('请输入昵称'); return; }
     if (!finalEmail) { toast.error('请输入邮箱'); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(finalEmail)) { toast.error('邮箱格式不正确'); return; }
@@ -233,7 +231,7 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
     const inputStyle: React.CSSProperties = { flex: 1, minWidth: 0, padding: '7px 10px', border: '1px solid var(--color-border)', background: 'var(--color-bg-card)', outline: 'none', borderRadius: 0, color: 'var(--color-text-main)', fontFamily: 'inherit' };
 
     return (
-      <div ref={formRef} style={{ background: 'var(--color-bg-soft)', border: '1px solid var(--color-border)' }}>
+      <div style={{ background: 'var(--color-bg-soft)', border: '1px solid var(--color-border)' }}>
         {/* Header bar: 发表回复 + 身份/提示 */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 12px', height: '42px', borderBottom: '1px solid var(--color-border)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -296,9 +294,9 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
           {/* Info fields (anonymous first-timer OR editing cached info) */}
           {showInfoFields && (
             <div style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}>
-              <input className="comment-compact-input" value={name} onChange={e => setName(e.target.value)} placeholder="昵称*" name="author" autoComplete="name" autoCapitalize="off" spellCheck={false} style={inputStyle} />
-              <input className="comment-compact-input" value={email} onChange={e => setEmail(e.target.value)} placeholder="邮箱*" type="email" name="email" autoComplete="email" autoCapitalize="off" spellCheck={false} style={inputStyle} />
-              <input value={url} onChange={e => setUrl(e.target.value)} placeholder="网站" name="url" autoComplete="url" autoCapitalize="off" spellCheck={false} style={inputStyle} />
+              <input ref={nameRef} key={`n-${fieldsEpoch}`} className="comment-compact-input" defaultValue={name} onChange={e => setName(e.target.value)} placeholder="昵称*" name="author" autoComplete="name" autoCapitalize="off" spellCheck={false} style={inputStyle} />
+              <input ref={emailRef} key={`e-${fieldsEpoch}`} className="comment-compact-input" defaultValue={email} onChange={e => setEmail(e.target.value)} placeholder="邮箱*" type="email" name="email" autoComplete="email" autoCapitalize="off" spellCheck={false} style={inputStyle} />
+              <input ref={urlRef} key={`u-${fieldsEpoch}`} defaultValue={url} onChange={e => setUrl(e.target.value)} placeholder="网站" name="url" autoComplete="url" autoCapitalize="off" spellCheck={false} style={inputStyle} />
             </div>
           )}
 
@@ -325,7 +323,7 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
 
   return (
     <>
-    <div ref={formRef} className="comment-form" style={{ border: '1px solid var(--color-border, #eee)', marginTop: '24px' }}>
+    <div className="comment-form" style={{ border: '1px solid var(--color-border, #eee)', marginTop: '24px' }}>
       {/* Header bar */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px', height: '60px', borderBottom: '1px solid var(--color-border, #eee)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -374,21 +372,21 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
         <div className="comment-info-fields">
           <div className="comment-info-field">
             <i className="fa-regular fa-user" style={{ fontSize: '12px', color: '#bbb' }} />
-            <input value={name} onChange={e => setName(e.target.value)} placeholder="昵称*"
+            <input ref={nameRef} key={`n-${fieldsEpoch}`} defaultValue={name} onChange={e => setName(e.target.value)} placeholder="昵称*"
               name="author" autoComplete="name" autoCapitalize="off" spellCheck={false}
               className="comment-field-input"
               style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', color: 'var(--color-text-main)' }} />
           </div>
           <div className="comment-info-field">
             <i className="fa-regular fa-envelope" style={{ fontSize: '12px', color: '#bbb' }} />
-            <input value={email} onChange={e => setEmail(e.target.value)} placeholder="邮箱*" type="email"
+            <input ref={emailRef} key={`e-${fieldsEpoch}`} defaultValue={email} onChange={e => setEmail(e.target.value)} placeholder="邮箱*" type="email"
               name="email" autoComplete="email" autoCapitalize="off" spellCheck={false}
               className="comment-field-input"
               style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', color: 'var(--color-text-main)' }} />
           </div>
           <div className="comment-info-field">
             <i className="fa-regular fa-globe" style={{ fontSize: '12px', color: '#bbb' }} />
-            <input value={url} onChange={e => setUrl(e.target.value)} placeholder="网站"
+            <input ref={urlRef} key={`u-${fieldsEpoch}`} defaultValue={url} onChange={e => setUrl(e.target.value)} placeholder="网站"
               name="url" autoComplete="url" autoCapitalize="off" spellCheck={false}
               className="comment-field-input"
               style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', color: 'var(--color-text-main)' }} />
