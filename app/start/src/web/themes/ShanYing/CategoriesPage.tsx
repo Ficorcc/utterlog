@@ -3,6 +3,7 @@
 /** ShanYing · 分类总览 */
 
 import Link from '@/components/AppLink';
+import PageTitle from '@/components/blog/PageTitle';
 import { renderCatIcon } from './shanying-shared';
 
 export default function CategoriesPage({ categories = [] }: { categories?: any[] }) {
@@ -10,18 +11,21 @@ export default function CategoriesPage({ categories = [] }: { categories?: any[]
 
   return (
     <div className="sy-archive">
-      <header className="sy-archive-head">
-        <h1>
-          <span className="sy-archive-title-icon" aria-hidden="true">
-            <i className="fa-regular fa-folder" />
-          </span>
-          分类
-        </h1>
-        <div className="sy-archive-stats">
-          <span><b>{categories.length}</b> 个分类</span>
-          <span><b>{total.toLocaleString()}</b> 篇文章</span>
-        </div>
-      </header>
+      {/* 走全站统一的页标题规格：图标 + 标题在左，统计在右，底下一条线 */}
+      <PageTitle
+        title="分类"
+        icon="fa-regular fa-folder"
+        meta={
+          <>
+            <span className="blog-page-title-stat">
+              <strong>{categories.length}</strong> 个分类
+            </span>
+            <span className="blog-page-title-stat">
+              <strong>{total.toLocaleString()}</strong> 篇文章
+            </span>
+          </>
+        }
+      />
 
       <div className="sy-archive-cats">
         {categories.length === 0 && <p className="sy-archive-empty">还没有创建分类。</p>}

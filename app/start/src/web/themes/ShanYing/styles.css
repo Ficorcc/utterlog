@@ -3338,6 +3338,12 @@ html[data-theme='ShanYing'][data-sy-focus='1'] .sy-footer {
 
 /* ═══ 9. 归档 / 分类 / 标签 ═════════════════════════════════════════════ */
 
+/* 归档 / 分类 / 分类详情 / 标签列表四页共用 .sy-archive / .sy-taxonomy 容器。
+   标题一律走全站统一的页标题规格（.blog-page-title，见上方「统一页标题」块）：
+   图标 + 标题在左、统计在右、底下一条线 —— 原来这四页是自己写的一套大标题
+   （42px 标题 + 46px 白底图标方块 + 统计另起一行），已随组件改造一并撤掉，
+   下面 .sy-archive-head / .sy-archive-title-icon / .sy-archive-stats 那几条规则
+   随之失效，一并删除。 */
 html[data-theme='ShanYing'] .sy-archive,
 html[data-theme='ShanYing'] .sy-taxonomy {
   display: flex;
@@ -3345,68 +3351,23 @@ html[data-theme='ShanYing'] .sy-taxonomy {
   gap: 22px;
 }
 
-html[data-theme='ShanYing'] .sy-archive-head {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding-top: 8px;
-}
-
-html[data-theme='ShanYing'] .sy-archive-head h1 {
-  display: inline-flex;
-  align-items: center;
-  gap: 14px;
-  margin: 0;
-  font-family: var(--sy-brand-font);
-  /* 固定 42px：归档 / 分类 / 分类详情 / 标签列表四个页面共用这一个标题规则，
-     原来写的是 clamp(28px, 4.4vw, 42px) —— 同一套版式在不同视口下会缩到 28px，
-     跟站里其它固定字号的标题对不齐。固定成 42px 后四页在任何视口都是同一个字号。 */
-  font-size: 42px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-html[data-theme='ShanYing'] .sy-archive-title-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 46px;
-  height: 46px;
-  overflow: hidden;
-  border: 1px solid var(--sy-line);
-  border-radius: 16px;
-  background: var(--sy-surface);
-  color: var(--sy-accent);
-  font-size: 19px;
-}
-
-html[data-theme='ShanYing'] .sy-archive-stats {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  flex-wrap: wrap;
-  color: var(--sy-muted);
-  font-size: 12.5px;
-}
-
-html[data-theme='ShanYing'] .sy-archive-stats b {
-  color: var(--sy-text);
-  font-size: 15px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 归档页头：走全站统一的页标题规格（.blog-page-title）——图标 + 标题在左、
-   统计在右、底下一条线，跟留言板 / 订阅页同一版式。
-   .sy-archive 是 flex 列 + gap 22px，标题自带 26px 下边距会跟 gap 叠加，
-   这里归零，间距统一交给 gap。 */
-html[data-theme='ShanYing'] .sy-archive > .blog-page-title {
+/* 归档 / 分类 / 标签页头：走全站统一的页标题规格（.blog-page-title）——
+   图标 + 标题在左、统计在右、底下一条线，跟留言板 / 订阅页同一版式。
+   .sy-archive / .sy-taxonomy 是 flex 列 + gap 22px，标题自带 26px 下边距会跟
+   gap 叠加，这里归零，间距统一交给 gap。 */
+html[data-theme='ShanYing'] .sy-archive > .blog-page-title,
+html[data-theme='ShanYing'] .sy-taxonomy > .blog-page-title {
   margin-bottom: 0;
 }
 
+/* 分类详情页标题下的一句介绍：跟友链页 / 说说页一样做成白色方块 */
 html[data-theme='ShanYing'] .sy-taxonomy-desc {
   max-width: 760px;
   margin: 0;
+  padding: 16px 22px;
+  border: 1px solid var(--sy-line);
+  border-radius: var(--sy-radius-panel);
+  background: var(--sy-surface);
   color: var(--sy-muted);
   font-size: 13.5px;
   line-height: 1.85;

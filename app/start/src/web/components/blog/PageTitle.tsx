@@ -3,6 +3,14 @@ import type { ReactNode } from 'react';
 interface PageTitleProps {
   title: ReactNode;
   icon?: string;
+  /**
+   * 自定义图标节点。
+   *
+   * icon 只接受字体类名（渲染成 <i>）；分类 / 标签这类图标可能是内联 SVG、
+   * 图片地址，甚至后台自定义的任意标记，需要整块节点时用这个。
+   * 两者都传时以 iconNode 为准。
+   */
+  iconNode?: ReactNode;
   subtitle?: ReactNode;
   meta?: ReactNode;
   actions?: ReactNode;
@@ -12,6 +20,7 @@ interface PageTitleProps {
 export default function PageTitle({
   title,
   icon,
+  iconNode,
   subtitle,
   meta,
   actions,
@@ -27,11 +36,15 @@ export default function PageTitle({
             绝对定位，不参与 main 的 flex 排布；Azure / Renascent 的
             .blog-page-title-main 没有 position，竖条的定位参照不变。 */}
         <span className="blog-page-title-rail" aria-hidden="true" />
-        {icon && (
+        {iconNode ? (
+          <span className="blog-page-title-icon" aria-hidden="true">
+            {iconNode}
+          </span>
+        ) : icon ? (
           <span className="blog-page-title-icon" aria-hidden="true">
             <i className={icon} />
           </span>
-        )}
+        ) : null}
         <div className="blog-page-title-copy">
           <h1 className="blog-page-title-text">{title}</h1>
           {subtitle && <div className="blog-page-title-subtitle">{subtitle}</div>}

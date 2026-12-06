@@ -3,6 +3,7 @@
 /** ShanYing · 分类页 */
 
 import Link from '@/components/AppLink';
+import PageTitle from '@/components/blog/PageTitle';
 import PostCard from './PostCard';
 import { renderCatIcon } from './shanying-shared';
 
@@ -19,17 +20,17 @@ export default function CategoryPage({
 
   return (
     <div className="sy-taxonomy">
-      <header className="sy-archive-head">
-        <h1>
-          <span className="sy-archive-title-icon" aria-hidden="true">
-            {renderCatIcon(category?.icon, 24)}
+      {/* 走全站统一的页标题规格：图标 + 标题在左，统计在右，底下一条线。
+          分类图标可能是内联 SVG / 图片 / 字体类名，用 iconNode 整块传进来。 */}
+      <PageTitle
+        title={name}
+        iconNode={renderCatIcon(category?.icon, 24)}
+        meta={
+          <span className="blog-page-title-stat">
+            <strong>{posts.length}</strong> 篇文章
           </span>
-          {name}
-        </h1>
-        <div className="sy-archive-stats">
-          <span><b>{posts.length}</b> 篇文章</span>
-        </div>
-      </header>
+        }
+      />
 
       <p className="sy-taxonomy-desc">{description}</p>
 
