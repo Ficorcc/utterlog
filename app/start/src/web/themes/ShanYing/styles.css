@@ -1,4 +1,10 @@
 @import url('https://static.bluecdn.com/fonts/lxgw-wenkai.css');
+/* 关于页样式（themes/_base/about-content.css）。
+   上游 v3.0.0 把这份「页面级」样式从 globals.css 挪进了 themes/_base/blog-components.css，
+   而那个 base kit 是各主题 opt-in 引的（只有 Azure / Renascent 引）—— 本站自研的
+   ShanYing 没引，于是升级后关于页整份样式丢失（头像被撑成整幅宽、版块全散）。
+   这里单独引这一份，把关于页恢复到升级前的样式（文件内容与升级前逐字节一致）。 */
+@import "../_base/about-content.css";
 
 /* ============================================================================
  *  ShanYing · 山映
