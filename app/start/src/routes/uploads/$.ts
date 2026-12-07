@@ -7,6 +7,7 @@ async function uploadResponse(request: Request, splat: string) {
   const response = await fileResponse(
     safeJoin(config.uploadDir, splat),
     request.headers.get('accept-encoding') || '',
+    request.headers.get('range') || '',
   );
   if (!response) return new Response('Not Found', { status: 404 });
   const headers = new Headers(response.headers);

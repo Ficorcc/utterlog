@@ -312,7 +312,18 @@ export function usePlayer(initialItems?: any[]): SkinProps {
   }, [mode, idx, playlist.length, play]);
 
   const seek = useCallback((p: number) => {
-    if (audioRef.current) audioRef.current.currentTime = Math.max(0, Math.min(1, p)) * dur;
+    const audio = audioRef.current;
+    if (!audio) return;
+    const ratio = Math.max(0, Math.min(1, p));
+    // 优先用已知时长；音源的 metadata 给不出时长时（流式 / mp3 没有 Xing 头）
+    // dur 会是 0，这时退回到「可 seek 区间的末端」——服务端支持 Range 时它就是总长
+    let total = dur;
+    if (!total || !Number.isFinite(total)) {
+      const s = audio.seekable;
+      if (s && s.length) total = s.end(s.length - 1);
+    }
+    if (!total || !Number.isFinite(total) || total <= 0) return;
+    audio.currentTime = ratio * total;
   }, [dur]);
 
   const changeVolume = useCallback((v: number) => {
