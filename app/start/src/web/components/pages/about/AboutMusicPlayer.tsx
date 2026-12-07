@@ -15,6 +15,8 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
   const p = usePlayer(items);
   const progressBarRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
+  // 拖动中的指针位置（0–1），松手后清空
+  const [dragPct, setDragPct] = useState<number | null>(null);
   // 全局单实例协调（与音乐页播放器互斥）
   const instanceId = useRef(`about-${Math.random().toString(36).slice(2, 10)}`).current;
   const pauseRef = useRef(p.pause);
@@ -26,36 +28,74 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
 
   const song = p.song;
   const cover = song?.cover || '';
-  const pct = p.pct * 100;
+  // 拖动过程中用指针位置驱动进度条显示，别让播放进度把滑块拽回真实播放位置
+  const shownRatio = isDragging && dragPct !== null ? dragPct : p.pct;
+  const shownTime = isDragging && dragPct !== null ? dragPct * p.dur : p.time;
+  const pct = shownRatio * 100;
+
+  // seek 会随 dur 变化重建，拖动过程中要用最新的一份（否则 dur 变了会跳）
+  const seekRef = useRef(p.seek);
+  seekRef.current = p.seek;
+
+  // 比例一律按「可视进度条」的 rect 算：不能用事件目标自己的 rect
+  // ——滑块只有 11px 宽，拿它算会把进度打到 0% 或 100%（旧代码的坑）
+  const ratioAt = (clientX: number) => {
+    const bar = progressBarRef.current;
+    if (!bar) return null;
+    const rect = bar.getBoundingClientRect();
+    if (!rect.width) return null;
+    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  };
+
+  const seekTo = (clientX: number) => {
+    const ratio = ratioAt(clientX);
+    if (ratio === null) return;
+    setDragPct(ratio);
+    seekRef.current(ratio);
+  };
+
+  // 拖动：鼠标 / 触摸全程跟手，松手结束（与音乐页播放器同一套做法）
+  useEffect(() => {
+    if (!isDragging) return;
+    const move = (e: MouseEvent | TouchEvent) => {
+      if ('touches' in e) {
+        // 触摸时阻止页面跟着滚动
+        if (e.cancelable) e.preventDefault();
+        seekTo(e.touches[0]?.clientX ?? 0);
+        return;
+      }
+      seekTo(e.clientX);
+    };
+    const up = () => { setIsDragging(false); setDragPct(null); };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+    document.addEventListener('touchmove', move, { passive: false });
+    document.addEventListener('touchend', up);
+    document.addEventListener('touchcancel', up);
+    return () => {
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', up);
+      document.removeEventListener('touchmove', move);
+      document.removeEventListener('touchend', up);
+      document.removeEventListener('touchcancel', up);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDragging]);
 
   const onDragStart = (e: React.MouseEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(true);
-    if (progressBarRef.current) {
-      const rect = progressBarRef.current.getBoundingClientRect();
-      p.seek(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)));
-    }
-  };
-  // 2026-12-03：原来写的是 DOM 的 `MouseEvent | TouchEvent`（lib.dom 全局类型），
-  // 但调用处传的是 React 合成事件（React.TouchEvent<HTMLDivElement>），两者不兼容
-  // → TS2345。改成 React 事件类型后，touches[0].clientX / clientX 都能直接取到。
-  const onDragMove = (e: React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLDivElement>) => {
-    if (!progressBarRef.current) return;
-    const rect = progressBarRef.current.getBoundingClientRect();
-    const x = 'touches' in e ? (e.touches[0]?.clientX ?? 0) : e.clientX;
-    p.seek(Math.max(0, Math.min(1, (x - rect.left) / rect.width)));
-  };
-  const onDragEnd = () => setIsDragging(false);
-  const onBarClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    p.seek(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)));
+    seekTo(e.clientX);
   };
   const onDragStartTouch = (e: React.TouchEvent<HTMLDivElement>) => {
+    e.preventDefault();
     setIsDragging(true);
-    if (progressBarRef.current) {
-      const rect = progressBarRef.current.getBoundingClientRect();
-      p.seek(Math.max(0, Math.min(1, (e.touches[0].clientX - rect.left) / rect.width)));
-    }
+    seekTo(e.touches[0]?.clientX ?? 0);
+  };
+  const onBarClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const ratio = ratioAt(e.clientX);
+    if (ratio === null) return;
+    seekRef.current(ratio);
   };
 
   const ctrlBtn: React.CSSProperties = {
@@ -170,26 +210,35 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
       {/* ── 时间 + 进度 ── */}
       <div style={{ padding: '14px 26px 0' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--ap-sub)', fontSize: 12, marginBottom: 6 }}>
-          <span>{p.fmt(p.time)}</span>
+          <span>{p.fmt(shownTime)}</span>
           <span>{p.fmt(p.dur)}</span>
         </div>
+        {/* 拖动热区：比可视条高，鼠标 / 手指都抓得住；
+            touch-action:none 让手指拖动时页面不跟着滚 */}
         <div
-          ref={progressBarRef} onClick={onBarClick}
-          style={{ height: 3, background: 'var(--ap-track)', borderRadius: 9999, cursor: 'pointer', position: 'relative' }}
+          onClick={onBarClick} onMouseDown={onDragStart} onTouchStart={onDragStartTouch}
+          style={{
+            padding: '9px 0', cursor: 'pointer',
+            touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none',
+          }}
         >
-          <div style={{ height: '100%', background: 'var(--ap-fill)', borderRadius: 9999, width: `${pct}%` }} />
           <div
-            onClick={onBarClick} onMouseDown={onDragStart}
-            onTouchStart={onDragStartTouch}
-            onTouchMove={isDragging ? (e) => onDragMove(e) : undefined} onTouchEnd={onDragEnd}
-            style={{
-              position: 'absolute', top: '50%', left: `${pct}%`,
-              width: 11, height: 11, background: '#fff', borderRadius: '50%',
-              boxShadow: '0 1px 3px rgba(0,0,0,0.4)',
-              transform: `translate(-50%, -50%) scale(${isDragging ? 1.4 : 1})`,
-              transition: 'transform 0.15s', cursor: 'pointer',
-            }}
-          />
+            ref={progressBarRef}
+            style={{ height: 3, background: 'var(--ap-track)', borderRadius: 9999, position: 'relative' }}
+          >
+            <div style={{ height: '100%', background: 'var(--ap-fill)', borderRadius: 9999, width: `${pct}%` }} />
+            <div
+              style={{
+                position: 'absolute', top: '50%', left: `${pct}%`,
+                width: 11, height: 11, background: '#fff', borderRadius: '50%',
+                boxShadow: '0 1px 3px rgba(0,0,0,0.4)',
+                transform: `translate(-50%, -50%) scale(${isDragging ? 1.4 : 1})`,
+                transition: 'transform 0.15s', cursor: 'pointer',
+                // 事件交给外层热区统一处理，避免拿滑块自己的 rect 算比例
+                pointerEvents: 'none',
+              }}
+            />
+          </div>
         </div>
         {/* 播放模式 + 上下曲 */}
         <div style={{ display: 'flex', justifyContent: 'center', gap: 14, marginTop: 10 }}>
