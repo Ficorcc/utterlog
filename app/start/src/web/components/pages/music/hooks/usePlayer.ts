@@ -376,7 +376,13 @@ export function usePlayer(initialItems?: any[]): SkinProps {
   const fmt = useCallback((s: number) => `${Math.floor(s / 60)}:${Math.floor(s % 60).toString().padStart(2, '0')}`, []);
   const modeLabel: Record<PlayMode, string> = { order: '顺序', random: '随机', single: '单曲' };
 
-  const onTimeUpdate = useCallback(() => setTime(audioRef.current?.currentTime || 0), []);
+  const onTimeUpdate = useCallback(() => {
+    const audio = audioRef.current;
+    setTime(audio?.currentTime || 0);
+    // 顺带把时长同步一次：媒体事件可能在水合前就触发过，光靠事件会漏
+    const duration = audio?.duration || 0;
+    if (Number.isFinite(duration) && duration > 0) setDur(duration);
+  }, []);
   const onLoadedMetadata = useCallback(() => {
     // 部分 mp3（流式编码）metadata 会给出 Infinity，进度条和时间显示都要防护
     const duration = audioRef.current?.duration || 0;
@@ -390,6 +396,24 @@ export function usePlayer(initialItems?: any[]): SkinProps {
     const duration = audioRef.current?.duration || 0;
     if (Number.isFinite(duration) && duration > 0) setDur(duration);
   }, []);
+
+  // SSR 出来的 <audio> 在 React 水合前就开始加载，metadata / durationchange
+  // 可能早就触发完了 —— 挂载时主动补读一次，之后再靠事件维持。
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const sync = () => {
+      const duration = audio.duration || 0;
+      if (Number.isFinite(duration) && duration > 0) setDur(duration);
+    };
+    sync();
+    audio.addEventListener('durationchange', sync);
+    audio.addEventListener('loadedmetadata', sync);
+    return () => {
+      audio.removeEventListener('durationchange', sync);
+      audio.removeEventListener('loadedmetadata', sync);
+    };
+  }, [song?.url]);
 
   // Sync to global store for cross-page playback
   const globalStore = useMusicStore();
