@@ -9,6 +9,7 @@ import { startWechatDailyReport } from './wechat';
 import { startBackupScheduler } from './routes/backup';
 import { startAiQueueRecovery } from './ai/comments';
 import { handleStartRequest, preloadStartServer, warmStartFrontend } from './web/start';
+import { uploadsResponse } from './static/uploads';
 
 if (Bun.which('git')) {
   const revision = Bun.spawnSync(['git', 'rev-parse', 'HEAD'], { stderr: 'ignore' });
@@ -39,8 +40,19 @@ console.log(`Utterlog Bun server listening on :${config.port} (${ready ? 'full' 
 const server = Bun.serve({
   port: config.port,
   ...(config.host ? { hostname: config.host } : {}),
-  fetch: async (request) => await handleStartRequest(request)
-    || new Response('TanStack Start service unavailable', { status: 503 }),
+  fetch: async (request) => {
+    // /uploads 直接由 Bun 下发，不进 SSR 管线：
+    // 媒体文件走管线时响应 body 会被重新包装，Range 切片的结束位置与
+    // content-length 会丢（浏览器拿不到总长 → 音频 duration=Infinity、
+    // 进度条拖不动），流也收不干净。找不到文件时回落到路由处理。
+    const pathname = new URL(request.url).pathname;
+    if (pathname.startsWith('/uploads/')) {
+      const direct = await uploadsResponse(request, pathname);
+      if (direct) return direct;
+    }
+    return await handleStartRequest(request)
+      || new Response('TanStack Start service unavailable', { status: 503 });
+  },
 });
 
 void warmStartFrontend(server.url.origin)
