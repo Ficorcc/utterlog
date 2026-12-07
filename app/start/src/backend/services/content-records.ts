@@ -6,7 +6,7 @@ export const contentResources = ['albums', 'books', 'games', 'goods', 'links', '
 export type ContentResource = typeof contentResources[number];
 const resourceSet = new Set<string>(contentResources);
 const protectedColumns = new Set(['id']);
-const updateProtectedColumns = new Set(['id', 'created_at', 'author_id']);
+const updateProtectedColumns = new Set(['id', 'created_at', 'author_id', 'blog_author_id']);
 
 export class ContentRecordError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -130,7 +130,11 @@ async function insertRecord(resource: ContentResource, body: Record<string, unkn
   const columns = await tableColumns(resource);
   const now = nowUnix();
   const data: Record<string, unknown> = { ...body, created_at: body.created_at ?? now, updated_at: body.updated_at ?? now };
-  if (columns.has('author_id') && !data.author_id) data.author_id = userId || 1;
+  // ul_books 的作者列叫 blog_author_id（NOT NULL 且没有默认值），其它内容表叫 author_id。
+  // 以前只兜 author_id，插图书就会撞 "null value in column blog_author_id" —— 图书一条也加不进去。
+  for (const authorColumn of ['author_id', 'blog_author_id']) {
+    if (columns.has(authorColumn) && !data[authorColumn]) data[authorColumn] = userId || 1;
+  }
   if (columns.has('slug') && !data.slug) data.slug = simpleSlug(data.title || data.name);
   const entries = Object.entries(data).filter(([key]) => columns.has(key) && !protectedColumns.has(key));
   if (entries.length === 0) throw new ContentRecordError(400, 'VALIDATION_ERROR', '没有可写入的字段');

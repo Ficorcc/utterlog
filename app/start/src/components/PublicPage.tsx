@@ -228,7 +228,7 @@ function MediaGrid({ data }: { data: Extract<PublicPageData, { kind: 'shelf' }> 
                 <div style={{ padding: 12 }}>
                   <h3 className="text-main" style={{ fontSize: 14, fontWeight: 600, marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</h3>
                   <p className="text-sub" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {item.author_name || item.director || item.platform || item.brand || item.year || ''}
+                    {item.author_name || item.director || item.brand || item.year || item.platform || ''}
                   </p>
                 </div>
               </div>

@@ -1010,14 +1010,7 @@ function extractHtmlMeta(html: string, property: string) {
   return '';
 }
 
-async function parseOgp(url: string) {
-  const safeUrl = await assertPublicHttpUrl(url);
-  const res = await fetch(safeUrl, {
-    signal: AbortSignal.timeout(15000),
-    headers: { 'user-agent': 'Mozilla/5.0 (compatible; Utterlog/1.0)' },
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const html = (await res.text()).slice(0, 400 * 1024);
+function parseOgpHtml(html: string) {
   const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
   const result: Record<string, unknown> = {
     type: extractHtmlMeta(html, 'og:type') || 'web',
@@ -1028,7 +1021,18 @@ async function parseOgp(url: string) {
     extra: {},
   };
   if (!result.title) throw new Error('无法解析页面元数据');
-  return { result, html };
+  return result;
+}
+
+async function parseOgp(url: string) {
+  const safeUrl = await assertPublicHttpUrl(url);
+  const res = await fetch(safeUrl, {
+    signal: AbortSignal.timeout(15000),
+    headers: { 'user-agent': 'Mozilla/5.0 (compatible; Utterlog/1.0)' },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const html = (await res.text()).slice(0, 400 * 1024);
+  return { result: parseOgpHtml(html), html };
 }
 
 function joinNames(value: unknown) {
@@ -1042,8 +1046,53 @@ function htmlText(value: string) {
 
 function extractDoubanInfo(html: string, key: string) {
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = new RegExp(`<span class=["']pl["']>${escaped}[:：]?\\s*</span>\\s*([\\s\\S]*?)<br`, 'i').exec(html);
+  // 豆瓣的键名有的带前导空格（<span class="pl"> 作者</span>），有的不带 —— 都要认
+  const match = new RegExp(`<span class=["']pl["']>\\s*${escaped}[:：]?\\s*</span>\\s*([\\s\\S]*?)<br`, 'i').exec(html);
   return match?.[1] ? htmlText(match[1]) : '';
+}
+
+/* ── 豆瓣页面抓取 ──────────────────────────────────────────────────
+ *
+ * 桌面版 subject 页经常被风控跳到 sec.douban.com（一个只有「豆瓣」二字的空壳），
+ * 移动版 m.douban.com 正常 —— 所以桌面优先，抓不到就退到移动版。
+ */
+const DOUBAN_DESKTOP_UA = 'Mozilla/5.0 (compatible; Utterlog/1.0)';
+const DOUBAN_MOBILE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+
+function doubanMobileUrl(url: string) {
+  return url.replace(/^https?:\/\/(?:www\.|m\.)?douban\.com/i, 'https://m.douban.com');
+}
+
+async function fetchDoubanHtml(url: string, userAgent: string) {
+  const safeUrl = await assertPublicHttpUrl(url);
+  const res = await fetch(safeUrl, {
+    signal: AbortSignal.timeout(15000),
+    headers: {
+      'user-agent': userAgent,
+      accept: 'text/html,application/xhtml+xml',
+      'accept-language': 'zh-CN,zh;q=0.9',
+    },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const html = (await res.text()).slice(0, 400 * 1024);
+  // 风控页没有正文，不算解析成功
+  if (/sec\.douban\.com/i.test(res.url) || /<title[^>]*>\s*豆瓣\s*<\/title>/i.test(html)) {
+    throw new Error('豆瓣风控拦截');
+  }
+  return html;
+}
+
+async function fetchDoubanPage(url: string) {
+  const attempts: [string, string][] = [
+    [url, DOUBAN_DESKTOP_UA],
+    [doubanMobileUrl(url), DOUBAN_MOBILE_UA],
+  ];
+  let lastError: unknown = null;
+  for (const [target, userAgent] of attempts) {
+    try { return await fetchDoubanHtml(target, userAgent); }
+    catch (error) { lastError = error; }
+  }
+  throw new Error(`无法访问豆瓣页面：${lastError instanceof Error ? lastError.message : '未知错误'}`);
 }
 
 async function parseMediaUrl(url: string) {
@@ -1091,11 +1140,25 @@ async function parseMediaUrl(url: string) {
     }
   }
 
-  const { result, html } = await parseOgp(url);
-  result.url = url;
+  // 豆瓣单独处理：桌面版 subject 页会被风控跳到 sec.douban.com，移动版才拿得到内容
   if (url.includes('douban.com')) {
+    const html = await fetchDoubanPage(url);
+    const result = parseOgpHtml(html);
+    result.url = url;
     result.platform = 'douban';
     result.type = url.includes('book.douban.com') ? 'book' : url.includes('music.douban.com') ? 'music' : 'movie';
+    const subjectId = /(?:subject|photo)\/(\d+)/.exec(url)?.[1] || '';
+    if (subjectId) result.platform_id = subjectId;
+    const extra = result.extra as Record<string, string>;
+    // 标题后面豆瓣会挂「- 图书 / - 电影」
+    result.title = String(result.title || '').replace(/\s*[-–—]\s*(图书|电影|音乐|电视剧|影人)\s*$/, '').trim();
+    // 移动版简介写成「小王子豆瓣评分：9.1 简介：……」—— 评分和简介拆开
+    const summary = String(result.summary || '');
+    const scoreMatch = /豆瓣评分[:：]\s*([\d.]+)/.exec(summary);
+    if (scoreMatch) {
+      result.rating = Number(scoreMatch[1]) || 0;
+      result.summary = summary.replace(/^[^简介]*简介[:：]?\s*/, '').trim();
+    }
     const ldMatch = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/i.exec(html);
     if (ldMatch?.[1]) {
       try {
@@ -1105,19 +1168,23 @@ async function parseMediaUrl(url: string) {
         if (ld.datePublished) result.year = String(ld.datePublished).slice(0, 4);
         result.artist = joinNames(ld.director) || result.artist;
         const actors = joinNames(ld.actor);
-        if (actors) (result.extra as Record<string, string>).actors = actors;
+        if (actors) extra.actors = actors;
         if (ld.duration) {
           const minutes = /PT(\d+)M/.exec(String(ld.duration))?.[1];
-          (result.extra as Record<string, string>).duration = minutes ? `${minutes} 分钟` : String(ld.duration);
+          extra.duration = minutes ? `${minutes} 分钟` : String(ld.duration);
         }
         const rating = Number(ld.aggregateRating?.ratingValue || 0);
         if (rating) result.rating = rating;
-        if (Array.isArray(ld.genre)) (result.extra as Record<string, string>).genres = ld.genre.join(', ');
+        if (Array.isArray(ld.genre)) extra.genres = ld.genre.join(', ');
+        // 图书页的 JSON-LD 里带作者与 ISBN
+        const author = joinNames(ld.author);
+        if (author) extra.author = author;
+        if (ld.isbn) extra.isbn = String(ld.isbn);
       } catch {
         // Keep OGP result.
       }
     }
-    const extra = result.extra as Record<string, string>;
+    // subject 页右侧「信息栏」：电影一套键、图书一套键，都要认
     extra.region ||= extractDoubanInfo(html, '制片国家/地区');
     extra.language ||= extractDoubanInfo(html, '语言');
     extra.imdb_id ||= extractDoubanInfo(html, 'IMDb');
@@ -1126,7 +1193,34 @@ async function parseMediaUrl(url: string) {
       const genres = extractDoubanInfo(html, '类型');
       if (genres) extra.genres = genres.replace(/\//g, ' ').split(/\s+/).filter(Boolean).join(', ');
     }
-  } else if (url.includes('youtu.be') || url.includes('youtube.com')) {
+    extra.author ||= extractDoubanInfo(html, '作者');
+    extra.translator ||= extractDoubanInfo(html, '译者');
+    extra.publisher ||= extractDoubanInfo(html, '出版社');
+    extra.publish_date ||= extractDoubanInfo(html, '出版时间');
+    extra.isbn ||= extractDoubanInfo(html, 'ISBN');
+    extra.pages ||= extractDoubanInfo(html, '页数');
+    extra.binding ||= extractDoubanInfo(html, '装帧');
+    extra.price ||= extractDoubanInfo(html, '定价');
+    extra.original_title ||= extractDoubanInfo(html, '原作名');
+    extra.directors ||= extractDoubanInfo(html, '导演');
+    extra.actors ||= extractDoubanInfo(html, '主演');
+    extra.writers ||= extractDoubanInfo(html, '编剧');
+    extra.release_date ||= extractDoubanInfo(html, '上映日期');
+    if (result.type === 'book') {
+      // 图书：作者就是列表里要显示的副标题；出版时间里取年份
+      if (!result.artist && extra.author) result.artist = extra.author;
+      if (!result.year && extra.publish_date) {
+        const year = /(\d{4})/.exec(extra.publish_date);
+        if (year) result.year = year[1];
+      }
+    }
+    if (result.type === 'movie' && !result.artist && extra.directors) result.artist = extra.directors;
+    return result;
+  }
+
+  const { result } = await parseOgp(url);
+  result.url = url;
+  if (url.includes('youtu.be') || url.includes('youtube.com')) {
     const id = /(?:v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/.exec(url)?.[1] || '';
     result.platform = 'youtube';
     result.type = 'video';

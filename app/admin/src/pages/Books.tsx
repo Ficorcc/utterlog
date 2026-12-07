@@ -127,8 +127,13 @@ export default function booksPage() {
         setForm({
           title: data.title || '', cover_url: data.cover_url || '',
           rating: Math.round(data.rating || 0), comment: data.summary || '',
-          author: data.artist || '', status: 'publish',
-          publisher: data.extra?.publisher || '', isbn: data.extra?.isbn || '', url: data.url || '',
+          // 表单字段名是 author_name / platform_url —— 早先写成 author / url，
+          // 而表里根本没有 url 这一列，导入的豆瓣链接和作者会被直接丢掉
+          author_name: data.artist || '', status: 'publish',
+          publisher: data.extra?.publisher || '', isbn: data.extra?.isbn || '',
+          year: data.year ? Number(data.year) : undefined,
+          platform: data.platform || '', platform_id: data.platform_id || '',
+          platform_url: data.url || '',
         });
         setEditingId(null);
         setIsModalOpen(true);
