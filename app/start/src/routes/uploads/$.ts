@@ -10,10 +10,14 @@ async function uploadResponse(request: Request, splat: string) {
     request.headers.get('range') || '',
   );
   if (!response) return new Response('Not Found', { status: 404 });
-  const headers = new Headers(response.headers);
-  return request.method === 'HEAD'
-    ? new Response(null, { status: response.status, headers })
-    : new Response(response.body, { status: response.status, headers });
+  if (request.method === 'HEAD') {
+    const headers = new Headers(response.headers);
+    return new Response(null, { status: response.status, headers });
+  }
+  // 必须原样返回：把 response.body 重新包一层会变成普通流，
+  // Range 切片会丢掉结束位置（只保留起点 → 返回整段剩余内容），
+  // content-length 也一起丢掉（浏览器就拿不到总长 → 音频 duration=Infinity）。
+  return response;
 }
 
 export const Route = createFileRoute('/uploads/$')({
