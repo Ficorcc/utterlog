@@ -115,7 +115,7 @@ export default function moviesPage() {
           title: data.title || '', cover_url: data.cover_url || '',
           rating: Math.round(data.rating || 0), comment: data.summary || '',
           director: data.artist || '', year: data.year || '', status: 'publish',
-          genre: data.extra?.genre || '',
+          genre: data.extra?.genre || data.extra?.genres || '',
           // 表单里存链接的列是 platform_url（表里没有 url 列）
           platform: data.platform || '', platform_id: data.platform_id || '',
           platform_url: data.url || '',

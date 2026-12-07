@@ -1048,7 +1048,9 @@ function extractDoubanInfo(html: string, key: string) {
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // 豆瓣的键名有的带前导空格（<span class="pl"> 作者</span>），有的不带 —— 都要认
   const match = new RegExp(`<span class=["']pl["']>\\s*${escaped}[:：]?\\s*</span>\\s*([\\s\\S]*?)<br`, 'i').exec(html);
-  return match?.[1] ? htmlText(match[1]) : '';
+  if (!match?.[1]) return '';
+  // 有些值前面还带一个冒号（例如「译者: 马振骋」），去掉再给前端
+  return htmlText(match[1]).replace(/^[:：]\s*/, '').trim();
 }
 
 /* ── 豆瓣页面抓取 ──────────────────────────────────────────────────
@@ -1060,7 +1062,28 @@ const DOUBAN_DESKTOP_UA = 'Mozilla/5.0 (compatible; Utterlog/1.0)';
 const DOUBAN_MOBILE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 
 function doubanMobileUrl(url: string) {
-  return url.replace(/^https?:\/\/(?:www\.|m\.)?douban\.com/i, 'https://m.douban.com');
+  try {
+    const parsed = new URL(url);
+    // book./movie./music. 等子域都要换成移动版主机，否则原样的桌面地址还是会被风控
+    if (!/(^|\.)douban\.com$/i.test(parsed.hostname)) return url;
+    parsed.hostname = 'm.douban.com';
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * 电影 subject 页的 JSON 摘要接口。桌面页被风控时信息栏拿不到，
+ * 这个接口仍然给得出导演、主演、类型、时长、制片国家与评分。
+ */
+async function fetchDoubanMovieSubject(subjectId: string) {
+  const data = await fetchJson<any>(
+    `https://movie.douban.com/j/subject_abstract?subject_id=${encodeURIComponent(subjectId)}`,
+    12000,
+  ).catch(() => null);
+  const subject = (data as any)?.subject;
+  return subject && typeof subject === 'object' ? subject : null;
 }
 
 async function fetchDoubanHtml(url: string, userAgent: string) {
@@ -1206,6 +1229,20 @@ async function parseMediaUrl(url: string) {
     extra.actors ||= extractDoubanInfo(html, '主演');
     extra.writers ||= extractDoubanInfo(html, '编剧');
     extra.release_date ||= extractDoubanInfo(html, '上映日期');
+    // 电影页被风控时信息栏整块拿不到，退到豆瓣的 JSON 摘要接口补导演/主演/类型
+    if (result.type === 'movie' && subjectId && (!extra.directors || !extra.actors || !extra.genres)) {
+      const subject = await fetchDoubanMovieSubject(subjectId);
+      if (subject) {
+        extra.directors ||= joinNames(subject.directors);
+        extra.actors ||= joinNames(subject.actors);
+        extra.genres ||= joinNames(subject.types);
+        extra.region ||= String(subject.region || '');
+        extra.duration ||= String(subject.duration || '');
+        if (!result.rating && subject.rate) result.rating = Number(subject.rate) || 0;
+        if (!result.year && subject.release_year) result.year = String(subject.release_year);
+        if (!result.title && subject.title) result.title = String(subject.title).replace(/\s*[（(].*$/, '').trim();
+      }
+    }
     if (result.type === 'book') {
       // 图书：作者就是列表里要显示的副标题；出版时间里取年份
       if (!result.artist && extra.author) result.artist = extra.author;
