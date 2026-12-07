@@ -120,6 +120,7 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
         style={{ display: 'none' }}
         onTimeUpdate={p.onTimeUpdate}
         onLoadedMetadata={p.onLoadedMetadata}
+        onDurationChange={p.onDurationChange}
         onEnded={p.onEnded}
         onError={(e) => {
           const audio = e.currentTarget;

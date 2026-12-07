@@ -253,6 +253,7 @@ export default function MusicPage({ initialItems }: { boot?: unknown; initialIte
         style={{ display: 'none' }}
         onTimeUpdate={p.onTimeUpdate}
         onLoadedMetadata={p.onLoadedMetadata}
+        onDurationChange={p.onDurationChange}
         onEnded={p.onEnded}
         onError={(e) => {
           // 第三方音源经 Bun 代理后仍可能因版权限制 / MIME 不支持而失效。

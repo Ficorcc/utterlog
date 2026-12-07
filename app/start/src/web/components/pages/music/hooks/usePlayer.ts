@@ -61,6 +61,7 @@ interface SkinProps {
   // audio event handlers (for rendering <audio> in page)
   onTimeUpdate: () => void;
   onLoadedMetadata: () => void;
+  onDurationChange: () => void;
   onEnded: () => void;
   // utils
   fmt: (s: number) => string;
@@ -382,6 +383,14 @@ export function usePlayer(initialItems?: any[]): SkinProps {
     setDur(Number.isFinite(duration) ? duration : 0);
   }, []);
 
+  // 浏览器拿到总长（Range 响应回来）之后 duration 才会从 Infinity 变成真实值；
+  // mp3 又常常没有 Xing / Info 头，loadedmetadata 那一次拿到的仍是 Infinity。
+  // 不听 durationchange 的话总时长会一直停在 0:00，进度条比例也算不出来。
+  const onDurationChange = useCallback(() => {
+    const duration = audioRef.current?.duration || 0;
+    if (Number.isFinite(duration) && duration > 0) setDur(duration);
+  }, []);
+
   // Sync to global store for cross-page playback
   const globalStore = useMusicStore();
   useEffect(() => {
@@ -406,7 +415,7 @@ export function usePlayer(initialItems?: any[]): SkinProps {
     showSearch, setShowSearch, keyword, setKeyword, results, searching, searchPlatform, setSearchPlatform, doSearch, addResult,
     skin, setSkin,
     audioRef, lrcBoxRef,
-    onTimeUpdate, onLoadedMetadata, onEnded: next,
+    onTimeUpdate, onLoadedMetadata, onDurationChange, onEnded: next,
     fmt, modeLabel,
   };
 }
