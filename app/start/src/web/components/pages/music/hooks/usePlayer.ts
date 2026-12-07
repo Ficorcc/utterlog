@@ -324,7 +324,11 @@ export function usePlayer(initialItems?: any[]): SkinProps {
       if (s && s.length) total = s.end(s.length - 1);
     }
     if (!total || !Number.isFinite(total) || total <= 0) return;
-    audio.currentTime = ratio * total;
+    const next = ratio * total;
+    audio.currentTime = next;
+    // 立刻同步本地时间：暂停状态下浏览器不一定补发 timeupdate，
+    // 不这样做的话拖完松手进度条会停在旧位置（要等再次播放才跳回来）
+    setTime(next);
   }, [dur]);
 
   const changeVolume = useCallback((v: number) => {
