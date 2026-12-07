@@ -147,38 +147,45 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
           <img src="/images/music/tonearm.png" alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
         </motion.div>
 
-        {/* 盘面：转动的就是这个 —— 专辑封面本身就是那张盘（没有封面时回退成黑胶纹路） */}
+        {/* 盘面：外圈 16px 红环固定不转，环内是黑胶/封面一起转
+            （封面图缩在红环以内，没封面就只剩黑胶纹路） */}
         <div
           onClick={p.toggle}
           title={p.playing ? '暂停' : '播放'}
           style={{
             position: 'absolute', inset: 0, borderRadius: '50%', cursor: 'pointer', overflow: 'hidden',
-            background: 'repeating-radial-gradient(circle at center, #101010 0 3px, #1b1b1b 3px 5px)',
-            boxShadow: 'inset 0 0 0 8px #b91c1c, 0 18px 50px rgba(0,0,0,0.45)',
-            animation: p.playing ? 'vinyl-spin 10s linear infinite' : 'none',
+            boxShadow: 'inset 0 0 0 16px #b91c1c, 0 18px 50px rgba(0,0,0,0.45)',
           }}
         >
-          {cover ? (
-            <img
-              src={cover} alt={song?.title || ''}
-              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-              onError={(e) => { e.currentTarget.style.display = 'none'; }}
+          <div
+            style={{
+              position: 'absolute', inset: 16, borderRadius: '50%', overflow: 'hidden',
+              background: 'repeating-radial-gradient(circle at center, #101010 0 3px, #1b1b1b 3px 5px)',
+              animation: p.playing ? 'vinyl-spin 10s linear infinite' : 'none',
+            }}
+          >
+            {cover ? (
+              <img
+                src={cover} alt={song?.title || ''}
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                onError={(e) => { e.currentTarget.style.display = 'none'; }}
+              />
+            ) : null}
+            {/* 黑胶纹路暗角：压在封面上，保留唱片质感 */}
+            <div
+              style={{
+                position: 'absolute', inset: 0, pointerEvents: 'none',
+                background: 'repeating-radial-gradient(circle at center, rgba(255,255,255,0.045) 0 3px, rgba(0,0,0,0.07) 3px 5px)',
+              }}
             />
-          ) : null}
-          {/* 黑胶纹路暗角：压在封面上，保留唱片质感 */}
-          <div
-            style={{
-              position: 'absolute', inset: 0, pointerEvents: 'none',
-              background: 'repeating-radial-gradient(circle at center, rgba(255,255,255,0.045) 0 3px, rgba(0,0,0,0.07) 3px 5px)',
-            }}
-          />
-          {/* 中心压暗，让播放键更清楚 */}
-          <div
-            style={{
-              position: 'absolute', inset: 0, pointerEvents: 'none', borderRadius: '50%',
-              background: 'radial-gradient(circle at center, rgba(0,0,0,0.34) 0 26%, rgba(0,0,0,0) 58%)',
-            }}
-          />
+            {/* 中心压暗，让播放键更清楚 */}
+            <div
+              style={{
+                position: 'absolute', inset: 0, pointerEvents: 'none', borderRadius: '50%',
+                background: 'radial-gradient(circle at center, rgba(0,0,0,0.34) 0 26%, rgba(0,0,0,0) 58%)',
+              }}
+            />
+          </div>
         </div>
 
         {/* 中央播放/暂停按钮：叠在盘面上，不跟着封面一起转 */}
