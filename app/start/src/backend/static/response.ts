@@ -93,7 +93,9 @@ async function rawFileResponse(path: string, encoding = '', range = '') {
       headers['accept-ranges'] = 'bytes';
       headers['content-range'] = `bytes ${spec.start}-${spec.end}/${file.size}`;
       headers['content-length'] = String(spec.end - spec.start + 1);
-      return new Response(slice, { status: 206, headers });
+      // body 用 stream 而不是 Blob：Bun 的服务端在把 Response 重新包一层时，
+      // 文件型 Blob 切片会丢掉结束位置（变成「起点到结尾」），流则原样传递
+      return new Response(slice.stream(), { status: 206, headers });
     }
   }
 
@@ -102,7 +104,7 @@ async function rawFileResponse(path: string, encoding = '', range = '') {
   // 进度条没法算比例，也就拖不动。
   headers['accept-ranges'] = 'bytes';
   headers['content-length'] = String(file.size);
-  return new Response(file, { headers });
+  return new Response(file.stream(), { headers });
 }
 
 export async function fileResponse(path: string, acceptEncoding = '', range = '') {

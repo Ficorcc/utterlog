@@ -130,7 +130,7 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
         }}
       />
 
-      {/* ── 唱片机（大黑胶 + 唱臂 + 中心按钮） ── */}
+      {/* ── 唱片机（转动的专辑封面 + 唱臂 + 中心按钮） ── */}
       <div style={{ position: 'relative', width: 232, height: 232, margin: '30px auto 0' }}>
         {/* 唱臂：右上轴点，播放时落针到唱片上 */}
         <motion.div
@@ -146,57 +146,64 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
           <img src="/images/music/tonearm.png" alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
         </motion.div>
 
-        {/* 黑胶唱片 */}
+        {/* 盘面：转动的就是这个 —— 专辑封面本身就是那张盘（没有封面时回退成黑胶纹路） */}
         <div
           onClick={p.toggle}
           title={p.playing ? '暂停' : '播放'}
           style={{
-            position: 'absolute', inset: 0, borderRadius: '50%', cursor: 'pointer',
+            position: 'absolute', inset: 0, borderRadius: '50%', cursor: 'pointer', overflow: 'hidden',
             background: 'repeating-radial-gradient(circle at center, #101010 0 3px, #1b1b1b 3px 5px)',
-            boxShadow: 'inset 0 0 0 32px #b91c1c, 0 18px 50px rgba(0,0,0,0.45)',
+            boxShadow: 'inset 0 0 0 4px #b91c1c, 0 18px 50px rgba(0,0,0,0.45)',
             animation: p.playing ? 'vinyl-spin 10s linear infinite' : 'none',
           }}
         >
-          {/* 黑胶纹路盘（红环内的中心黑盘） */}
-          <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: 96, height: 96, borderRadius: '50%', overflow: 'hidden', background: 'repeating-radial-gradient(circle at center, #0d0d0d 0 2px, #171717 2px 4px)' }} />
-          {/* 中心封面（图片加载失败时回退图标） */}
-          <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: 88, height: 88, borderRadius: '50%', overflow: 'hidden', border: '3px solid rgba(255,255,255,0.08)', background: '#1f2937' }}>
-            <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <i className="fa-solid fa-music" style={{ color: '#6b7280', fontSize: 22 }} />
-            </div>
-            {cover && (
-              <img
-                src={cover} alt={song?.title || ''}
-                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
-                onError={(e) => { e.currentTarget.style.display = 'none'; }}
-              />
-            )}
-          </div>
-          {/* 中央播放/暂停按钮 */}
-          <button
-            onClick={(e) => { e.stopPropagation(); p.toggle(); }}
-            aria-label={p.playing ? '暂停' : '播放'}
+          {cover ? (
+            <img
+              src={cover} alt={song?.title || ''}
+              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              onError={(e) => { e.currentTarget.style.display = 'none'; }}
+            />
+          ) : null}
+          {/* 黑胶纹路暗角：压在封面上，保留唱片质感 */}
+          <div
             style={{
-              position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
-              width: 52, height: 52, borderRadius: '50%', cursor: 'pointer',
-              background: 'rgba(18,18,18,0.38)',
-              backdropFilter: 'blur(10px) saturate(1.3)',
-              WebkitBackdropFilter: 'blur(10px) saturate(1.3)',
-              border: '1px solid rgba(255,255,255,0.32)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              transition: 'background .2s', boxShadow: '0 4px 18px rgba(0,0,0,0.35)',
+              position: 'absolute', inset: 0, pointerEvents: 'none',
+              background: 'repeating-radial-gradient(circle at center, rgba(255,255,255,0.045) 0 3px, rgba(0,0,0,0.07) 3px 5px)',
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(18,18,18,0.6)'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(18,18,18,0.38)'; }}
-          >
-            {p.playing
-              ? <span style={{ display: 'flex', gap: 5 }} aria-hidden="true">
-                  <span style={{ width: 5, height: 18, background: '#fff', borderRadius: 1 }} />
-                  <span style={{ width: 5, height: 18, background: '#fff', borderRadius: 1 }} />
-                </span>
-              : <i className="fa-solid fa-play" style={{ color: '#fff', fontSize: 18, marginLeft: 3 }} />}
-          </button>
+          />
+          {/* 中心压暗，让播放键更清楚 */}
+          <div
+            style={{
+              position: 'absolute', inset: 0, pointerEvents: 'none', borderRadius: '50%',
+              background: 'radial-gradient(circle at center, rgba(0,0,0,0.34) 0 26%, rgba(0,0,0,0) 58%)',
+            }}
+          />
         </div>
+
+        {/* 中央播放/暂停按钮：叠在盘面上，不跟着封面一起转 */}
+        <button
+          onClick={(e) => { e.stopPropagation(); p.toggle(); }}
+          aria-label={p.playing ? '暂停' : '播放'}
+          style={{
+            position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', zIndex: 3,
+            width: 52, height: 52, borderRadius: '50%', cursor: 'pointer',
+            background: 'rgba(18,18,18,0.38)',
+            backdropFilter: 'blur(10px) saturate(1.3)',
+            WebkitBackdropFilter: 'blur(10px) saturate(1.3)',
+            border: '1px solid rgba(255,255,255,0.32)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            transition: 'background .2s', boxShadow: '0 4px 18px rgba(0,0,0,0.35)',
+          }}
+          onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(18,18,18,0.6)'; }}
+          onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(18,18,18,0.38)'; }}
+        >
+          {p.playing
+            ? <span style={{ display: 'flex', gap: 5 }} aria-hidden="true">
+                <span style={{ width: 5, height: 18, background: '#fff', borderRadius: 1 }} />
+                <span style={{ width: 5, height: 18, background: '#fff', borderRadius: 1 }} />
+              </span>
+            : <i className="fa-solid fa-play" style={{ color: '#fff', fontSize: 18, marginLeft: 3 }} />}
+        </button>
       </div>
 
       {/* ── 歌名 / 艺人 ── */}
