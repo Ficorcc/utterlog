@@ -89,22 +89,22 @@ async function rawFileResponse(path: string, encoding = '', range = '') {
       return new Response(null, { status: 416, headers });
     }
     if (spec) {
+      // body 用 Blob 切片而不是流：Bun 看到 Blob 才知道确切长度，
+      // 会自己写 content-length 并干净地收尾；用流的话长度得手写，
+      // 某些 Bun 版本会把它降级成 chunked 且流收不干净（HTTP/2 报 INTERNAL_ERROR）
       const slice = file.slice(spec.start, spec.end + 1);
       headers['accept-ranges'] = 'bytes';
       headers['content-range'] = `bytes ${spec.start}-${spec.end}/${file.size}`;
       headers['content-length'] = String(spec.end - spec.start + 1);
-      // body 用 stream 而不是 Blob：Bun 的服务端在把 Response 重新包一层时，
-      // 文件型 Blob 切片会丢掉结束位置（变成「起点到结尾」），流则原样传递
-      return new Response(slice.stream(), { status: 206, headers });
+      return new Response(slice, { status: 206, headers });
     }
   }
 
-  // content-length 必须显式写：调用方会把 body 重新包一层 Response，
-  // 流式 body 本身不带长度，浏览器就拿不到文件总长 → 音频 duration=Infinity、
-  // 进度条没法算比例，也就拖不动。
+  // content-length 必须显式写：浏览器拿不到文件总长就没法确定时长
+  // （音频 duration=Infinity → 进度条算不出比例，也拖不动）
   headers['accept-ranges'] = 'bytes';
   headers['content-length'] = String(file.size);
-  return new Response(file.stream(), { headers });
+  return new Response(file, { headers });
 }
 
 export async function fileResponse(path: string, acceptEncoding = '', range = '') {
