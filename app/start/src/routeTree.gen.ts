@@ -128,6 +128,7 @@ import { Route as ApiV1MediaDoubanImportRouteImport } from './routes/api/v1/medi
 import { Route as ApiV1MediaDownloadUrlRouteImport } from './routes/api/v1/media/download-url'
 import { Route as ApiV1MediaExifRouteImport } from './routes/api/v1/media/exif'
 import { Route as ApiV1MediaParseRouteImport } from './routes/api/v1/media/parse'
+import { Route as ApiV1MediaRandomCoverRouteImport } from './routes/api/v1/media/random-cover'
 import { Route as ApiV1MediaStatsRouteImport } from './routes/api/v1/media/stats'
 import { Route as ApiV1MediaTestConnectionRouteImport } from './routes/api/v1/media/test-connection'
 import { Route as ApiV1MediaUploadRouteImport } from './routes/api/v1/media/upload'
@@ -822,6 +823,11 @@ const ApiV1MediaParseRoute = ApiV1MediaParseRouteImport.update({
   path: '/api/v1/media/parse',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiV1MediaRandomCoverRoute = ApiV1MediaRandomCoverRouteImport.update({
+  id: '/api/v1/media/random-cover',
+  path: '/api/v1/media/random-cover',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiV1MediaStatsRoute = ApiV1MediaStatsRouteImport.update({
   id: '/api/v1/media/stats',
   path: '/api/v1/media/stats',
@@ -1453,6 +1459,7 @@ export interface FileRoutesByFullPath {
   '/api/v1/media/download-url': typeof ApiV1MediaDownloadUrlRoute
   '/api/v1/media/exif': typeof ApiV1MediaExifRoute
   '/api/v1/media/parse': typeof ApiV1MediaParseRoute
+  '/api/v1/media/random-cover': typeof ApiV1MediaRandomCoverRoute
   '/api/v1/media/stats': typeof ApiV1MediaStatsRoute
   '/api/v1/media/test-connection': typeof ApiV1MediaTestConnectionRoute
   '/api/v1/media/upload': typeof ApiV1MediaUploadRoute
@@ -1671,6 +1678,7 @@ export interface FileRoutesByTo {
   '/api/v1/media/download-url': typeof ApiV1MediaDownloadUrlRoute
   '/api/v1/media/exif': typeof ApiV1MediaExifRoute
   '/api/v1/media/parse': typeof ApiV1MediaParseRoute
+  '/api/v1/media/random-cover': typeof ApiV1MediaRandomCoverRoute
   '/api/v1/media/stats': typeof ApiV1MediaStatsRoute
   '/api/v1/media/test-connection': typeof ApiV1MediaTestConnectionRoute
   '/api/v1/media/upload': typeof ApiV1MediaUploadRoute
@@ -1890,6 +1898,7 @@ export interface FileRoutesById {
   '/api/v1/media/download-url': typeof ApiV1MediaDownloadUrlRoute
   '/api/v1/media/exif': typeof ApiV1MediaExifRoute
   '/api/v1/media/parse': typeof ApiV1MediaParseRoute
+  '/api/v1/media/random-cover': typeof ApiV1MediaRandomCoverRoute
   '/api/v1/media/stats': typeof ApiV1MediaStatsRoute
   '/api/v1/media/test-connection': typeof ApiV1MediaTestConnectionRoute
   '/api/v1/media/upload': typeof ApiV1MediaUploadRoute
@@ -2110,6 +2119,7 @@ export interface FileRouteTypes {
     | '/api/v1/media/download-url'
     | '/api/v1/media/exif'
     | '/api/v1/media/parse'
+    | '/api/v1/media/random-cover'
     | '/api/v1/media/stats'
     | '/api/v1/media/test-connection'
     | '/api/v1/media/upload'
@@ -2328,6 +2338,7 @@ export interface FileRouteTypes {
     | '/api/v1/media/download-url'
     | '/api/v1/media/exif'
     | '/api/v1/media/parse'
+    | '/api/v1/media/random-cover'
     | '/api/v1/media/stats'
     | '/api/v1/media/test-connection'
     | '/api/v1/media/upload'
@@ -2546,6 +2557,7 @@ export interface FileRouteTypes {
     | '/api/v1/media/download-url'
     | '/api/v1/media/exif'
     | '/api/v1/media/parse'
+    | '/api/v1/media/random-cover'
     | '/api/v1/media/stats'
     | '/api/v1/media/test-connection'
     | '/api/v1/media/upload'
@@ -2761,6 +2773,7 @@ export interface RootRouteChildren {
   ApiV1MediaDownloadUrlRoute: typeof ApiV1MediaDownloadUrlRoute
   ApiV1MediaExifRoute: typeof ApiV1MediaExifRoute
   ApiV1MediaParseRoute: typeof ApiV1MediaParseRoute
+  ApiV1MediaRandomCoverRoute: typeof ApiV1MediaRandomCoverRoute
   ApiV1MediaStatsRoute: typeof ApiV1MediaStatsRoute
   ApiV1MediaTestConnectionRoute: typeof ApiV1MediaTestConnectionRoute
   ApiV1MediaUploadRoute: typeof ApiV1MediaUploadRoute
@@ -3666,6 +3679,13 @@ declare module '@tanstack/react-router' {
       path: '/api/v1/media/parse'
       fullPath: '/api/v1/media/parse'
       preLoaderRoute: typeof ApiV1MediaParseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/media/random-cover': {
+      id: '/api/v1/media/random-cover'
+      path: '/api/v1/media/random-cover'
+      fullPath: '/api/v1/media/random-cover'
+      preLoaderRoute: typeof ApiV1MediaRandomCoverRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/v1/media/stats': {
@@ -4760,6 +4780,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiV1MediaDownloadUrlRoute: ApiV1MediaDownloadUrlRoute,
   ApiV1MediaExifRoute: ApiV1MediaExifRoute,
   ApiV1MediaParseRoute: ApiV1MediaParseRoute,
+  ApiV1MediaRandomCoverRoute: ApiV1MediaRandomCoverRoute,
   ApiV1MediaStatsRoute: ApiV1MediaStatsRoute,
   ApiV1MediaTestConnectionRoute: ApiV1MediaTestConnectionRoute,
   ApiV1MediaUploadRoute: ApiV1MediaUploadRoute,

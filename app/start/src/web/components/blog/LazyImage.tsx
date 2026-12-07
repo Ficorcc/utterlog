@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import LoadingSpinner from './LoadingSpinner';
-import ResilientImage from './ResilientImage';
+import ResilientImage, { withRetryParam } from './ResilientImage';
 
 interface LazyImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
   exifData?: Record<string, string>;
@@ -10,6 +10,8 @@ interface LazyImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
 
 export default function LazyImage({ src, alt, exifData, ...props }: LazyImageProps) {
   const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [showExif, setShowExif] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
 
@@ -35,8 +37,16 @@ export default function LazyImage({ src, alt, exifData, ...props }: LazyImagePro
 
   const hasExif = exifData && Object.keys(exifData).length > 0;
 
+  // 自动重试（ResilientImage 内部）也失败之后，别再无限转圈 ——
+  // 给一个「点击重试」的出口，URL 带上重试计数绕开浏览器缓存。
+  const retry = () => {
+    setFailed(false);
+    setLoaded(false);
+    setAttempt((value) => value + 1);
+  };
+
   return (
-    <span className={`blog-image${loaded ? ' loaded' : ''}`}>
+    <span className={`blog-image${loaded ? ' loaded' : ''}${failed ? ' failed' : ''}`}>
       {/* 图片本体单独套一层 .blog-image-media。
           图注要排在图片**下面**（图下居中那行小字），而这一层负责
           裁切（圆角、模糊淡入时的溢出）和 EXIF 按钮定位：以前图注
@@ -51,17 +61,25 @@ export default function LazyImage({ src, alt, exifData, ...props }: LazyImagePro
             frame ahead of the filter transition and read as a
             separate "pop" — users were seeing that as a double-load. */}
         <span className="blog-image-loader">
-          <LoadingSpinner size={24} />
+          {failed ? (
+            <button type="button" className="blog-image-retry" onClick={retry}>
+              <i className="fa-regular fa-image" aria-hidden="true" />
+              <span>图片加载失败，点击重试</span>
+            </button>
+          ) : (
+            <LoadingSpinner size={24} />
+          )}
         </span>
         <ResilientImage
           ref={imgRef}
-          src={src}
+          src={withRetryParam(String(src || ''), attempt)}
           alt={alt || ''}
           loading="lazy"
           decoding="async"
           data-blog-image=""
           data-loaded={loaded ? '1' : '0'}
-          onLoad={() => setLoaded(true)}
+          onLoad={() => { setLoaded(true); setFailed(false); }}
+          onError={() => setFailed(true)}
           {...props}
         />
 

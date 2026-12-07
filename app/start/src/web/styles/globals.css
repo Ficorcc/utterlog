@@ -726,6 +726,36 @@ div:hover > .comment-hint { opacity: 0.75 !important; }
   opacity: 0;
 }
 
+/* 加载失败：不再无限转圈，给一个「点击重试」的出口。
+   按钮放在 .blog-image-loader 里（loader 本身 pointer-events:none，
+   这里给按钮单独开回来，否则点不到）。 */
+.blog-image-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--color-border, rgba(127, 127, 127, 0.3));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-dim);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color 0.2s ease, border-color 0.2s ease;
+}
+.blog-image-retry:hover {
+  color: var(--color-primary, #0052D9);
+  border-color: var(--color-primary, #0052D9);
+}
+
+/* 图片彻底加载失败（404 / 502 / 被 ORB 拦掉）时浏览器会画一个裂图标。
+   ImageEffects 监听 error 事件并给这类图打上 data-failed="1"，这里把图
+   本身藏掉 —— 容器仍留着占位底色，看起来是一块干净的占位块而不是裂图。 */
+img[data-blog-image][data-failed="1"] {
+  visibility: hidden !important;
+}
+
 /* Post list hover — title changes to primary color */
 
 /* Image caption — 排在图片下面，居中小灰字，前面带一个 ▲ 标记。

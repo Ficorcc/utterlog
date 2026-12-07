@@ -96,9 +96,22 @@ export default function ImageEffects({ effect, durationMs, lazyLoad, lightbox }:
       const t = e.target as HTMLElement | null;
       if (t && t.tagName === 'IMG' && (t as HTMLImageElement).dataset.blogImage !== undefined) {
         (t as HTMLImageElement).dataset.loaded = '1';
+        // 之前失败过（data-failed=1）的话，重试成功后要撤销隐藏标记
+        delete (t as HTMLImageElement).dataset.failed;
       }
     };
     document.addEventListener('load', onLoad, true);
+
+    // 图片彻底加载失败时，浏览器会画一个裂图标。给所有博客图片兜个底：
+    // 标记 data-failed=1，由 globals.css 隐藏这张图，只留容器占位底色 ——
+    // 封面（随机图服务挂掉时会整片裂图）和正文图都不会再出现裂图标。
+    const onError = (e: Event) => {
+      const t = e.target as HTMLElement | null;
+      if (t && t.tagName === 'IMG' && (t as HTMLImageElement).dataset.blogImage !== undefined) {
+        (t as HTMLImageElement).dataset.failed = '1';
+      }
+    };
+    document.addEventListener('error', onError, true);
 
     // New images may stream in (PJAX page swap, comment renders, etc).
     // Re-sweep on DOM mutation so they don't get stuck.
@@ -147,6 +160,7 @@ export default function ImageEffects({ effect, durationMs, lazyLoad, lightbox }:
 
     return () => {
       document.removeEventListener('load', onLoad, true);
+      document.removeEventListener('error', onError, true);
       mo.disconnect();
       moIo.disconnect();
       io.disconnect();
