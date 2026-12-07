@@ -2,6 +2,7 @@
 
 import api from '@/lib/api';
 import { siteFaviconUrl } from '@/lib/site-favicon';
+import { applyImageFallback } from '@/lib/image-fallback';
 import { useThemeContext } from '@/lib/theme-context';
 import { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -13,6 +14,8 @@ interface FriendLink {
   description?: string;
   logo?: string;
   avatar?: string;
+  /** 服务端抓回来存在本地的站点 favicon（/uploads/link-icons/…），最稳的兜底。 */
+  icon_url?: string;
   group_name?: string;
   rss_url?: string;
 }
@@ -59,7 +62,15 @@ function parseGroups(raw: unknown): LinkGroup[] {
 }
 
 function avatarOf(link: FriendLink) {
-  return link.avatar || link.logo || siteFaviconUrl(link.url);
+  // 服务端算好的头像优先（手填 logo → Gravatar → 本地缓存的站点图标），
+  // 都没有就别再去找 favicon.la：那个服务在国内基本连不上，而且以前每次
+  // 失败都会把同一个 URL 无限重试，把浏览器连接池占满，页面上的其它图片
+  // （含随机封面）也跟着加载不出来。没有头像就露出首字母色块。
+  return link.avatar || link.logo || link.icon_url || '';
+}
+
+function initialOf(name: string) {
+  return name ? name.trim().charAt(0).toUpperCase() : '?';
 }
 
 export default function ShanYingLinksView({
@@ -216,13 +227,16 @@ export default function ShanYingLinksView({
                 title={link.description || link.name}
               >
                 <span className="sy-link-avatar">
-                  <img
-                    src={avatarOf(link)}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                    onError={(event) => { event.currentTarget.src = siteFaviconUrl(link.url); }}
-                  />
+                  <span className="sy-link-avatar-initial" aria-hidden="true">{initialOf(link.name)}</span>
+                  {avatarOf(link) ? (
+                    <img
+                      src={avatarOf(link)}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      onError={(event) => { applyImageFallback(event.currentTarget, link.icon_url || ''); }}
+                    />
+                  ) : null}
                 </span>
                 <strong>{link.name}</strong>
                 {link.rss_url && <i className="sy-link-status" aria-label="已订阅 RSS" />}
@@ -243,7 +257,11 @@ export default function ShanYingLinksView({
               </div>
             </header>
             <div className="sy-link-profile-hero">
-              <img src={avatarUrl || (siteUrl ? siteFaviconUrl(siteUrl) : '')} alt="" />
+              <img
+                src={avatarUrl || (siteUrl ? siteFaviconUrl(siteUrl) : '')}
+                alt=""
+                onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }}
+              />
               <div>
                 <strong>{site.title || owner.nickname || '我的博客'}</strong>
                 <p>{site.description || site.subtitle || owner.bio}</p>

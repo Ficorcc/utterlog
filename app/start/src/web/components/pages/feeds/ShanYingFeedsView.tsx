@@ -24,7 +24,6 @@ import { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
 import PageTitle from '@/components/blog/PageTitle';
-import { siteFaviconUrl } from '@/lib/site-favicon';
 import { useAuthStore } from '@/lib/store';
 
 interface FeedItem {
@@ -263,13 +262,13 @@ export default function ShanYingFeedsView() {
 
   const renderEntry = (item: FeedItem, i: number) => {
     const name = decodeEntities(item.sourceName || item.site_name || '');
-    const siteUrl = item.sourceUrl || item.site_url || '';
     const color = getSourceColor(name);
     const date = toDate(item.pubDate || item.pub_date);
     // 优先用服务端抓回来、缓存到本站的站点图标；抓不到才退到外部 favicon 服务。
     const localIcon = item.iconUrl || '';
-    const fallbackIcon = siteUrl ? siteFaviconUrl(siteUrl) : '';
-    const favicon = localIcon || fallbackIcon;
+    // 只用服务端抓回来、缓存到本站的站点图标；没有就露出首字母色块。
+    // 不再退到 favicon.la —— 那台服务在国内基本连不上，而且失败后会无限重试。
+    const favicon = localIcon || '';
     const initial = name ? name[0].toUpperCase() : '?';
     const desc = stripTags(item.description || '');
     const isToday = isSameDay(date, today);
@@ -285,14 +284,8 @@ export default function ShanYingFeedsView() {
               loading="lazy"
               decoding="async"
               onError={(e) => {
-                const img = e.currentTarget;
-                // 本地图标挂了先换外部服务再试一次；还不行才隐藏，露出首字母色块
-                if (img.dataset.fallback !== '1' && fallbackIcon && img.src !== fallbackIcon) {
-                  img.dataset.fallback = '1';
-                  img.src = fallbackIcon;
-                  return;
-                }
-                img.style.display = 'none';
+                // 图标挂了：直接隐藏，露出首字母色块
+                e.currentTarget.style.display = 'none';
               }}
             />
           )}

@@ -65,7 +65,7 @@ export default function HomePage({ posts, page, totalPages }: HomeProps) {
             loading="eager"
             fetchPriority="high"
             decoding="async"
-            onError={() => setHeroSrc(DEFAULT_HERO)}
+            onError={() => setHeroSrc((src) => (src === DEFAULT_HERO ? '' : DEFAULT_HERO))}
           />
         </div>
       ) : null}

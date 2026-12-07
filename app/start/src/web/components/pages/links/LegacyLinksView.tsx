@@ -12,6 +12,7 @@ import api from '@/lib/api';
 import toast from 'react-hot-toast';
 import PageTitle from '@/components/blog/PageTitle';
 import { siteFaviconUrl } from '@/lib/site-favicon';
+import { applyImageFallback } from '@/lib/image-fallback';
 import { datePartsInTimeZone } from '@/lib/timezone';
 import { useThemeContext } from '@/lib/theme-context';
 
@@ -23,6 +24,8 @@ interface Link {
   logo?: string;
   /** 服务端算好的头像：手填 logo 优先，其次友链邮箱的 Gravatar。 */
   avatar?: string;
+  /** 服务端抓回来存在本地的站点 favicon（/uploads/link-icons/…），最稳的兜底。 */
+  icon_url?: string;
   group_name?: string;
   rss_url?: string;
   /** 该站 RSS 里最新一条的发布时间（unix 秒）。0 = 没填 RSS 或还没抓到。 */
@@ -279,17 +282,23 @@ export default function LegacyLinksView({ initialLinks, initialOptions }: { init
                     rel="noopener noreferrer"
                     className="friend-link-row"
                   >
-                    <img
-                      src={link.avatar || link.logo || getFavicon(link.url)}
-                      alt=""
-                      className="friend-link-logo"
-                      // 不加 lazy 的话 React 19 会把这些 eager 图片提升成 head 里的
-                      // <link rel="preload">，36 条友链就是 36 条 —— 首屏只看得到
-                      // 七八条，其余全在抢带宽。
-                      loading="lazy"
-                      decoding="async"
-                      onError={e => { (e.target as HTMLImageElement).src = getFavicon(link.url); }}
-                    />
+                    {link.avatar || link.logo || link.icon_url ? (
+                      <img
+                        src={link.avatar || link.logo || link.icon_url}
+                        alt=""
+                        className="friend-link-logo"
+                        // 不加 lazy 的话 React 19 会把这些 eager 图片提升成 head 里的
+                        // <link rel="preload">，36 条友链就是 36 条 —— 首屏只看得到
+                        // 七八条，其余全在抢带宽。
+                        loading="lazy"
+                        decoding="async"
+                        // 对方站点挂了（403/删图）就换成本地缓存的图标；没有本地
+                        // 图标就直接隐藏。绝不拿 favicon.la 无限重试。
+                        onError={(e) => { applyImageFallback(e.currentTarget, link.icon_url || ''); }}
+                      />
+                    ) : (
+                      <span className="friend-link-logo" aria-hidden="true" />
+                    )}
                     <span className="friend-link-row-name">{link.name}</span>
                     {/* 描述超长就省略号，完整内容挂 title */}
                     <span className="friend-link-row-desc" title={link.description || undefined}>

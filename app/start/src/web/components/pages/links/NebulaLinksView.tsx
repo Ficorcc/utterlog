@@ -12,6 +12,7 @@ import api from '@/lib/api';
 import toast from 'react-hot-toast';
 import PageTitle from '@/components/blog/PageTitle';
 import { siteFaviconUrl } from '@/lib/site-favicon';
+import { applyImageFallback } from '@/lib/image-fallback';
 
 type ViewMode = 'card' | 'compact';
 
@@ -23,6 +24,8 @@ interface Link {
   logo?: string;
   /** 服务端算好的头像：手填 logo 优先，其次友链邮箱的 Gravatar。 */
   avatar?: string;
+  /** 服务端抓回来存在本地的站点 favicon（/uploads/link-icons/…），最稳的兜底。 */
+  icon_url?: string;
   group_name?: string;
   rss_url?: string;
 }
@@ -347,12 +350,16 @@ export default function NebulaLinksView({ initialLinks, initialOptions }: { init
                     rel="noopener noreferrer"
                     className={groupStyle(groupName) === 'compact' ? 'friend-link-compact-item' : 'friend-link-card-item'}
                   >
-                    <img
-                      src={link.avatar || link.logo || getFavicon(link.url)}
-                      alt=""
-                      className="friend-link-logo"
-                      onError={e => { (e.target as HTMLImageElement).src = getFavicon(link.url); }}
-                    />
+                    {link.avatar || link.logo || link.icon_url ? (
+                      <img
+                        src={link.avatar || link.logo || link.icon_url}
+                        alt=""
+                        className="friend-link-logo"
+                        onError={(e) => { applyImageFallback(e.currentTarget, link.icon_url || ''); }}
+                      />
+                    ) : (
+                      <span className="friend-link-logo" aria-hidden="true" />
+                    )}
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div className="friend-link-name">
                         {link.name}
@@ -536,12 +543,16 @@ export default function NebulaLinksView({ initialLinks, initialOptions }: { init
             {diceState === 'result' && rolledLink && (
               <>
                 <div className="dice-result-card">
-                  <img
-                    className="friend-link-logo"
-                    src={rolledLink.avatar || rolledLink.logo || getFavicon(rolledLink.url)}
-                    alt=""
-                    onError={(e) => { (e.currentTarget as HTMLImageElement).src = getFavicon(rolledLink.url); }}
-                  />
+                  {rolledLink.avatar || rolledLink.logo || rolledLink.icon_url ? (
+                    <img
+                      className="friend-link-logo"
+                      src={rolledLink.avatar || rolledLink.logo || rolledLink.icon_url}
+                      alt=""
+                      onError={(e) => { applyImageFallback(e.currentTarget, rolledLink.icon_url || ''); }}
+                    />
+                  ) : (
+                    <span className="friend-link-logo" aria-hidden="true" />
+                  )}
                   <div className="dice-result-info">
                     <h3>{rolledLink.name}</h3>
                     {rolledLink.description && <p>{rolledLink.description}</p>}
