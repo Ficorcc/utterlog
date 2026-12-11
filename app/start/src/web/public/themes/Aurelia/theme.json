@@ -1,0 +1,41 @@
+{
+  "id": "Aurelia",
+  "name": "Aurelia · 琉璃",
+  "version": "1.0.0",
+  "description": "移植自 WordPress 主题「Aurelia」（作者 LobsterAI，GPL-2.0）：磨砂玻璃竖向导航 + 双行站名顶栏、首页四版块（最新一篇 Hero / 分类占比环形图 / 最近更新 / 更新节奏柱图）、文章头卡 + 相邻文章 + 评论区、归档分类标签列表页、404、通知抽屉、页面设置面板（质感 / 明暗 / 玻璃强度 / 字号 / 栏宽）、搜索浮层（热门标签 + 近期搜索 + 即时检索）、滚动进度条、回到顶部、进场 reveal 动效。",
+  "author": "LobsterAI（Aurelia 原作） / Utterlog 移植",
+  "license": "GPL-2.0",
+  "screenshot": "screenshot.svg",
+  "colors": {
+    "primary": "#e0b184",
+    "background": "#0e1714"
+  },
+  "layout": {
+    "maxWidth": "1240px",
+    "headerStyle": "sidebar"
+  },
+  "menuPositions": [
+    {
+      "key": "header",
+      "label": "侧栏导航",
+      "description": "左侧竖栏的主导航菜单（首页 / 页面 / 分类 / 标签）"
+    },
+    {
+      "key": "footer",
+      "label": "页脚链接",
+      "description": "底部版权栏上的辅助链接"
+    }
+  ],
+  "features": [
+    "dark_mode",
+    "search",
+    "notice_panel",
+    "settings_panel",
+    "reading_progress",
+    "back_to_top",
+    "reveal_animation",
+    "archive",
+    "guestbook",
+    "responsive"
+  ]
+}

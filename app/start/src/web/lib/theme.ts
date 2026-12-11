@@ -42,6 +42,7 @@ import {
   resolveBlogTheme,
   type BlogThemeAccent,
 } from '@shared/blog-theme';
+import AureliaManifest from '@/themes/Aurelia/theme.json';
 import AzureManifest from '@/themes/Azure/theme.json';
 import EmberManifest from '@/themes/Ember/theme.json';
 import GlazeManifest from '@/themes/Glaze/theme.json';
@@ -100,6 +101,21 @@ export interface ThemeComponents {
 
 // Keep theme modules out of the common hydration bundle. Only the selected
 // theme and current page type are downloaded by the browser.
+// Aurelia 是内置主题：移植自 WordPress 主题「Aurelia」，组件与样式表都在
+// themes/Aurelia/，styles.css 由 @import 组合（生成物 aurelia-port.css +
+// 手写 aurelia-extra.css），构建期由 scripts/sync-theme-styles.mjs 内联。
+const Aurelia: ThemeComponents = {
+  Layout: lazy(() => import('@/themes/Aurelia/Layout')),
+  HomePage: lazy(() => import('@/themes/Aurelia/HomePage')),
+  PostPage: lazy(() => import('@/themes/Aurelia/PostPage')),
+  ArchivePage: lazy(() => import('@/themes/Aurelia/ArchivePage')),
+  CategoryPage: lazy(() => import('@/themes/Aurelia/CategoryPage')),
+  TagPage: lazy(() => import('@/themes/Aurelia/TagPage')),
+  CategoriesPage: lazy(() => import('@/themes/Aurelia/CategoriesPage')),
+  TagsPage: lazy(() => import('@/themes/Aurelia/TagsPage')),
+  NotFoundPage: lazy(() => import('@/themes/Aurelia/NotFoundPage')),
+};
+
 const Azure: ThemeComponents = {
   Layout: lazy(() => import('@/themes/Azure/Layout')),
   HomePage: lazy(() => import('@/themes/Azure/HomePage')),
@@ -206,6 +222,10 @@ const Whono: ThemeComponents = {
    只列首屏这四个：PostPage 等组件到对应页面时再加载，
    提前抢带宽反而拖慢首屏。 */
 const themeChunkFactories: Record<string, Array<() => Promise<unknown>>> = {
+  Aurelia: [
+    () => import('@/themes/Aurelia/Layout'),
+    () => import('@/themes/Aurelia/HomePage'),
+  ],
   Azure: [
     () => import('@/themes/Azure/Layout'),
     () => import('@/themes/Azure/Header'),
@@ -252,6 +272,7 @@ if (typeof document !== 'undefined') {
 }
 
 const themeRegistry: Record<string, ThemeComponents> = {
+  Aurelia,
   Azure,
   Ember,
   Glaze,
@@ -262,6 +283,7 @@ const themeRegistry: Record<string, ThemeComponents> = {
 };
 
 const manifestRegistry: Record<string, ThemeManifest> = {
+  Aurelia: AureliaManifest as ThemeManifest,
   Azure: AzureManifest as ThemeManifest,
   Ember: EmberManifest as ThemeManifest,
   Glaze: GlazeManifest as ThemeManifest,
