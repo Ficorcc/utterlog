@@ -117,6 +117,23 @@ html[data-theme='Aurelia'] .topbar__login {
 
 /* ── 2. 应用层令牌映射 ─────────────────────────────────────────────────── */
 
+/* 主色（后台可配）→ 主题令牌。
+   --aurelia-accent* 由 <html> 的行内样式给出（值在 app/shared/aurelia-theme.ts
+   里算好，随首屏 HTML 一起出去，不会闪一下默认色）。这里只做「深浅色各取
+   一份」的映射：深色模式用主色本身，浅色模式用压暗后的版本（浅色压在浅底
+   上会糊）。映射写在 extra 层而不是 port 层 —— port 是脚本生成物。
+   写在 :root 之外的 html[data-theme='Aurelia'] 上，靠「同特异性、后出现者
+   胜」压过 port 的令牌块；浅色那条特异性更高，稳赢。 */
+html[data-theme='Aurelia'] {
+	--accent: var(--aurelia-accent, #e0b184);
+	--accent-ink: var(--aurelia-accent-ink, #221708);
+}
+
+html[data-theme='Aurelia'][data-aurelia-mode='light'] {
+	--accent: var(--aurelia-accent-light, #e0b184);
+	--accent-ink: var(--aurelia-accent-light-ink, #221708);
+}
+
 /* 共享组件（评论列表 / 评论表单 / 灯箱 / 链接卡 / 友链页）都按 globals.css
    里的 --color-* 变量上色。这里把它们接到琉璃的令牌上，否则这些区域会是
    默认的 Azure 蓝 + 白色卡片，与玻璃质感割裂。 */

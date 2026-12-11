@@ -17,6 +17,12 @@ export function startDocumentLinks(ctx: ThemeContextData | null | undefined): Do
     // 没上传过就只是 404 一个图标请求，不影响页面。
     { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
     { rel: 'manifest', href: '/site.webmanifest' },
+    // IndieWeb / Amber 通用归属验证：rel="me" 指向本站在 amber.pub 的资料页。
+    // 与 head 里的 amber-verification meta 是同一验证的两条通道，两条都留着，
+    // 任意一条被认到都能通过。
+    // 位置放在 manifest 之后：前三个 link 是 favicon / apple-touch-icon /
+    // manifest 的固定顺序（有测试断言），主题样式表又必须排在最后。
+    { rel: 'me', href: 'https://amber.pub/u/ficor' },
     // 上游 v3.0.0 把这一段整块换成了 static.bluecdn.com（它自己的 CDN），
     // 并且只预加载 solid 与 light 两个 FontAwesome 字族。
     // 本站继续用自建的 img.ficor.net 镜像，并且预加载四个字族

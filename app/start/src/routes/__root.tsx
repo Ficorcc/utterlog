@@ -10,6 +10,7 @@ import {
 } from '@tanstack/react-router';
 import LoadingSquares from '@/components/blog/LoadingSquares';
 import { blogThemeAccentAttr } from '@shared/blog-theme';
+import { aureliaAccentVars } from '@shared/aurelia-theme';
 import { imageEffectAttrs } from '@/lib/blog-image';
 import type { ThemeContextData } from '@/lib/theme-context';
 import { getThemeComponents } from '@/lib/theme';
@@ -30,6 +31,11 @@ export const Route = createRootRoute({
         name: 'description',
         content: loaderData?.site.description || '',
       },
+      // Amber（amber.pub）归属验证。爬虫直接抓服务端返回的 HTML 取 <head>
+      // 里的标签，所以这条必须留在 head 配置里（SSR 渲染）；
+      // 后台「代码注入」的 head_scripts 走的是客户端 useEffect 插入，
+      // 原始 HTML 里没有这条 meta，验证抓不到。
+      { name: 'amber-verification', content: 'amber-verify-ficor-c2ac5d' },
     ],
     links: startDocumentLinks(loaderData),
     // LiteZoom —— 正文图片灯箱（缩放 / 平移 / 缩略图条）。单文件零依赖 ~20KB。
@@ -193,6 +199,11 @@ function RootDocument({ children, ctx }: Readonly<{ children: ReactNode; ctx: Th
   // useEffect —— fade 规则挂在 html[data-img-effect="fade"] 下，晚一步
   // 补属性首屏图片就会「先清晰后糊再清晰」。详见 imageEffectAttrs。
   const img = imageEffectAttrs(ctx?.options);
+  // Aurelia 的主色是后台可配的运行时值，写在 <html> 的行内样式里 ——
+  // 行内样式优先级高于主题样式表，且随首屏 HTML 一起出去，不会闪一下
+  // 默认琥珀色。主题样式表再把 --aurelia-accent* 映射到 --accent /
+  // --accent-ink（深浅色各一份，见 themes/Aurelia/aurelia-extra.css）。
+  const themeVars = ctx?.theme.name === 'Aurelia' ? aureliaAccentVars(ctx.options) : {};
   return (
     <html
       suppressHydrationWarning
@@ -203,7 +214,10 @@ function RootDocument({ children, ctx }: Readonly<{ children: ReactNode; ctx: Th
       data-img-effect={img.effect}
       data-img-lazy={img.lazy ? '1' : '0'}
       data-img-lightbox={img.lightbox ? '1' : '0'}
-      style={{ '--img-effect-duration': `${img.duration}ms` } as React.CSSProperties}
+      style={{
+        '--img-effect-duration': `${img.duration}ms`,
+        ...themeVars,
+      } as React.CSSProperties}
     >
       <head>
         <HeadContent />

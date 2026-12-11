@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import AppLink from '@/components/AppLink';
 import { useAuthStore } from '@/lib/store';
 import { useThemeContext } from '@/lib/theme-context';
+import { aureliaCopy } from '@shared/aurelia-theme';
 import { Icon, scrollToTop } from './aurelia-shared';
 
 export default function Footer() {
@@ -24,13 +25,13 @@ export default function Footer() {
 
   const menu = ctx.menus?.footer || [];
   const year = new Date().getFullYear();
+  // 页脚署名：留空不是「没有版权行」，而是「用默认版权行」—— 与原主题一致。
+  const footerNote = aureliaCopy(ctx.options).footerNote;
 
   return (
     <footer className="footer">
       <p className="footer__note">
-        {ctx.options?.aurelia_footer_note
-          ? ctx.options.aurelia_footer_note
-          : `© ${year} ${ctx.site?.title || 'Utterlog'} · 由 Aurelia 主题呈现`}
+        {footerNote || `© ${year} ${ctx.site?.title || 'Utterlog'} · 由 Aurelia 主题呈现`}
       </p>
 
       {menu.length ? (

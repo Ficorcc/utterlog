@@ -18,6 +18,7 @@ import ShanYingJieqiSettings from '@/components/ShanYingJieqiSettings';
 import ShanYingCompanionSettings from '@/components/ShanYingCompanionSettings';
 import RobesNoticeSettings from '@/components/RobesNoticeSettings';
 import GlazeSettings from '@/components/GlazeSettings';
+import AureliaSettings from '@/components/AureliaSettings';
 
 /** Azure 可选配色。新增配色时同时要改 globals.css 的令牌块与 :not() 链。 */
 const AZURE_ACCENTS: { key: AzureAccent; label: string; color: string }[] = [
@@ -36,7 +37,7 @@ export default function Themes() {
   // 上游 v3.0.0 新增了 'rhero'（Renascent 主题首页 Hero），本站另有
   // jieqi / companion / robes / glaze 四个面板与 social / discover 两个，
   // 取并集。
-  const [tab, setTab] = useState<'themes' | 'menus' | 'profile' | 'header' | 'footer' | 'hero' | 'discover' | 'social' | 'jieqi' | 'companion' | 'robes' | 'glaze' | 'rhero'>(
+  const [tab, setTab] = useState<'themes' | 'menus' | 'profile' | 'header' | 'footer' | 'hero' | 'discover' | 'social' | 'jieqi' | 'companion' | 'robes' | 'glaze' | 'aurelia' | 'rhero'>(
     'themes',
   );
   const [themes, setThemes] = useState<ExtensionManifest[]>([]);
@@ -69,6 +70,8 @@ export default function Themes() {
   const showCompanion = adminPanels.includes('companion_music');
   const showRobes = adminPanels.includes('robes_notice');
   const showGlaze = adminPanels.includes('glaze_settings');
+  // Aurelia（琉璃）主题：主色 / 界面质感 / 页面文案 / 友链列表
+  const showAurelia = adminPanels.includes('aurelia_settings');
   // 上游 v3.0.0 新增：Renascent 主题首页 Hero 面板
   const showRenascentHero = adminPanels.includes('renascent_hero');
 
@@ -154,6 +157,7 @@ export default function Themes() {
     { key: 'companion', label: '小鸟与音乐', Icon: Bird, visible: showCompanion },
     { key: 'robes', label: 'Robes 设置', Icon: Bell, visible: showRobes },
     { key: 'glaze', label: 'Glaze 设置', Icon: Palette, visible: showGlaze },
+    { key: 'aurelia', label: 'Aurelia 设置', Icon: Palette, visible: showAurelia },
     { key: 'header', label: '头部按钮', Icon: AppWindow, visible: showHeader },
     { key: 'hero', label: '首页图块', Icon: LayoutGrid, visible: showHero },
     { key: 'rhero', label: '首页 Hero', Icon: LayoutGrid, visible: showRenascentHero },
@@ -164,7 +168,7 @@ export default function Themes() {
   useEffect(() => {
     if (!tabs.find(t => t.key === tab)) setTab('themes');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showProfile, showHeader, showFooter, showHero, showDiscover, showSocial, showJieqi, showCompanion, showRobes, showGlaze, showRenascentHero]);
+  }, [showProfile, showHeader, showFooter, showHero, showDiscover, showSocial, showJieqi, showCompanion, showRobes, showGlaze, showAurelia, showRenascentHero]);
 
   return (
     <div>
@@ -210,6 +214,7 @@ export default function Themes() {
       {tab === 'companion' && showCompanion && <ShanYingCompanionSettings />}
       {tab === 'robes' && showRobes && <RobesNoticeSettings />}
       {tab === 'glaze' && showGlaze && <GlazeSettings />}
+      {tab === 'aurelia' && showAurelia && <AureliaSettings />}
       {tab === 'header'  && showHeader && (
         <FooterIconsEditor
           optionKey="theme_header_buttons"

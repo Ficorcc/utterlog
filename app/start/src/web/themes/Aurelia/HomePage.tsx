@@ -20,6 +20,7 @@ import PostLink from '@/components/blog/PostLink';
 import { randomCoverUrl } from '@/lib/blog-image';
 import { useThemeContext } from '@/lib/theme-context';
 import { PostCardRow } from './PostCard';
+import { aureliaCopy } from '@shared/aurelia-theme';
 import { categoryOf, excerptOf, Icon, postDate, readingTime } from './aurelia-shared';
 
 const SHARE_COLORS = ['var(--accent)', 'var(--accent-2)', 'var(--accent-3)'];
@@ -56,6 +57,7 @@ export default function HomePage({
   [key: string]: unknown;
 }) {
   const ctx = useThemeContext();
+  const copy = aureliaCopy(ctx.options);
   const categories = serverCategories.length ? serverCategories : (ctx.categories || []);
   const stats = serverStats?.post_count ? serverStats : (ctx.archiveStats || {});
   const totalPosts = Number(stats.post_count || 0);
@@ -108,7 +110,7 @@ export default function HomePage({
         {hero ? (
           <>
             <header className="panel__head">
-              <p className="eyebrow"><span>最新一篇</span></p>
+              <p className="eyebrow"><span>{copy.heroLabel}</span></p>
               <div className="chipgroup" aria-hidden="true">
                 <span className="chip is-on">阅读</span>
                 <span className="chip">收藏</span>
@@ -158,7 +160,7 @@ export default function HomePage({
         ) : (
           <>
             <header className="panel__head">
-              <p className="eyebrow"><span>最新一篇</span></p>
+              <p className="eyebrow"><span>{copy.heroLabel}</span></p>
             </header>
             <p className="panel__empty">还没有文章，写下第一篇吧。</p>
           </>

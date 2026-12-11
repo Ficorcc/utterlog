@@ -15,25 +15,35 @@
  */
 
 import { useEffect, useState, type ReactNode } from 'react';
+import { useThemeContext } from '@/lib/theme-context';
 import Header from './Header';
 import Topbar from './Topbar';
 import Footer from './Footer';
 import SearchOverlay from './SearchOverlay';
 import SettingsSheet from './SettingsSheet';
 import NotificationsDrawer from './NotificationsDrawer';
-import { getScroller, useAureliaReveal } from './aurelia-shared';
+import { AURELIA_OPTION_KEYS, normalizeAureliaSurface } from '@shared/aurelia-theme';
+import { getScroller, setAureliaAdminSurface, useAureliaReveal } from './aurelia-shared';
 
-/** 首帧内联脚本：把偏好写到 <html> 上，必须在首屏绘制前执行。 */
-const BOOT_SCRIPT = `try{var p=JSON.parse(localStorage.getItem('aurelia-prefs')||'{}');
+/**
+ * 首帧内联脚本：把偏好写到 <html> 上，必须在首屏绘制前执行。
+ *
+ * surface 的默认值来自后台（customizer 的 aurelia_surface：访客首次进入时
+ * 用哪种质感）—— 访客自己选过就按他选的走，没选过才用后台的默认值。
+ */
+function bootScript(adminSurface: string) {
+  return `try{var p=JSON.parse(localStorage.getItem('aurelia-prefs')||'{}');
 var r=document.documentElement;
 var m=p.theme;if(m!=='light'&&m!=='dark'){m=window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}
 r.setAttribute('data-aurelia-mode',m);
-if(p.surface&&p.surface!=='glass')r.setAttribute('data-surface',p.surface);
+var s=p.surface||'${adminSurface}';
+if(s!=='glass')r.setAttribute('data-surface',s);
 if(p.glass&&p.glass!=='soft')r.setAttribute('data-glass',p.glass);
 if(p.font&&p.font!=='regular')r.setAttribute('data-font',p.font);
 if(p.width&&p.width!=='narrow')r.setAttribute('data-width',p.width);
 if(p.rail==='open')r.setAttribute('data-rail','open');
 }catch(e){}`;
+}
 
 /** 阅读进度条 —— 原主题 theme.js 的 onScroll 段。 */
 function useReadingProgress() {
@@ -78,12 +88,19 @@ function useReadingProgress() {
 }
 
 export default function Layout({ children }: { children: ReactNode }) {
+  const ctx = useThemeContext();
   const progress = useReadingProgress();
   useAureliaReveal();
 
+  // 渲染期就写，不能放 useEffect：子组件（Header）里的 useAureliaPrefs 会先跑
+  // 它的 effect，而子组件的 effect 早于父组件 —— 放 effect 里就晚了，
+  // 首屏按后台默认值、hydration 之后又跳回访客自己的选择。
+  const adminSurface = normalizeAureliaSurface(ctx.options?.[AURELIA_OPTION_KEYS.surface]);
+  setAureliaAdminSurface(adminSurface);
+
   return (
     <div className="blog-shell au-theme">
-      <script dangerouslySetInnerHTML={{ __html: BOOT_SCRIPT }} />
+      <script dangerouslySetInnerHTML={{ __html: bootScript(adminSurface) }} />
       <div className="scene" aria-hidden="true">
         <span className="scene__orb scene__orb--amber" />
         <span className="scene__orb scene__orb--moss" />

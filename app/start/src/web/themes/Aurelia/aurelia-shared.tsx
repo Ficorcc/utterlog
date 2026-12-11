@@ -14,6 +14,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { normalizeAureliaSurface } from '@shared/aurelia-theme';
 
 /* ── 图标库 ───────────────────────────────────────────────────────────
  * 与原主题 inc/icons.php 一一对应：统一 24 网格、1.6px 线宽。
@@ -118,21 +119,39 @@ const DEFAULT_PREFS: AureliaPrefs = {
   rail: 'closed',
 };
 
+/**
+ * 后台配置的默认界面质感 —— 原主题 customizer 的 aurelia_surface
+ * （「访客首次进入时使用哪种质感；访问者可在页面设置里自行切换」）。
+ *
+ * Layout 在渲染时用 ctx.options 写进来：首帧内联脚本与客户端的 effect 共用
+ * 同一个值，否则首屏是后台默认值、hydration 之后又跳回 glass。
+ */
+let adminSurface: AureliaSurface = 'glass';
+
+export function setAureliaAdminSurface(value: unknown) {
+  adminSurface = normalizeAureliaSurface(value);
+}
+
+export function getAureliaAdminSurface(): AureliaSurface {
+  return adminSurface;
+}
+
 export function readAureliaPrefs(): AureliaPrefs {
   try {
     const raw = localStorage.getItem(AURELIA_PREFS_KEY);
-    if (!raw) return { ...DEFAULT_PREFS };
+    if (!raw) return { ...DEFAULT_PREFS, surface: adminSurface };
     const parsed = JSON.parse(raw) as Partial<AureliaPrefs>;
     return {
       theme: parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'auto' ? parsed.theme : DEFAULT_PREFS.theme,
-      surface: parsed.surface === 'paper' ? 'paper' : 'glass',
+      // 访客自己选过的按他选的走；没选过（或旧版本没这个键）用后台默认值。
+      surface: parsed.surface === 'paper' ? 'paper' : parsed.surface === 'glass' ? 'glass' : adminSurface,
       glass: parsed.glass === 'clear' || parsed.glass === 'solid' ? parsed.glass : 'soft',
       font: parsed.font === 'compact' || parsed.font === 'large' ? parsed.font : 'regular',
       width: parsed.width === 'wide' ? 'wide' : 'narrow',
       rail: parsed.rail === 'open' ? 'open' : 'closed',
     };
   } catch {
-    return { ...DEFAULT_PREFS };
+    return { ...DEFAULT_PREFS, surface: adminSurface };
   }
 }
 

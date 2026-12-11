@@ -13,6 +13,7 @@ import { useThemeContext } from '@/lib/theme-context';
 import PageHead from './PageHead';
 import Pager from './Pager';
 import { PostCardTile } from './PostCard';
+import { aureliaCopy } from '@shared/aurelia-theme';
 import { Icon, openAureliaPanel } from './aurelia-shared';
 
 /** 分类筛选条 —— 原主题的 .chipbar。 */
@@ -102,6 +103,7 @@ export default function ArchivePage({
   totalPages?: number;
 }) {
   const ctx = useThemeContext();
+  const copy = aureliaCopy(ctx.options);
   const list = categories.length ? categories : (ctx.categories || []);
   const total = Number(stats?.post_count || ctx.archiveStats?.post_count || 0);
 
@@ -109,8 +111,8 @@ export default function ArchivePage({
     <div className="grid grid--list">
       <PageHead
         eyebrow="文章"
-        title="全部文章"
-        lede={`按时间倒序排列的长期记录 · 共 ${total} 篇`}
+        title={copy.blogTitle}
+        lede={`${copy.blogNote} · 共 ${total} 篇`}
         bar={
           <>
             <CategoryFilter categories={list} />
