@@ -5291,6 +5291,23 @@ html[data-theme='Aurelia'] .moment-card {
 	-webkit-backdrop-filter: blur(18px) saturate(135%);
 }
 
+/* 友链页（应用层默认组件）的行式链接：白底改成玻璃片。 */
+html[data-theme='Aurelia'] .friend-link-row {
+	background: rgba(255, 255, 255, .05);
+	border-color: var(--line-soft);
+	color: var(--ink);
+}
+
+html[data-theme='Aurelia'] .friend-link-row:hover {
+	background: rgba(255, 255, 255, .1);
+	border-color: var(--glass-border);
+}
+
+html[data-theme='Aurelia'] .friend-link-row-list {
+	background: transparent;
+	border-color: transparent;
+}
+
 /* 表格 / 代码块在正文里沿用琉璃令牌（globals 的默认白底会破坏暗色）。 */
 html[data-theme='Aurelia'] .prose :where(.blog-prose) pre {
 	background: rgba(0, 0, 0, .32);
