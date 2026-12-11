@@ -286,8 +286,9 @@ export default function MomentsPage({
   // 列数随视口宽度自适应：<640=1, <960=2, <1280=3, 否则 4
   // Whono 是 900px 双栏壳：正文列可用宽约 620px，两张 250px 卡片刚好放得下；
   // 沿用视口断点会给到 4 列（墙宽 1155px），右侧两列会被裁掉。
+  // Aurelia 是「竖栏 + 内容框」壳，同样按真实可用宽度算（见下方 check）。
   const [cols, setCols] = useState(
-    theme.name === 'Whono' ? 2 : theme.name === 'ShanYing' ? 3 : 4,
+    theme.name === 'Whono' ? 2 : theme.name === 'ShanYing' || theme.name === 'Aurelia' ? 3 : 4,
   );
   // 工具栏滚动避让 footer 用的上移量（footer 进入视口时按可见高度提升 toolbar）
   const [toolbarLift, setToolbarLift] = useState(0);
@@ -328,6 +329,7 @@ export default function MomentsPage({
     // Nebula 主题强制对齐 960px 内容容器，最多 3 列；其他主题按视口断点
     const isNebula = theme?.name === 'Nebula';
     const isWhono = theme?.name === 'Whono';
+    const isAurelia = theme?.name === 'Aurelia';
     const check = () => {
       const w = window.innerWidth;
       setIsMobile(w < 768);
@@ -336,6 +338,18 @@ export default function MomentsPage({
         // 可用宽 = min(视口, 1100 壳宽) - 320 侧栏 - 1 分隔线 - 96(正文左右内边距) - 64(说说页内边距)
         const available = Math.max(0, Math.min(w, 1100) - 320 - 1 - 96 - 64);
         setCols(w < 640 || available < 560 ? 1 : 2);
+        return;
+      }
+      if (isAurelia) {
+        // Aurelia 外壳：左侧竖栏 + 间隙 + 内容框左右内边距 + 滚动条。
+        // 4 列墙宽 1155px 在 1280 视口下放不下（右侧一列会被裁掉），同样按
+        // 真实可用宽度定列数。这里按竖栏**展开态**（258px）算最坏情况 ——
+        // 侧栏展开与否不触发 resize，列数不会跟着重算。
+        // 860px 以下竖栏变成底部横栏，不再占横向空间。
+        const pad = Math.min(40, Math.max(18, w * 0.024));
+        const rail = w < 860 ? 0 : 258 + 16;
+        const available = Math.max(0, w - 36 - rail - 16 - pad * 2 - 15);
+        setCols(w < 640 ? 1 : available >= 1160 ? 4 : available >= 875 ? 3 : available >= 585 ? 2 : 1);
         return;
       }
       if (w < 640) setCols(1);

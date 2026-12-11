@@ -5262,6 +5262,35 @@ html[data-theme='Aurelia'] .friends-client a {
 	color: var(--accent);
 }
 
+/* 说说页（应用层默认组件 MomentsClient）用 --community-* 变量上色，
+   这里接到琉璃令牌上，说说卡片才是玻璃片而不是白卡。 */
+html[data-theme='Aurelia'] {
+	--community-surface: rgba(255, 255, 255, .07);
+	--community-soft: rgba(255, 255, 255, .04);
+	--community-hover: rgba(255, 255, 255, .12);
+	--community-active: rgba(255, 255, 255, .16);
+	--community-border: var(--line);
+	--community-text: var(--ink);
+	--community-muted: var(--ink-3);
+	--community-glass: blur(18px) saturate(135%);
+	--community-on-accent: var(--accent-ink);
+}
+
+html[data-theme='Aurelia'][data-aurelia-mode='light'] {
+	--community-surface: rgba(255, 255, 255, .6);
+	--community-soft: rgba(255, 255, 255, .44);
+	--community-hover: rgba(255, 255, 255, .76);
+	--community-active: rgba(255, 255, 255, .86);
+}
+
+/* 说说卡片：改成圆角玻璃片（应用层写死 2px 直角 + 白底）。 */
+html[data-theme='Aurelia'] .moment-card {
+	border-radius: var(--r-md) !important;
+	border: 1px solid var(--line-soft);
+	backdrop-filter: blur(18px) saturate(135%);
+	-webkit-backdrop-filter: blur(18px) saturate(135%);
+}
+
 /* 表格 / 代码块在正文里沿用琉璃令牌（globals 的默认白底会破坏暗色）。 */
 html[data-theme='Aurelia'] .prose :where(.blog-prose) pre {
 	background: rgba(0, 0, 0, .32);
