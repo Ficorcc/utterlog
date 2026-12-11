@@ -36,7 +36,9 @@ type OnlineVisitor = {
   avatar?: string;
   country?: string;
   country_code?: string;
+  region?: string;
   city?: string;
+  ip_masked?: string;
 };
 
 function flagEmoji(code: string) {
@@ -161,7 +163,7 @@ function FooterPresence() {
               <p className="sy-footer-online-empty">暂无在线访客</p>
             ) : visitors.map((visitor, index) => {
               const name = String(visitor.name || '').trim() || `匿名访客 ${index + 1}`;
-              const place = [...new Set([visitor.country, visitor.city].map((part) => String(part || '').trim()).filter(Boolean))].join(' · ');
+              const place = [...new Set([visitor.region || visitor.country, visitor.city].map((part) => String(part || '').trim()).filter(Boolean))].join(' · ');
               const visitorFlag = flagEmoji(visitor.country_code || '');
               return (
                 <div className="sy-footer-online-visitor" key={visitor.visitor_id || `${name}-${index}`}>
@@ -172,7 +174,11 @@ function FooterPresence() {
                   )}
                   <span className="sy-footer-online-info">
                     <strong>{name}</strong>
-                    <small>{visitorFlag && <span aria-hidden="true">{visitorFlag} </span>}{place || '正在浏览本站'}</small>
+                    <small>
+                      {visitorFlag && <span aria-hidden="true">{visitorFlag} </span>}
+                      {place || '正在浏览本站'}
+                      {visitor.ip_masked && <span className="sy-footer-online-ip"> · {visitor.ip_masked}</span>}
+                    </small>
                   </span>
                   <i className="sy-footer-online-dot" aria-label="在线" />
                 </div>

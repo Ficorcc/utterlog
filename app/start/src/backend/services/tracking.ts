@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { isBotUa } from '../bot-detect';
 import { table } from '../config';
 import { sql } from '../db/client';
-import { exec, nowUnix, one } from '../db/helpers';
+import { exec, many, nowUnix, one } from '../db/helpers';
 import { optionValue } from '../db/options';
 import { lookupGeoIp } from '../geoip';
 import { requestIp } from '../request-ip';
@@ -95,6 +95,15 @@ function maskIp(ip: string) {
     if (parts.length > 1) return `${parts[0]}:${parts[1]}::*`;
   }
   return ip;
+}
+
+/**
+ * 访客头像。走 gravatar.bluecdn.com 镜像 —— 与全站其它地方（评论头像、邮件
+ * 模板）一致，国内直连 gravatar.com 会卡住。
+ */
+function gravatar(email: string, size = 64) {
+  const normalized = email.trim().toLowerCase();
+  return normalized ? `https://gravatar.bluecdn.com/avatar/${createHash('md5').update(normalized).digest('hex')}?s=${size}&d=mp` : '';
 }
 
 function parseUa(ua: string) {
@@ -302,20 +311,78 @@ export async function trackDuration(request: Request, input: Record<string, unkn
 }
 
 /**
- * 页脚的「N 人在线」。
+ * 页脚的「当前在线」明细。
  *
- * 只回人数。原来还逐个反查访客身份（按 visitor_id / IP 去 comments 表找昵称和
- * 邮箱）再查一次 access_logs 拿归属地，拼成明细列表给前台弹层展示 —— 那等于
- * 把每个在线访客的昵称、脱敏 IP、所在城市、**当前正在看哪一页**都公开给所有人。
- * 前台已经不展示明细，这些查询（每位访客 2-3 条 SQL）也一并省掉。
+ * 2026-08-12 那次重构（页脚在线访客只留人数）把这个接口改成了永远返回空数组，
+ * 而 ShanYing 主题的弹层 UI 一直在等这份数据 → 面板里永远是「0 人 / 暂无在线
+ * 访客」，底部的「N 人在线」却是有数的，两边对不上。2026-12-11 按站点主人要求
+ * 恢复明细。
  *
- * online 字段保留成空数组，是为了老前端拿到 d.online 时不会炸。
+ * 对外公开的字段只有：昵称（评论表能对上就显示昵称，否则匿名访客）、头像
+ * （gravatar）、属地（国家 / 城市）、脱敏 IP。**不返回访客当前正在看的页面**，
+ * 完整 IP 也不外发 —— 那是原始地址。
+ *
+ * 身份与属地都按批查（3 条 SQL 拿全部在线访客），而不是每人 2-3 条。
  */
 export async function publicOnlineVisitors() {
   const enabled = !['0', 'false'].includes((await optionValue('show_online_visitors', '1')).toLowerCase());
   if (!enabled) return { count: 0, online: [], enabled: false };
   const keys = await ephemeral.scan('online:');
-  return { count: keys.length, online: [], enabled: true };
+  const raw = (await Promise.all(keys.map(async (key) => {
+    try { return JSON.parse(await ephemeral.get(key) || '{}') as Record<string, unknown>; } catch { return null; }
+  }))).filter(Boolean) as Record<string, unknown>[];
+  if (!raw.length) return { count: 0, online: [], enabled: true };
+
+  const visitorIds = [...new Set(raw.map((item) => String(item.visitor_id || '')).filter(Boolean))];
+  const ips = [...new Set(raw.map((item) => String(item.ip || '')).filter(Boolean))];
+
+  const [namedByVisitor, namedByIp, geoRows] = await Promise.all([
+    visitorIds.length
+      ? many<{ visitor_id: string; author_name: string; author_email: string }>(
+        `select distinct on (visitor_id) visitor_id, author_name, coalesce(author_email,'') as author_email
+         from ${table('comments')} where visitor_id = any($1::text[]) and visitor_id != ''
+         order by visitor_id, created_at desc, id desc`, [visitorIds],
+      ).catch(() => [])
+      : Promise.resolve([]),
+    ips.length
+      ? many<{ author_ip: string; author_name: string; author_email: string }>(
+        `select distinct on (author_ip) author_ip::text as author_ip, author_name, coalesce(author_email,'') as author_email
+         from ${table('comments')} where author_ip = any($1::inet[]) and author_ip is not null
+         order by author_ip, created_at desc, id desc`, [ips],
+      ).catch(() => [])
+      : Promise.resolve([]),
+    ips.length
+      ? many<{ ip: string; country: string; country_code: string; region: string; city: string }>(
+        `select distinct on (ip) ip, coalesce(country_name,'') as country, coalesce(country,'') as country_code,
+                coalesce(region,'') as region, coalesce(city,'') as city
+         from ${table('access_logs')} where ip = any($1::text[]) and coalesce(country,'') != ''
+         order by ip, created_at desc, id desc`, [ips],
+      ).catch(() => [])
+      : Promise.resolve([]),
+  ]);
+
+  const nameByVisitor = new Map(namedByVisitor.map((row) => [String(row.visitor_id || ''), row]));
+  const nameByIp = new Map(namedByIp.map((row) => [String(row.author_ip || '').split('/')[0], row]));
+  const geoByIp = new Map(geoRows.map((row) => [String(row.ip || ''), row]));
+
+  const online = raw.map((item) => {
+    const visitorId = String(item.visitor_id || '');
+    const ip = String(item.ip || '');
+    const comment = (visitorId ? nameByVisitor.get(visitorId) : null) || (ip ? nameByIp.get(ip) : null);
+    const geo = ip ? geoByIp.get(ip) : null;
+    return {
+      visitor_id: visitorId,
+      ts: Number(item.ts || 0),
+      ip_masked: ip ? maskIp(ip) : '',
+      name: comment?.author_name || '',
+      avatar: comment?.author_email ? gravatar(comment.author_email, 64) : '',
+      country: geo?.country || '',
+      country_code: geo?.country_code || String(item.country_code || ''),
+      region: geo?.region || '',
+      city: geo?.city || String(item.city || ''),
+    };
+  });
+  return { count: online.length, online, enabled: true };
 }
 
 /** Public footer summary: count plus coarse location, without visitor identities or IPs. */
