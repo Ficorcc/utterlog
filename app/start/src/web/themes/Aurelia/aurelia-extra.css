@@ -89,6 +89,28 @@ html[data-theme='Aurelia'] .topbar__brand {
 	flex: 1 1 auto;
 }
 
+/* 顶栏吸顶后的遮罩：上游只有 32% 的底色 + 10px 模糊，正文滑到下面时
+   文字会跟搜索框、登录按钮叠在一起（评论区尤其明显）。这里加深一档。 */
+html[data-theme='Aurelia'] .topbar.is-stuck::before {
+	background: linear-gradient(
+		180deg,
+		color-mix(in srgb, var(--bg-2) 82%, transparent),
+		color-mix(in srgb, var(--bg-2) 52%, transparent) 74%,
+		transparent
+	);
+	backdrop-filter: blur(18px) saturate(140%);
+	-webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+html[data-theme='Aurelia'][data-aurelia-mode='light'] .topbar.is-stuck::before {
+	background: linear-gradient(
+		180deg,
+		color-mix(in srgb, var(--bg-2) 92%, transparent),
+		color-mix(in srgb, var(--bg-2) 66%, transparent) 74%,
+		transparent
+	);
+}
+
 html[data-theme='Aurelia'] .topbar__login {
 	flex: 0 0 auto;
 }
@@ -138,10 +160,8 @@ html[data-theme='Aurelia'] .prose :where(.blog-prose) > :where(*) :first-child {
 	margin-top: 0;
 }
 
-/* 正文里的 p 默认不带 margin（间距统一由上面的兄弟规则给）。 */
-html[data-theme='Aurelia'] .prose :where(.blog-prose) > :where(p) {
-	margin: 0;
-}
+/* 正文里的 p 在琉璃里不额外带 margin —— 段落间距统一由上面的「相邻兄弟」
+   规则给出（application 层的 preflight 也把 p 的 margin 清零了）。 */
 
 /* 正文内的图片在琉璃里是圆角玻璃片，不是直角。 */
 html[data-theme='Aurelia'] .prose :where(.blog-prose) img {
