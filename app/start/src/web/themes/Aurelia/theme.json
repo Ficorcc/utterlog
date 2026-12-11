@@ -1,7 +1,7 @@
 {
   "id": "Aurelia",
   "name": "Aurelia · 琉璃",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "移植自 WordPress 主题「Aurelia」（作者 LobsterAI，GPL-2.0）：磨砂玻璃竖向导航 + 双行站名顶栏、首页四版块（最新一篇 Hero / 分类占比环形图 / 最近更新 / 更新节奏柱图）、文章头卡 + 相邻文章 + 评论区、归档分类标签列表页、404、通知抽屉、页面设置面板（质感 / 明暗 / 玻璃强度 / 字号 / 栏宽）、搜索浮层（热门标签 + 近期搜索 + 即时检索）、滚动进度条、回到顶部、进场 reveal 动效。",
   "author": "LobsterAI（Aurelia 原作） / Utterlog 移植",
   "license": "GPL-2.0",
