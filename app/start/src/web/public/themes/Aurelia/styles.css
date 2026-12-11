@@ -5235,6 +5235,28 @@ html[data-theme='Aurelia'] .rail__signature-text {
 	white-space: nowrap;
 }
 
+/* 侧栏导航区：菜单项多的时候（本站 header 菜单有 8 项）内容会高过侧栏，
+   侧栏高度是写死的 calc(100vh - 2*shell-pad)，多出来的部分会盖住底部的
+   通知 / 日夜模式按钮。展开态下标签是静态定位（不是 hover 气泡），
+   可以安全地给导航区开滚动。
+   收起态不加 —— 那里 .rail__label 是伸出侧栏的 hover 气泡，
+   overflow 一收就会被裁掉。 */
+html[data-theme='Aurelia'][data-rail='open'] .rail__nav {
+	overflow-y: auto;
+	overflow-x: hidden;
+	scrollbar-width: thin;
+	scrollbar-color: var(--ink-4) transparent;
+}
+
+html[data-theme='Aurelia'][data-rail='open'] .rail__nav::-webkit-scrollbar {
+	width: 4px;
+}
+
+html[data-theme='Aurelia'][data-rail='open'] .rail__nav::-webkit-scrollbar-thumb {
+	background: var(--ink-4);
+	border-radius: 2px;
+}
+
 /* 应用层共享的页面标题（.blog-page-title）在琉璃里是白底横条，
    改成玻璃条。 */
 html[data-theme='Aurelia'] .blog-page-title {
