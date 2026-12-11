@@ -156,15 +156,18 @@ export default function AureliaSettings() {
       for (const item of items) {
         const url = item.url.trim();
         const key = url.replace(/\/+$/, '');
+        const existing = byUrl.get(key);
+        // 站内已存在的友链：保留它原本的启用状态和分组。
+        // 列表接口对登录用户不按 status 过滤，会把「已停用」的友链一起带出来 ——
+        // 一律写 status:1 会把停用的友链重新启用；文本框里没写标签时也不要改回 default。
         const payload = {
           name: item.name,
           url,
           description: item.desc,
           logo: item.avatar,
-          group_name: item.tags[0] || 'default',
-          status: 1,
+          group_name: item.tags[0] || (existing ? String(existing.group_name || 'default') : 'default'),
+          status: existing ? Number(existing.status ?? 1) : 1,
         };
-        const existing = byUrl.get(key);
         if (existing?.id) {
           await linksApi.update(existing.id, payload);
           updated += 1;
@@ -304,7 +307,7 @@ export default function AureliaSettings() {
         <p className="mb-0 mt-1.5 text-xs leading-relaxed text-muted-foreground">
           每行一条：<code>名称 | 链接 | 描述 | 头像地址 | 标签</code>（用竖线分隔，空项留空即可；<code>#</code> 开头的行当注释忽略）。
           这里的列表与站内「友链」是同一份数据 —— 点「保存到站内友链」会按链接匹配更新或新增站内条目，
-          不会删除站内已有的链接。
+          不会删除站内已有的链接，已停用的友链也会保持停用。
         </p>
         <div className="mt-5 grid max-w-3xl gap-3 border-t border-border pt-4">
           <Textarea
