@@ -159,7 +159,10 @@ export function InputRow({ label, hint, type = 'text', placeholder, register, la
       {type === 'range' ? (
         <input type="range" className="h-2 w-full cursor-pointer accent-primary" {...(register || {})} />
       ) : (
-        <Input type={type} placeholder={placeholder} {...(register || {})} />
+        // autoComplete 关掉：设置页这些输入框（网关地址、共享密钥、API Key…）常被浏览器
+        // 自动填充误填 —— 曾把登录邮箱、密码写进「网关地址 / 共享密钥」并保存进数据库。
+        // password 类型用 new-password，浏览器才不会拿已存密码来填、也不会把新值存进去。
+        <Input type={type} placeholder={placeholder} {...(register || {})} autoComplete={type === 'password' ? 'new-password' : 'off'} />
       )}
     </Row>
   );
