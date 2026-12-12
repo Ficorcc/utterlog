@@ -8,6 +8,7 @@ import {
   isCommentReplyOptedOut,
 } from '../email/comment-reply-unsubscribe';
 import { storeUploadedBytes } from '../media/storage';
+import { secretMatches } from '../system/secret';
 import { siteTotalViews } from '../services/analytics';
 import { commentPagePath } from '../services/guestbook';
 import { commentReplyEmail, emailSite } from '../email/templates';
@@ -166,7 +167,13 @@ export class TelegramServiceError extends Error {
 
 export async function processTelegramWebhookRequest(request: Request) {
   const secret = (await optionValue('telegram_webhook_secret', '')).trim();
-  if (secret && request.headers.get('x-telegram-bot-api-secret-token') !== secret) {
+  // 没配密钥 = 拒绝，不是「没配就放行」。
+  // 以前是 `if (secret && ...)` —— 密钥为空时整个判断被短路跳过，于是任何
+  // 人 POST 一下就能改评论状态、往站点里塞消息。
+  if (!secret) {
+    throw new TelegramServiceError(503, 'NOT_CONFIGURED', 'Telegram 回调未配置密钥，已拒绝接收');
+  }
+  if (!secretMatches(secret, String(request.headers.get('x-telegram-bot-api-secret-token') || '').trim())) {
     throw new TelegramServiceError(403, 'FORBIDDEN', 'Invalid Telegram webhook secret');
   }
   const botToken = (await optionValue('telegram_bot_token', '')).trim();

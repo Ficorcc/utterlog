@@ -114,6 +114,7 @@ const TAB_FIELDS: Record<string, string[]> = {
     'github_access_token',
     'google_maps_api_key', 'amap_api_key', 'tencent_maps_api_key',
     'tinypng_api_key',
+    'federation_webhook_secret',
     'ip_geo_provider',
   ],
 };
@@ -313,6 +314,9 @@ export default function SettingsPage() {
         amap_api_key: s.amap_api_key || '',
         tencent_maps_api_key: s.tencent_maps_api_key || '',
         tinypng_api_key: s.tinypng_api_key || '',
+        // 联邦回调的共享密钥：留空 = 回调关闭（收到请求直接拒）。填了之后
+        // 对方要用同一个值放在 x-utterlog-webhook-secret 头里。
+        federation_webhook_secret: s.federation_webhook_secret || '',
         ip_geo_provider: s.ip_geo_provider || 'ipx',
         // S3/R2
         s3_endpoint: s.s3_endpoint || '',

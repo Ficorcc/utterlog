@@ -231,6 +231,8 @@ async function runCoreMigrations(sql: TransactionSql, fresh: boolean) {
   await sql.unsafe(`alter table ${table('users')} add column if not exists totp_secret varchar(64) default ''`);
   await sql.unsafe(`alter table ${table('users')} add column if not exists totp_enabled boolean default false`);
   await sql.unsafe(`alter table ${table('users')} add column if not exists totp_backup_codes text default ''`);
+  // 令牌版本：登出 / 改密码 / 找回密码重置时 +1，之前签发的令牌全部作废。
+  await sql.unsafe(`alter table ${table('users')} add column if not exists token_version integer not null default 0`);
   await sql.unsafe(`alter table ${table('media')} add column if not exists exif_data text default ''`);
   await sql.unsafe(`alter table ${table('comments')} add column if not exists is_ai_reply boolean not null default false`);
   // 「设为精选」的时刻：featured 只是个开关，updated_at 又会被任意编辑刷新，

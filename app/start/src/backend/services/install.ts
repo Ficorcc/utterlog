@@ -5,6 +5,7 @@ import { config, table } from '../config';
 import { dbReady as databaseReady, POSTGRES_MAJOR, sql, tableExists } from '../db/client';
 import { nowUnix } from '../db/helpers';
 import { appVersion } from '../system/metrics';
+import { generateSecret } from '../system/secret';
 
 export class InstallServiceError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -248,6 +249,10 @@ export async function finishInstallation(input: unknown, headerToken = '', ready
     }
     const now = nowUnix();
     const entries: Record<string, string> = { install_completed: '1', installed_at: String(now) };
+    // 联邦回调的共享密钥：新装站点直接生成一把。留空的话回调是关着的
+    // （收到请求直接拒），站点主人可以在「设置 → 第三方服务 → 联邦」里
+    // 看到并复制给联邦对端。
+    entries.federation_webhook_secret = generateSecret();
     if (body.site_title) entries.site_title = body.site_title;
     if (body.site_url) entries.site_url = body.site_url.replace(/\/+$/, '');
     const description = body.site_description || body.description;

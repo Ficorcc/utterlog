@@ -30,11 +30,12 @@ export type AuthUserRow = {
   totp_enabled?: boolean;
   utterlog_id?: string | null;
   utterlog_avatar?: string | null;
+  token_version?: number;
 };
 
 export const authUserColumns = `id, username, email, password, nickname, avatar, bio, url, role, status,
   coalesce(totp_enabled, false) as totp_enabled, coalesce(utterlog_id, '') as utterlog_id,
-  coalesce(utterlog_avatar, '') as utterlog_avatar`;
+  coalesce(utterlog_avatar, '') as utterlog_avatar, coalesce(token_version, 0) as token_version`;
 
 const loginSchema = z.object({
   email: z.string().trim().min(1).max(320),
@@ -130,15 +131,16 @@ export async function issueAuthSession(user: AuthUserRow) {
 }
 
 export async function issueAuthTokens(user: AuthUserRow) {
+  const tokenVersion = Number(user.token_version || 0);
   const access = await signAccessToken(user.id, {
     username: user.username,
     email: user.email,
     role: user.role,
     nickname: user.nickname || user.username,
-  });
+  }, tokenVersion);
   return {
     access_token: access.token,
-    refresh_token: await signRefreshToken(user.id),
+    refresh_token: await signRefreshToken(user.id, tokenVersion),
     expires_in: 86400,
     expires_at: access.expiresAt,
     token_type: 'Bearer',
@@ -166,13 +168,33 @@ export async function refreshAuthTokens(input: unknown) {
   const parsed = refreshSchema.safeParse(input);
   if (!parsed.success) throw new AuthServiceError(400, 'VALIDATION_ERROR', 'refresh_token 不能为空');
   try {
-    const { userId } = await verifyRefreshToken(parsed.data.refresh_token);
+    const { userId, tokenVersion } = await verifyRefreshToken(parsed.data.refresh_token);
     const user = await one<AuthUserRow>(`select ${authUserColumns} from ${table('users')} where id = $1`, [userId]);
     if (!user || user.status !== 'active') throw new Error('inactive user');
+    // 令牌版本对不上 = 这把 refresh token 已经作废（登出 / 改密码后签发的，
+    // 拿旧 refresh token 来换新 access token 的路被堵死）。
+    if (Number(user.token_version || 0) !== Number(tokenVersion || 0)) throw new Error('revoked token');
     return issueAuthTokens(user);
   } catch {
     throw new AuthServiceError(401, 'UNAUTHORIZED', 'Refresh Token 无效');
   }
+}
+
+/**
+ * 登出：把令牌版本 +1，这个账号之前签发的所有令牌（access 和 refresh 都算）
+ * 立刻作废。
+ *
+ * 以前登出只做两件事：前端清掉本地令牌 + 服务端校验一下令牌是有效的 —— 但
+ * 令牌本身继续有效。refresh token 有 30 天有效期，登出之后照样能拿它换出
+ * 新的 access token，「登出」只是个界面动作，别人捡到 token 就能继续用。
+ */
+export async function logoutSession(request: Request) {
+  const { userId } = await requireAuthenticatedSession(request);
+  await many(
+    `update ${table('users')} set token_version = coalesce(token_version, 0) + 1, updated_at = $1 where id = $2`,
+    [nowUnix(), userId],
+  );
+  return null;
 }
 
 export async function authenticatedUser(request: Request) {
@@ -246,7 +268,12 @@ export async function changePassword(request: Request, input: unknown) {
   }
   const newPassword = String(body.new_password || body.newPassword || '');
   const hash = await Bun.password.hash(newPassword, { algorithm: 'bcrypt' });
-  await many(`update ${table('users')} set password = $1, updated_at = extract(epoch from now())::bigint where id = $2`, [hash, user.id]);
+  // 改密码 = 令牌版本 +1：改完密码，之前所有设备上的登录状态全部作废。
+  await many(
+    `update ${table('users')} set password = $1, token_version = coalesce(token_version, 0) + 1,
+     updated_at = extract(epoch from now())::bigint where id = $2`,
+    [hash, user.id],
+  );
   await ephemeral.del(`email_code:${userId}`);
   return null;
 }
@@ -298,8 +325,10 @@ export async function resetPassword(input: unknown) {
   if (!user) throw new AuthServiceError(401, 'UNAUTHORIZED', '重置令牌无效或已过期');
   const password = String(body.password || body.new_password || body.newPassword || '');
   const hash = await Bun.password.hash(password, { algorithm: 'bcrypt' });
+  // 找回密码重置 = 令牌版本 +1：重置之前签发的令牌全部作废。
   await many(
-    `update ${table('users')} set password = $1, reset_token = '', reset_token_expires_at = 0, updated_at = $2 where id = $3`,
+    `update ${table('users')} set password = $1, reset_token = '', reset_token_expires_at = 0,
+     token_version = coalesce(token_version, 0) + 1, updated_at = $2 where id = $3`,
     [hash, nowUnix(), user.id],
   );
   return null;

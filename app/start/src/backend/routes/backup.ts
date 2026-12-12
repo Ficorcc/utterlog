@@ -237,12 +237,22 @@ async function syncBackupToCloud(backup: Awaited<ReturnType<typeof createBackupA
 async function createConfiguredBackup() {
   return withBackupLock(async () => {
     const destination = await configuredBackupDestination();
-    const backup = await createBackupArchive({ includeUploads: destination === 'local' });
+    // 附件（uploads）要不要打进备份，取决于**附件本身存在哪**，而不是备份传到哪。
+    //
+    // 以前是按「备份目的地」判断的：备份传到云端就不带附件。但附件是存在服务器
+    // 本地磁盘上的（UPLOAD_DIR），数据库里每条媒体记录都指向 /uploads/... ——
+    // 这份备份一旦恢复到别处（或磁盘丢了），文章、评论都回来了，图片却一张都
+    // 没有，而且**没有任何报错**：数据库正常、页面正常，只是图全 404。
+    //
+    // 所以判据改成「本地磁盘上有没有附件」：有就一定要打进备份（备份传到哪
+    // 不影响），没有说明附件在 S3/R2 上，本来就不在磁盘里，也没什么可打的。
+    const uploadsOnDisk = dirSize(config.uploadDir) > 0;
+    const backup = await createBackupArchive({ includeUploads: uploadsOnDisk });
     if (destination === 's3' || destination === 'r2') {
       const cloud = await syncBackupToCloud(backup, destination);
-      return { ...backup, destination, cloud };
+      return { ...backup, destination, cloud, uploads_included: uploadsOnDisk };
     }
-    return { ...backup, destination };
+    return { ...backup, destination, uploads_included: uploadsOnDisk };
   });
 }
 
@@ -316,8 +326,11 @@ export async function backupStatsPayload() {
   const backups = readdirSync(backupDir).filter((name) => name.endsWith('.zip'));
   const uploadsBytes = dirSize(config.uploadDir);
   const contentBytes = dirSize(config.contentDir);
+  // 附件存哪：local = 磁盘上（备份必须带上）；s3 / r2 = 对象存储里（不必重复打包）
+  const media = await storageSettings().catch(() => null);
   return { db_size: dbSize?.size || '', uploads_size: formatBytes(uploadsBytes), uploads_bytes: uploadsBytes,
-    content_size: formatBytes(contentBytes), content_bytes: contentBytes, backup_count: backups.length };
+    content_size: formatBytes(contentBytes), content_bytes: contentBytes, backup_count: backups.length,
+    media_driver: media?.driver || 'local' };
 }
 
 export async function backupListPayload() {
@@ -384,12 +397,14 @@ async function restoreBackup(uploaded: File) {
     }
     const files = await stageRestoreFiles(workDir, entries);
     let publishedTransaction: string | undefined;
+    let emptiedTables: string[] = [];
     try {
       if (dump === undefined) {
         files.publish();
       } else {
         await sql.begin(async (tx) => {
-          await restoreDatabase(tx, dump);
+          const outcome = await restoreDatabase(tx, dump);
+          emptiedTables = outcome.emptied;
           const [{ id }] = await tx<{ id: string }[]>`select pg_current_xact_id()::text as id`;
           files.publish();
           publishedTransaction = id;
@@ -404,7 +419,7 @@ async function restoreBackup(uploaded: File) {
         const status = outcome[0]?.status;
         if (status === 'committed') {
           await files.cleanup();
-          return { restored: true, db_restored: true, files: entries.length };
+          return { restored: true, db_restored: true, files: entries.length, emptied_tables: emptiedTables };
         }
         if (status !== 'aborted') {
           console.error('Backup restore commit result unknown:', transactionId, files.workDirs, error);
@@ -420,7 +435,12 @@ async function restoreBackup(uploaded: File) {
       throw error;
     }
     await files.cleanup();
-    return { restored: true, db_restored: dump !== undefined, files: entries.length };
+    // emptied_tables：备份里没有、恢复时被一起清空的表。如实报出来 —— 恢复
+    // 就是「回到备份时点」，这些表不再保留恢复前的新数据，但要知道清了什么。
+    if (emptiedTables.length) {
+      console.log('Backup restore emptied tables absent from the backup:', emptiedTables.join(', '));
+    }
+    return { restored: true, db_restored: dump !== undefined, files: entries.length, emptied_tables: emptiedTables };
   } catch (error) {
     if (error instanceof BackupServiceError) throw error;
     console.error('Backup restore failed:', error);

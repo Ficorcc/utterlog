@@ -1595,6 +1595,7 @@ CREATE TABLE public.ul_users (
     totp_backup_codes text DEFAULT ''::text,
     reset_token character varying(64) DEFAULT ''::character varying,
     reset_token_expires_at bigint DEFAULT 0,
+    token_version integer DEFAULT 0 NOT NULL,
     utterlog_id character varying(100) DEFAULT ''::character varying,
     utterlog_avatar character varying(500) DEFAULT ''::character varying
 );

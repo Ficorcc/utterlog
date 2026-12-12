@@ -13,14 +13,17 @@ interface User {
   bio?: string;
 }
 
-function syncAuthCookie(token: string | null) {
-  if (typeof document === 'undefined') return;
-  if (!token) {
-    document.cookie = 'utterlog_access_token=; Path=/; Max-Age=0; SameSite=Lax';
-    return;
-  }
-  document.cookie = `utterlog_access_token=${encodeURIComponent(token)}; Path=/; Max-Age=86400; SameSite=Lax`;
-}
+// 令牌只放在 localStorage 里，不再往 document.cookie 抄一份。
+//
+// 以前会写一个 utterlog_access_token 的 Cookie —— 没有 HttpOnly、没有 Secure，
+// 任何一段同源脚本都能读到。但服务端从头到尾没读过这个 Cookie（全仓库只有
+// 这两处写、没有一处读），所以它纯粹是多开了一条泄露路径：XSS 或者同域下的
+// 别的脚本，拿到 Cookie 就能直接读出令牌。去掉它不损失任何功能。
+//
+// 令牌本身在 localStorage 里仍然能被 XSS 读到 —— 彻底解决要换成 HttpOnly
+// 会话 Cookie，那会牵动整套鉴权（CSRF、跨标签页同步、前台与后台共站）。
+// 现在这一层由「服务端吊销」兜底：登出、改密码之后，令牌版本 +1，
+// 之前签发的令牌全部作废（见 backend/services/auth.ts 的 logoutSession）。
 
 interface AuthState {
   user: User | null;
@@ -65,7 +68,6 @@ export const useAuthStore = create<AuthState>()(
           }
 
           const { user, access_token, refresh_token } = data;
-          syncAuthCookie(access_token);
           set({
             user,
             accessToken: access_token,
@@ -87,7 +89,6 @@ export const useAuthStore = create<AuthState>()(
         try {
           const response: any = await authApi.validate2FA(pending2FA, code);
           const { user, access_token, refresh_token } = response.data;
-          syncAuthCookie(access_token);
           set({
             user,
             accessToken: access_token,
@@ -107,7 +108,6 @@ export const useAuthStore = create<AuthState>()(
       },
 
       clearSession: () => {
-        syncAuthCookie(null);
         set({
           user: null,
           accessToken: null,
@@ -119,17 +119,17 @@ export const useAuthStore = create<AuthState>()(
       },
 
       logout: () => {
+        // 服务端会把这个账号的令牌版本 +1，之前签发的令牌全部作废 ——
+        // 包括别的设备上还没退的那几把。
         authApi.logout().catch(() => {});
         get().clearSession();
       },
 
       setAccessToken: (token: string) => {
-        syncAuthCookie(token);
         set({ accessToken: token });
       },
 
       setTokens: (accessToken: string, refreshToken: string) => {
-        syncAuthCookie(accessToken);
         set({ accessToken, refreshToken });
       },
 
@@ -138,7 +138,6 @@ export const useAuthStore = create<AuthState>()(
       },
 
       setAuth: (user: User, accessToken: string, refreshToken?: string) => {
-        syncAuthCookie(accessToken);
         set({ user, accessToken, refreshToken: refreshToken ?? null, isAuthenticated: true });
       },
 
@@ -155,7 +154,6 @@ export const useAuthStore = create<AuthState>()(
           // Network error / other = backend unreachable, keep auth state
           const status = err?.response?.status;
           if (status === 401 || status === 403) {
-            syncAuthCookie(null);
             set({ user: null, accessToken: null, refreshToken: null, isAuthenticated: false });
             return false;
           }
@@ -187,10 +185,8 @@ if (typeof window !== 'undefined') {
     try {
       const parsed = e.newValue ? JSON.parse(e.newValue)?.state : null;
       if (!parsed || !parsed.accessToken) {
-        syncAuthCookie(null);
         useAuthStore.setState({ user: null, accessToken: null, refreshToken: null, isAuthenticated: false });
       } else {
-        syncAuthCookie(parsed.accessToken ?? null);
         useAuthStore.setState({
           user: parsed.user ?? null,
           accessToken: parsed.accessToken ?? null,
@@ -199,7 +195,6 @@ if (typeof window !== 'undefined') {
         });
       }
     } catch {
-      syncAuthCookie(null);
       useAuthStore.setState({ user: null, accessToken: null, refreshToken: null, isAuthenticated: false });
     }
   });

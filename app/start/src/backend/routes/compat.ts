@@ -14,6 +14,7 @@ import { findFeedIcon, refreshFeedIcons } from '../services/feed-icons';
 import { assertPublicHttpUrl, normalizePublicHttpUrl } from '../http/public-url';
 import { ephemeral } from '../store/ephemeral';
 import { appVersion } from '../system/metrics';
+import { secretMatches } from '../system/secret';
 import { runSyncFinishWorker } from '../sync/worker';
 import { sendFollowTelegram } from '../telegram';
 import { sendFollowWechat } from '../wechat';
@@ -2523,7 +2524,17 @@ export async function createFederatedComment(input: Record<string, unknown>) {
 
 export async function receiveFederationWebhook(input: Record<string, unknown>, providedSecret = '') {
   const secret = (await optionValue('federation_webhook_secret', '')).trim();
-  if (secret && providedSecret !== secret) throw new FederationServiceError(403, 'FORBIDDEN', 'Invalid federation webhook secret');
+  // 没配密钥 = 拒绝，不是「没配就放行」。
+  //
+  // 以前是 `if (secret && providedSecret !== secret)` —— 密钥为空时整个判断
+  // 被短路跳过，于是任何人 POST 一下就能往站长的通知列表里塞东西（联邦通知
+  // 内容由对方随意构造），而且函数永远返回「已收到」。
+  if (!secret) {
+    throw new FederationServiceError(503, 'NOT_CONFIGURED', '联邦回调未配置密钥，已拒绝接收');
+  }
+  if (!secretMatches(secret, String(providedSecret || '').trim())) {
+    throw new FederationServiceError(403, 'FORBIDDEN', 'Invalid federation webhook secret');
+  }
   await createNotification({
     type: 'federation',
     title: String(input.title || input.type || '联邦通知'),

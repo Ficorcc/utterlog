@@ -1,12 +1,13 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { authenticatedUser } from '@backend/services/auth';
+import { logoutSession } from '@backend/services/auth';
 import { apiOk, withAuthService } from '../../../../server/http';
 
 export const Route = createFileRoute('/api/v1/auth/logout')({
   server: {
     handlers: {
       POST: ({ request }) => withAuthService(async () => {
-        await authenticatedUser(request);
+        // 真的吊销：令牌版本 +1，这个账号签发过的令牌全部作废。
+        await logoutSession(request);
         return apiOk(null);
       }),
     },

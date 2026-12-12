@@ -131,7 +131,13 @@ export default function ToolsPage({ initialTab = 'wp-sync' }: { initialTab?: Too
     fd.append('file', importFile);
     try {
       const r: any = await api.post('/backup/import', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-      toast.success(t('admin.tools.toast.restoreSuccess', '恢复成功！数据库：{db}, 文件：{files}', { db: r.data?.db_restored ? '✓' : '✗', files: r.data?.files || 0 }));
+      const emptied: string[] = Array.isArray(r.data?.emptied_tables) ? r.data.emptied_tables : [];
+      toast.success(
+        t('admin.tools.toast.restoreSuccess', '恢复成功！数据库：{db}, 文件：{files}', { db: r.data?.db_restored ? '✓' : '✗', files: r.data?.files || 0 })
+        + (emptied.length
+          ? t('admin.tools.toast.restoreEmptied', '（备份里没有的 {n} 张表已一并清空，回到备份时点：{tables}）', { n: emptied.length, tables: emptied.join('、') })
+          : ''),
+      );
       setImportFile(null);
       fetchBackupData();
     } catch (e: any) {
@@ -284,8 +290,11 @@ export default function ToolsPage({ initialTab = 'wp-sync' }: { initialTab?: Too
 
           <p className="mb-4 text-xs text-muted-foreground">
             {t('admin.tools.backup.includes', '备份包含：数据库完整导出{uploads}。{cloudNote}导入时自动恢复。', {
-              uploads: backupDest === 'local' ? t('admin.tools.backup.localUploads', ' + 本地附件') : '',
-              cloudNote: backupDest !== 'local' ? t('admin.tools.backup.cloudNote', '附件已存储在云端，无需重复备份。') : '',
+              // 附件在不在备份里，取决于**附件存在哪**（本地磁盘 vs 对象存储），
+              // 与备份自己传到哪无关 —— 附件在磁盘上就一定要带上，否则恢复到
+              // 别处之后文章评论都回来了，图片却一张都没有。
+              uploads: (stats?.media_driver || 'local') === 'local' ? t('admin.tools.backup.localUploads', ' + 本地附件') : '',
+              cloudNote: (stats?.media_driver || 'local') !== 'local' ? t('admin.tools.backup.cloudNote', '附件已存储在云端，无需重复备份。') : '',
             })}
           </p>
 

@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { optionValue } from '@backend/db/options';
 import { processWechatInbound, type WechatInboundMessage, WechatServiceError } from '@backend/routes/wechat';
+import { secretMatches } from '@backend/system/secret';
 import { apiFail, apiOk } from '../../../../server/http';
 
 /**
@@ -19,7 +20,14 @@ export function createWechatInboundHandler(
     try {
       const secret = (await resolveToken()).trim();
       const provided = String(request.headers.get('x-wechat-token') || '').trim();
-      if (secret && provided !== secret) {
+      // 没配密钥 = 拒绝，不是「没配就放行」。
+      // 以前是 `if (secret && provided !== secret)` —— 密钥为空时整个判断被短路
+      // 跳过，于是任何人 POST 一下就能发文章、把任意网址的图片下载进媒体库、
+      // 还能通过网关给站长发消息。
+      if (!secret) {
+        return apiFail(503, 'NOT_CONFIGURED', '微信回调未配置密钥，已拒绝接收');
+      }
+      if (!secretMatches(secret, provided)) {
         return apiFail(403, 'FORBIDDEN', 'Invalid WeChat gateway token');
       }
       const body = await request.json().catch(() => ({})) as WechatInboundMessage;

@@ -10,7 +10,7 @@
 
 import { useMemo } from 'react';
 import type { UseFormRegister, UseFormWatch } from 'react-hook-form';
-import { GitBranch, Globe, LocateFixed, Map, MapPin, Minimize2, type LucideIcon } from 'lucide-react';
+import { GitBranch, Globe, LocateFixed, Map, MapPin, Minimize2, Share2, type LucideIcon } from 'lucide-react';
 import { Input } from '@/components/ui/shadcn';
 import type { useI18n } from '@/lib/i18n';
 import { CredentialTest, Row, SelectRow, SettingsSection } from './shared';
@@ -69,6 +69,15 @@ export default function ServicesTab({ t, register, watch }: {
       footerHint: t('admin.settings.services.tencent.footer', '填写腾讯位置服务 WebService API Key。建议只给服务端接口使用，不在前台公开输出。'),
       fields: [
         { name: 'tencent_maps_api_key', label: t('admin.settings.services.tencent.apiKey', '腾讯位置服务 Key'), type: 'password', placeholder: 'Tencent Location Service Key' , testable: true},
+      ],
+    },
+    {
+      title: t('admin.settings.services.federation.section', '联邦'),
+      icon: Share2,
+      description: t('admin.settings.services.federation.description', '联邦站点回调的共享密钥。留空表示不接收任何联邦回调（收到请求直接拒绝），填写后对方需在 x-utterlog-webhook-secret 请求头里带上同一个值。'),
+      footerHint: t('admin.settings.services.federation.footer', '这是一段随机密钥，只在服务端保存。发给别人之前想换一把，改这里保存即可，旧密钥立刻失效。'),
+      fields: [
+        { name: 'federation_webhook_secret', label: t('admin.settings.services.federation.secret', '联邦回调密钥'), type: 'password', placeholder: '留空 = 不接收回调' },
       ],
     },
     {

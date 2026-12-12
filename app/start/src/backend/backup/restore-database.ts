@@ -94,29 +94,39 @@ export async function restoreDatabase(tx: TransactionSql, dump: string) {
       and d.deptype in ('a', 'i') and t.relnamespace = 'public'::regnamespace
       and s.relnamespace = t.relnamespace and t.relname = any(${names})`;
 
+  // 备份里没有的表：这些表是备份之后才建的（或者备份没覆盖到）。
+  //
+  // 以前的做法是把它们**当前**的数据留着不碰 —— 恢复完就是「一半回到备份
+  // 时点、一半还是恢复前的」，两边对不上，而且没人会怀疑是恢复造成的
+  // （控制面板的浏览量、访客数、说说数跟恢复出来的文章评论对不上）。
+  //
+  // 现在改成：这些表跟着一起清空。恢复就是「回到备份时点」，不留半新半旧。
+  // 被清掉的绝大多数是派生数据（访问日志、按天统计、同步记录、通知之类），
+  // 内容表（posts / comments / options / users）备份里一定有，不受影响。
+  // 清掉哪几张会在恢复结果里如实报出来。
+  const emptied = names.filter((name) => !backup.tables.has(name));
+
   const staged = new Map<string, { name: string; columns?: string[] }>();
   for (const [index, name] of names.entries()) {
     const fromBackup = backup.tables.get(name);
+    if (!fromBackup) continue; // 备份里没有 → 一起清空，不暂存
     const stage = `utterlog_restore_${index}`;
     const source = tx(`public.${name}`);
-    if (fromBackup) {
-      if (sequences.some((sequence) => sequence.table === name && !fromBackup.columns.includes(sequence.column))) {
-        throw new Error(`备份缺少序列对应的列：${name}`);
-      }
-      const columns = tx(fromBackup.columns);
-      await tx`create temp table ${tx(stage)} on commit drop as select ${columns} from ${source} with no data`;
-      const copy = await tx`copy ${tx(`pg_temp.${stage}`)} (${columns}) from stdin`.writable();
-      await pipeline(Readable.from(backup.rows(fromBackup.start, fromBackup.end)), copy);
-    } else {
-      await tx`create temp table ${tx(stage)} on commit drop as table ${source}`;
+    if (sequences.some((sequence) => sequence.table === name && !fromBackup.columns.includes(sequence.column))) {
+      throw new Error(`备份缺少序列对应的列：${name}`);
     }
-    staged.set(name, { name: stage, columns: fromBackup?.columns });
+    const columns = tx(fromBackup.columns);
+    await tx`create temp table ${tx(stage)} on commit drop as select ${columns} from ${source} with no data`;
+    const copy = await tx`copy ${tx(`pg_temp.${stage}`)} (${columns}) from stdin`.writable();
+    await pipeline(Readable.from(backup.rows(fromBackup.start, fromBackup.end)), copy);
+    staged.set(name, { name: stage, columns: fromBackup.columns });
   }
 
   // RESTRICT is the default. Foreign keys from outside the site must never be cascaded.
   await tx`truncate table ${destinations}`;
   for (const name of insertionOrder(names, foreignKeys)) {
-    const stage = staged.get(name)!;
+    const stage = staged.get(name);
+    if (!stage) continue; // 备份里没有的表：保持空
     const target = tx(`public.${name}`);
     const source = tx(`pg_temp.${stage.name}`);
     if (stage.columns) {
@@ -144,4 +154,5 @@ export async function restoreDatabase(tx: TransactionSql, dump: string) {
     // ALTER SEQUENCE RESTART is transactional. setval() would survive rollback.
     await tx`alter sequence ${name} restart with ${tx.unsafe(next.toString())}`;
   }
+  return { restored: names.length - emptied.length, emptied };
 }
