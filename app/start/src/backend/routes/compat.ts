@@ -9,7 +9,7 @@ import { config, table } from '../config';
 import { exec, intParam, many, nowUnix, one, pageParams } from '../db/helpers';
 import { optionValue } from '../db/options';
 import { createNotification } from '../services/notifications';
-import { contentWordCount } from '../services/posts';
+import { contentWordCount, resequenceDisplayIds } from '../services/posts';
 import { findFeedIcon, refreshFeedIcons } from '../services/feed-icons';
 import { assertPublicHttpUrl, normalizePublicHttpUrl } from '../http/public-url';
 import { ephemeral } from '../store/ephemeral';
@@ -1574,6 +1574,9 @@ async function importSyncBatch(jobId: string, siteUuid: string, resource: string
         await attachPostTerms(row.id, siteUuid, item.categories || item.category_slugs, item.tags || item.tag_slugs);
         imported++;
       }
+      // 从 WordPress 同步进来的文章本身没有编号，统一按发布时间重排一次 ——
+      // 它们的发布日期往往比本站早，编号必须跟着时间走。
+      await resequenceDisplayIds();
     } else if (resource === 'comments') {
       const postSourceId = item.source_post_id || item.post_source_id || item.post_id || item.comment_post_ID || item.postId;
       const postId = Number(item.local_post_id || await localIdFor(siteUuid, 'posts', postSourceId) || 0);

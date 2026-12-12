@@ -2,7 +2,8 @@ import { table } from '../config';
 import { sql } from '../db/client';
 
 // A published, non-article post gives the guestbook its own comment thread.
-// Its type keeps it out of post archives, feeds, search and article counts.
+// Its type keeps it out of post archives, feeds, search and article counts,
+// and its display_id stays 0 — 留言板不占编号，文章编号从 1 开始连续排。
 export const GUESTBOOK_THREAD_SLUG = 'utterlog-system-guestbook-thread';
 
 export async function guestbookThread() {
@@ -37,8 +38,8 @@ export async function guestbookThread() {
     const now = Math.floor(Date.now() / 1000);
     await tx.unsafe(
       `insert into ${posts}
-        (id, title, slug, content, author_id, status, type, allow_comment, created_at, updated_at)
-       values ($1, '留言板', $2, '', $3, 'publish', 'guestbook', true, $4, $4)`,
+        (id, title, slug, content, author_id, status, type, display_id, allow_comment, created_at, updated_at)
+       values ($1, '留言板', $2, '', $3, 'publish', 'guestbook', 0, true, $4, $4)`,
       [id, GUESTBOOK_THREAD_SLUG, owner[0].id, now],
     );
     await tx.unsafe(

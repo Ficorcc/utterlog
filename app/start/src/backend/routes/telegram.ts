@@ -238,8 +238,8 @@ export async function processTelegramWebhookRequest(request: Request) {
   }
   if (text === '/stats' || text === '/report') {
     const [posts, comments, views] = await Promise.all([
-      // 文章数口径与前台一致：已发布的内容条目（文章 + 留言板线程），见 archiveStatsPayload。
-      one<{ count: string }>(`select count(*)::text as count from ${table('posts')} where type in ('post','guestbook') and deleted_at = 0`).catch(() => null),
+      // 文章数口径与前台一致：只算 type='post' 的文章，留言板单独计数。
+      one<{ count: string }>(`select count(*)::text as count from ${table('posts')} where type='post' and deleted_at = 0`).catch(() => null),
       one<{ count: string }>(`select count(*)::text as count from ${table('comments')} where status='approved'`).catch(() => null),
       // 全站浏览量跟后台概览同一个口径，别再用 sum(posts.view_count)。
       siteTotalViews().catch(() => 0),

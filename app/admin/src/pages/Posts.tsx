@@ -135,7 +135,8 @@ export default function PostsPage() {
         search: search || undefined,
         category_id: taxonomyFilter?.type === 'category' ? taxonomyFilter.id : undefined,
         tag_id: taxonomyFilter?.type === 'tag' ? taxonomyFilter.id : undefined,
-        order_by: 'published_at', order: orderDir,
+        // 按编号排：编号就是发布顺序序号，编号顺序与时间顺序始终一致。
+        order_by: 'display_id', order: orderDir,
       } as any);
       setPosts(response.data?.posts || response.data || []);
       setTotal(response.meta?.total || 0);
@@ -285,16 +286,16 @@ export default function PostsPage() {
               <TableHead className="w-10">
                 <Checkbox checked={posts.length > 0 && selected.size === posts.length} onChange={toggleAll} className="align-middle" />
               </TableHead>
-              <TableHead className="w-18">{t('admin.posts.columns.number', '编号')}</TableHead>
-              <TableHead>
+              <TableHead className="w-18">
                 <button type="button" onClick={() => setOrderDir(d => d === 'desc' ? 'asc' : 'desc')} className="inline-flex select-none items-center gap-1">
-                  {t('admin.posts.columns.title', '标题')}
+                  {t('admin.posts.columns.number', '编号')}
                   <span className="inline-flex flex-col leading-none text-muted-foreground">
                     <ChevronUp className={cn('-mb-0.5 size-3', orderDir === 'asc' ? 'opacity-100' : 'opacity-30')} />
                     <ChevronDown className={cn('size-3', orderDir === 'desc' ? 'opacity-100' : 'opacity-30')} />
                   </span>
                 </button>
               </TableHead>
+              <TableHead>{t('admin.posts.columns.title', '标题')}</TableHead>
               <TableHead className="w-28">{t('common.categories', '分类')}</TableHead>
               <TableHead>{t('admin.posts.columns.keywords', '关键词')}</TableHead>
               <TableHead className="w-40">{t('admin.posts.columns.time', '时间')}</TableHead>

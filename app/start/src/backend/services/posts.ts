@@ -1,4 +1,5 @@
 import { config, table } from '../config';
+import { sql } from '../db/client';
 import { exec, many, nowUnix, one } from '../db/helpers';
 import { optionValue } from '../db/options';
 import { sendPostPublishedTelegram } from '../telegram';
@@ -133,6 +134,34 @@ async function nextPostId(publicPost: boolean) {
   return Number(row?.id || (publicPost ? 1 : -1));
 }
 
+/**
+ * 编号（display_id）= 按发布顺序的连续序号。
+ *
+ * 编号跟数据库主键（id）分开：主键是历史遗留 —— 草稿用负数号、留言板线程占过
+ * 一个正号，所以主键允许有洞；而编号必须连续，后台文章列表按编号排时，编号
+ * 顺序与时间顺序始终一致，前台 /archives/<编号> 的链接也不会断号。
+ *
+ * 留言板是站内唯一另一个已发布条目（type='guestbook'），它的编号恒为 0，
+ * 既不占号也不进文章数。
+ */
+export async function resequenceDisplayIds() {
+  const posts = table('posts');
+  await sql.begin(async (tx) => {
+    await tx.unsafe(`select pg_advisory_xact_lock(hashtext($1))`, ['utterlog:post-id']);
+    // 先把编号挪到负数（唯一索引只覆盖 display_id > 0），再按发布时间重排 ——
+    // 这样重排过程中不会撞上「同 type 下编号唯一」那条唯一索引。
+    await tx.unsafe(
+      `update ${posts} set display_id = -id where display_id > 0 and type = 'post' and status = 'publish'`,
+    );
+    await tx.unsafe(
+      `with ordered as (
+         select id, row_number() over (order by coalesce(published_at, to_timestamp(created_at)) asc, id asc)::int as n
+           from ${posts} where type = 'post' and status = 'publish' and deleted_at = 0
+       ) update ${posts} p set display_id = o.n from ordered o where p.id = o.id`,
+    );
+  }).catch(() => {});
+}
+
 function postColumnEntries(columns: Set<string>, data: Record<string, unknown>, includeId = false) {
   const blocked = includeId ? new Set<string>() : protectedColumns;
   return Object.entries(data).filter(([key]) => columns.has(key) && !blocked.has(key));
@@ -159,7 +188,8 @@ async function createPostRecord(body: Record<string, unknown>, userId: number) {
   const data: Record<string, unknown> = {
     ...body,
     id,
-    display_id: publicPost ? id : 0,
+    // 编号由 resequenceDisplayIds 按发布时间统一分配，不跟主键走。
+    display_id: 0,
     type,
     status,
     author_id: body.author_id || userId || 1,
@@ -173,7 +203,11 @@ async function createPostRecord(body: Record<string, unknown>, userId: number) {
     `insert into ${table('posts')} (${names.join(', ')}) values (${entries.map(([key, value], index) => postColumnPlaceholder(key, value, index)).join(', ')})`,
     values,
   );
-  if (publicPost) await syncPostsSequence();
+  if (publicPost) {
+    // 编号按发布时间排 —— 新文章即使补了更早的发布日期，也会排到对应的位置。
+    await resequenceDisplayIds();
+    await syncPostsSequence();
+  }
   return id;
 }
 
@@ -207,7 +241,8 @@ async function updatePostRecord(postId: number, body: Record<string, unknown>) {
       ...existing,
       ...body,
       id: newId,
-      display_id: newId,
+      // 编号同样交给 resequenceDisplayIds 按发布时间分配。
+      display_id: 0,
       type: finalType,
       status: finalStatus,
       updated_at: nowUnix(),
@@ -223,12 +258,14 @@ async function updatePostRecord(postId: number, body: Record<string, unknown>) {
       await exec(`update ${table(relTable)} set post_id = $1 where post_id = $2`, [newId, postId]).catch(() => {});
     }
     await exec(`delete from ${table('posts')} where id = $1`, [postId]);
+    await resequenceDisplayIds();
     await syncPostsSequence();
     return newId;
   }
   await updatePostColumns(postId, { ...body, type: finalType, status: finalStatus });
   if (postId > 0 && finalType === 'post' && finalStatus === 'publish') {
-    await exec(`update ${table('posts')} set display_id = id where id = $1 and coalesce(display_id,0) = 0`, [postId]).catch(() => {});
+    // 改了发布日期或刚发布，都要重排编号，保证「编号顺序 == 时间顺序」。
+    await resequenceDisplayIds();
   }
   return postId;
 }

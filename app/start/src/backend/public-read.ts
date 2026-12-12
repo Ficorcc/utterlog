@@ -331,11 +331,9 @@ export async function listMetas(type: MetaType, includeEmpty = false) {
 export async function archiveStatsPayload() {
   const [posts, comments, words, firstPost, totalViews, heatmap, archives] = await Promise.all([
     one<{ count: string }>(
-      // 文章数 = 已发布的内容条目：69 篇文章 + 系统自建的留言板线程（type='guestbook'）。
-      // 留言板是站内唯一一个非文章型的已发布条目，它占了内容 ID 65，因此内容 ID
-      // 一路排到 70、中间不断号 —— 把这条一起计入，文章数与内容 ID 的上限就对上了。
-      `select count(*)::text as count from ${table('posts')}
-       where status = 'publish' and type in ('post', 'guestbook')`,
+      // 文章数只算 type='post' 的文章；留言板线程（type='guestbook'）单独计数，
+      // 既不进文章数，也不占文章编号（它的 display_id 恒为 0）。
+      `select count(*)::text as count from ${table('posts')} where status = 'publish' and type = 'post'`,
     ).catch(() => null),
     one<{ count: string }>(
       `select count(*)::text as count from ${table('comments')} where status = 'approved'`,
@@ -436,7 +434,10 @@ export async function listPosts(params: PublicPostListParams = {}) {
     ? 'random()'
     : orderBy === 'published_at'
       ? 'coalesce(p.published_at, to_timestamp(p.created_at))'
-      : `p.${orderBy}`;
+      : orderBy === 'display_id'
+        // 编号 = 发布顺序序号；草稿还没有编号（0），排到最后去。
+        ? 'case when coalesce(p.display_id, 0) = 0 then 1 else 0 end asc, coalesce(p.display_id, 0)'
+        : `p.${orderBy}`;
   const joinSql = joins.length ? ` ${joins.join(' ')}` : '';
   const whereSql = where.length ? `where ${where.join(' and ')}` : '';
   const total = await one<{ count: string }>(`select count(*)::text as count from ${table('posts')} p${joinSql} ${whereSql}`, queryParams).catch(() => null);
