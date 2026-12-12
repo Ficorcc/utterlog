@@ -123,7 +123,7 @@ export default function PostPage({ post, options }: { post: any; options?: Recor
     year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
   };
   const published = formatDateTimeInTimeZone(displayDate, 'zh-CN', dateTimeOptions, timeZone);
-  const shortDate = formatDateInTimeZone(displayDate, 'en-GB', { year: 'numeric', month: '2-digit', day: '2-digit' }, timeZone).replace(/\//g, '.');
+  const shortDate = formatDateInTimeZone(displayDate, 'zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }, timeZone).replace(/\//g, '.');
   const updatedRaw = post?.updated_at;
   const updated = updatedRaw ? formatDateTimeInTimeZone(updatedRaw, 'zh-CN', dateTimeOptions, timeZone) : '';
   const excerpt = plainText(post?.excerpt || post?.ai_summary).slice(0, 220);

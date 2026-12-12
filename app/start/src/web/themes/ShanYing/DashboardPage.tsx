@@ -22,7 +22,7 @@ import PostLink from '@/components/blog/PostLink';
 import { useThemeContext } from '@/lib/theme-context';
 import {
   datePartsInTimeZone,
-  formatDateInTimeZone,
+  formatMonthDayInTimeZone,
   resolveSiteTimeZone,
 } from '@/lib/timezone';
 import { postDateInput } from '@/lib/post-date';
@@ -187,7 +187,7 @@ export default function DashboardPage({
             <li key={post.id}>
               <PostLink post={post} className="sy-dash-post-row">
                 <time dateTime={when ? String(when) : undefined}>
-                  {formatDateInTimeZone(when, 'en-GB', { month: '2-digit', day: '2-digit' }, tz).replace(/\//g, '-')}
+                  {formatMonthDayInTimeZone(when, tz)}
                 </time>
                 <span>{post.title}</span>
               </PostLink>

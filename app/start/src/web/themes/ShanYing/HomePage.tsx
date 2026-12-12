@@ -486,7 +486,7 @@ export default function HomePage({
                         ? `${Number(post.comment_count) || 0} 评论`
                         : sort === 'views'
                           ? `${Number(post.view_count) || 0} 浏览`
-                          : formatDateInTimeZone(postDateInput(post), 'en-GB', { year: 'numeric', month: '2-digit', day: '2-digit' }, tz).replace(/\//g, '.')}
+                          : formatDateInTimeZone(postDateInput(post), 'zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }, tz).replace(/\//g, '.')}
                     </span>
                   </div>
                 ))}
