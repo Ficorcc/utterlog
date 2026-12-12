@@ -9,6 +9,7 @@ import { config, table } from '../config';
 import { exec, intParam, many, nowUnix, one, pageParams } from '../db/helpers';
 import { optionValue } from '../db/options';
 import { createNotification } from '../services/notifications';
+import { contentWordCount } from '../services/posts';
 import { findFeedIcon, refreshFeedIcons } from '../services/feed-icons';
 import { assertPublicHttpUrl, normalizePublicHttpUrl } from '../http/public-url';
 import { ephemeral } from '../store/ephemeral';
@@ -806,17 +807,9 @@ async function execChanged(query: string, params: unknown[] = []) {
   return rowsChanged(await exec(query, params).catch(() => null));
 }
 
-function contentWordCount(content: unknown) {
-  const text = cleanFeedText(String(content || '')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`[^`]*`/g, ' ')
-    .replace(/!\[[^\]]*\]\([^)]+\)/g, ' ')
-    .replace(/\[[^\]]+\]\([^)]+\)/g, ' ')
-    .replace(/[#>*_\-~|]/g, ' '));
-  const cjk = (text.match(/[\u3400-\u9fff]/g) || []).length;
-  const words = (text.replace(/[\u3400-\u9fff]/g, ' ').match(/[A-Za-z0-9]+(?:[-'][A-Za-z0-9]+)*/g) || []).length;
-  return cjk + words;
-}
+// 字数口径统一走 services/posts 的 contentWordCount（中文按字、英文按词）。
+// 这里原来有一份自己写的实现，规则和存稿路径略有差异：重建出来的字数
+// 与文章自己记的字数对不上，全站总字数就成了两套口径的加总。
 
 function safeUploadPath(rel: string) {
   const normalized = String(rel || '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
@@ -1525,6 +1518,9 @@ async function importSyncBatch(jobId: string, siteUuid: string, resource: string
       const sourceKey = String(sourceId || '');
       const content = item.content || item.post_content || '';
       const excerpt = String(item.excerpt || item.post_excerpt || '').trim() || syncExcerptFromContent(content);
+      // 正文一并带来字数：只写正文不写 word_count，导入的文章字数会一直是 0，
+      // 首页的总字数就少了这一篇。
+      const wordCount = contentWordCount(content);
       const baseValues = [
         item.title || item.post_title || '',
         content,
@@ -1552,20 +1548,20 @@ async function importSyncBatch(jobId: string, siteUuid: string, resource: string
         row = await one<{ id: number }>(
           `update ${table('posts')} set title=$1, content=$2, excerpt=$3, author_id=$4, status=$5, type=$6,
              cover_url=$7, password=$8, allow_comment=$9, pinned=$10, view_count=coalesce(view_count,$11::int), published_at=$12,
-             updated_at=$13, source_type=$14, source_site_uuid=$15, source_id=$16
-           where id = $17 returning id`,
-          [...baseValues, existing.id],
+             updated_at=$13, source_type=$14, source_site_uuid=$15, source_id=$16, word_count=$17
+           where id = $18 returning id`,
+          [...baseValues, wordCount, existing.id],
         );
       } else {
         const baseSlug = simpleSlug(item.slug || item.post_name || item.title || sourceId);
         for (let attempt = 0; attempt < 10 && !row; attempt++) {
           const slug = attempt === 0 ? baseSlug : syncCollisionSlug(baseSlug, siteUuid, sourceKey, attempt);
           row = await one<{ id: number }>(
-            `insert into ${table('posts')} (title, slug, content, excerpt, author_id, status, type, cover_url, password, allow_comment, pinned, view_count, published_at, created_at, updated_at, source_type, source_site_uuid, source_id)
-             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+            `insert into ${table('posts')} (title, slug, content, excerpt, author_id, status, type, cover_url, password, allow_comment, pinned, view_count, published_at, created_at, updated_at, source_type, source_site_uuid, source_id, word_count)
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
              on conflict (slug) where deleted_at = 0 do nothing
              returning id`,
-            [baseValues[0], slug, ...baseValues.slice(1, 12), createdAt, ...baseValues.slice(12)],
+            [baseValues[0], slug, ...baseValues.slice(1, 12), createdAt, ...baseValues.slice(12), wordCount],
           ).catch(() => null);
         }
         if (!row) throw new Error(`文章 slug 冲突过多: ${baseSlug}`);
@@ -1705,12 +1701,13 @@ export async function importWordPressPayload(request: Request, userId: number) {
   let imported = 0;
   for (const post of body.posts) {
     const item = syncRequestBody(post);
+    const content = item.content || '';
     const row = await one<{ id: number }>(
-      `insert into ${table('posts')} (title, slug, content, excerpt, author_id, status, type, created_at, updated_at, source_type, source_id)
-       values ($1,$2,$3,$4,$5,$6,'post',$7,$7,'wordpress',$8)
-       on conflict (slug) where deleted_at = 0 do update set title = excluded.title, content = excluded.content, excerpt = excluded.excerpt, updated_at = excluded.updated_at
+      `insert into ${table('posts')} (title, slug, content, excerpt, author_id, status, type, created_at, updated_at, source_type, source_id, word_count)
+       values ($1,$2,$3,$4,$5,$6,'post',$7,$7,'wordpress',$8,$9)
+       on conflict (slug) where deleted_at = 0 do update set title = excluded.title, content = excluded.content, excerpt = excluded.excerpt, word_count = excluded.word_count, updated_at = excluded.updated_at
        returning id`,
-      [item.title || '', item.slug || simpleSlug(item.title || ''), item.content || '', item.excerpt || '', userId || 1, item.status || 'draft', nowUnix(), String(item.id || item.source_id || '')],
+      [item.title || '', item.slug || simpleSlug(item.title || ''), content, item.excerpt || '', userId || 1, item.status || 'draft', nowUnix(), String(item.id || item.source_id || ''), contentWordCount(content)],
     ).catch(() => null);
     if (row?.id) imported++;
   }
@@ -1738,21 +1735,23 @@ export async function importTypechoPayload(value: unknown, userId: number) {
   let imported = 0;
   for (const post of body.posts) {
     const item = syncRequestBody(post);
+    const content = item.content || item.text || '';
     const row = await one<{ id: number }>(
-      `insert into ${table('posts')} (title, slug, content, excerpt, author_id, status, type, created_at, updated_at, source_type, source_id)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$8,'typecho',$9)
-       on conflict (slug) where deleted_at = 0 do update set title = excluded.title, content = excluded.content, excerpt = excluded.excerpt, updated_at = excluded.updated_at
+      `insert into ${table('posts')} (title, slug, content, excerpt, author_id, status, type, created_at, updated_at, source_type, source_id, word_count)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$8,'typecho',$9,$10)
+       on conflict (slug) where deleted_at = 0 do update set title = excluded.title, content = excluded.content, excerpt = excluded.excerpt, word_count = excluded.word_count, updated_at = excluded.updated_at
        returning id`,
       [
         item.title || '',
         item.slug || simpleSlug(item.title || ''),
-        item.content || item.text || '',
+        content,
         item.excerpt || '',
         userId || 1,
         item.status || 'draft',
         item.type === 'page' ? 'page' : 'post',
         Number(item.created_at || item.created || nowUnix()),
         String(item.id || item.cid || item.source_id || ''),
+        contentWordCount(content),
       ],
     ).catch(() => null);
     if (row?.id) imported++;

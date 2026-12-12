@@ -20,12 +20,16 @@
 
 ### 修复
 
+- **首页与页脚的「总字数」长期偏低**：站点把每篇文章的字数存在 `posts.word_count` 里，首页/页脚/控制面板的总字数都是把这列加起来。但凡是**不经过后台编辑器**写正文的路径（WordPress 同步导入、同步任务重写正文、导入接口）都没有同步更新这一列 —— 正文早就换成完整版了，字数还停在导入时那份短内容的水平。实测线上 69 篇文章里有 60 篇的 `word_count` 是陈旧的，总字数因此少了将近四成（24,561 → 63,393）。现在把字数算法统一成一份（中文按字、英文按词，与 WordPress 原主题 `footer_content_stats` 同口径），所有写正文的路径都跟着重算，存量数据也已按正文重新统计。
+
 - **ShanYing 控制面板的日期顺序与站点其他页面不一致**：站点控制面板（`/dashboard`）「最新文章」「热门阅读」两栏的日期显示为「日-月」（如 `09-12`），与归档页、文章列表的「月/日」顺序相反，容易被误读。现在统一为「月/日」（如 `12/09`）；文章页与首页列表里的年月日也一并改为「年-月-日」（如 `2026.12.09`）。
 - **评论分页当前页按钮对比度不足**：分页的高亮按钮（当前页）原先固定用白字，压在主题强调色上时看不清——深色模式下的荧光绿强调色尤其明显（白字对比度约 1.9:1）。现在改为使用主题提供的「强调色背景文字色」令牌 `--color-primary-text`：ShanYing 暗色用深字配荧光绿、亮色用白字配蔚蓝；Glaze 用釉色板自带的 `--glaze-button-text`；Whono、Robes、Ember 同样按各自强调色补齐了对应取值。
 - **ShanYing 首页下滚后导航出现横向滚动条、菜单项被裁掉**：页面往下滚动后，头部胶囊会收窄 100px（1000 → 900）。头部是「站名严格居中」的三列等宽布局，左右两列各只分到一半宽度，导航列因此从 412px 被压到 373.5px，8 个菜单项放不下，最后一项「历史」被裁掉，并在胶囊下沿顶出一条横向滚动条。现在把收窄幅度改成 40px、导航项内边距从 10px 收到 8px（901–1000px 再收到 6px 并降到 13px 字号），8 项一次全部露出；横向滚动条外观同时隐藏，极端窄屏时内容仍可横向滚动，不会再冒出那条难看的横条。
 - **FreshRSS 等阅读器加不上本站 RSS**：`/feed` 与 `/atom.xml` 同一个地址要同时服务浏览器（HTML 预览页）和阅读器（XML 本体），此前只用「Accept 里是否出现 text/html」来判断。FreshRSS / SimplePie 的默认 Accept 是 `application/atom+xml, application/rss+xml, application/rdf+xml;q=0.9, application/xml;q=0.8, text/xml;q=0.8, text/html;q=0.7, …`，text/html 只排到 q=0.7（明确排在 RSS 之后），却被误判成浏览器请求，阅读器拿到的是 HTML 预览页；它随后做自动发现，页面里又没有 `<link rel="alternate" type="application/rss+xml">`，于是报「A feed could not be found at `https://ficor.net/feed`; the status code is `200` and content-type is `text/html; charset=utf-8`」。现在改为按 q 值比较：只有 text/html 的 q 严格高于所有 XML 类型时才返回预览页，阅读器一律拿到 XML 本体；同时给 HTML 预览页补上 RSS 与 Atom 的 alternate 声明，自动发现也能兜住。新增回归测试 `feed-accept-negotiation.test.ts`。
 
 ### 移除
+
+- ShanYing 站点控制面板（`/dashboard`）侧栏的「友情链接」板块已按站点主人要求去掉（友链页 `/links` 本身保留不变）。
 
 - 暂无。
 

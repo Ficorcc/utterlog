@@ -47,7 +47,14 @@ function stripMarkdownExcerpt(content: string, maxLen = 200) {
   return [...text].slice(0, maxLen).join('');
 }
 
-function contentWordCount(content: string) {
+/**
+ * 文章字数：中文按字、英文按词（与 WP 原主题 footer_content_stats 同口径）。
+ *
+ * 这条规则是站点唯一的字数口径 —— 存稿、导入、同步重写、后台「重建统计」
+ * 都必须走它，否则 posts.word_count 会各写各的，首页/页脚的总字数就成了
+ * 几个互不相干的口径拼起来的数。
+ */
+export function contentWordCount(content: string) {
   const text = stripMarkdownExcerpt(content, Number.MAX_SAFE_INTEGER);
   const cjk = text.match(/[\u3400-\u9fff]/g)?.length || 0;
   const words = text.replace(/[\u3400-\u9fff]/g, ' ').match(/[A-Za-z0-9]+(?:[-'][A-Za-z0-9]+)*/g)?.length || 0;

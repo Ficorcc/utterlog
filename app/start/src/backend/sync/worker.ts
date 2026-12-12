@@ -4,6 +4,7 @@ import { basename, extname, join } from 'node:path';
 import { config, table } from '../config';
 import { exec, many, nowUnix, one } from '../db/helpers';
 import { optionValue } from '../db/options';
+import { contentWordCount } from '../services/posts';
 import { lookupGeoIp, normalizeGeoProvider } from '../geoip';
 import { assertPublicHttpUrl } from '../http/public-url';
 
@@ -167,7 +168,12 @@ async function rewriteImportedPosts(jobId: string, siteUuid: string, items: Map<
     const excerpt = rewriteUrls(post.excerpt, pairs);
     const cover = rewriteUrls(post.cover_url, pairs);
     if (content !== (post.content || '') || excerpt !== (post.excerpt || '') || cover !== (post.cover_url || '')) {
-      await exec(`update ${table('posts')} set content=$1, excerpt=$2, cover_url=$3, updated_at=$4 where id=$5`, [content, excerpt, cover, nowUnix(), post.id]);
+      // 正文换了就把字数一起重算：posts.word_count 是首页/页脚总字数的唯一来源，
+      // 只换正文不重算，这篇文章的字数会永远停在旧正文的水平。
+      await exec(
+        `update ${table('posts')} set content=$1, excerpt=$2, cover_url=$3, word_count=$4, updated_at=$5 where id=$6`,
+        [content, excerpt, cover, contentWordCount(content), nowUnix(), post.id],
+      );
       count++;
     }
   }

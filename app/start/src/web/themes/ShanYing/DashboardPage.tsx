@@ -141,7 +141,6 @@ export default function DashboardPage({
   comments = [],
   commentRanking = [],
   featuredComments = [],
-  links = [],
   categories = [],
   tags = [],
   stats = {},
@@ -155,7 +154,6 @@ export default function DashboardPage({
   comments?: any[];
   commentRanking?: any[];
   featuredComments?: any[];
-  links?: any[];
   categories?: any[];
   tags?: any[];
   stats?: any;
@@ -170,7 +168,6 @@ export default function DashboardPage({
   const activeCategories = categories.filter((category: any) => (category.count || 0) > 0);
   const sortedTags = [...tags].sort((a: any, b: any) => (b.count || 0) - (a.count || 0)).slice(0, 12);
   const visibleComments = comments.slice(0, 6);
-  const visibleLinks = links.slice(0, 10);
   // 两个榜单都是「每年 1 月 1 日清零」，面板上要写清楚是今年的数据。
   const currentYear = datePartsInTimeZone(new Date(), tz).year;
 
@@ -419,39 +416,6 @@ export default function DashboardPage({
                     {tag.name}
                     <small>{tag.count || 0}</small>
                   </Link>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section className="sy-dash-section" aria-labelledby="sy-dash-links-title">
-            <header>
-              <h2 id="sy-dash-links-title"><Icon name="link" /> 友情链接</h2>
-              <Link prefetch={false} href="/links">全部友链</Link>
-            </header>
-            {visibleLinks.length === 0 ? (
-              <p className="sy-dash-empty">还没有公开的友情链接。</p>
-            ) : (
-              <div className="sy-dash-friends">
-                {visibleLinks.map((link: any, index: number) => (
-                  <a
-                    key={`${link.url}-${index}`}
-                    href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={link.description || link.name}
-                  >
-                    <span className="sy-dash-friend-avatar" aria-hidden="true">
-                      <img
-                        src={link.avatar || link.logo || ''}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }}
-                      />
-                    </span>
-                    <span>{link.name}</span>
-                  </a>
                 ))}
               </div>
             )}
