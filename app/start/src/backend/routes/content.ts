@@ -576,7 +576,12 @@ export async function sitemapXmlResponse() {
   // 上游 v3.0.0 把 Coding 页和留言板页整页下线，从 sitemap 里摘掉了这两个路径。
   // 本站这两个页面都还在（/coding 见 routes/coding.tsx，/guestbook 见
   // routes/guestbook.tsx），所以路径保留；留言板还可以在后台关掉，关掉就不进 sitemap。
-  for (const path of ['/about', '/archives', '/films', '/moments', '/guestbook', '/footprints', '/coding', '/links', '/albums', '/music', '/books', '/games', '/movies', '/goods', '/feeds']) {
+  //
+  // /goods 不在这里：好物板块已经并进关于页（见
+  // web/components/pages/about/AboutContent.tsx，GoodsSection 由 about loader
+  // 一起下发），独立的 /goods 页面早已下线。留在 sitemap 里就是一条必然 404
+  // 的死链，搜索引擎抓一次扣一次分。
+  for (const path of ['/about', '/archives', '/films', '/moments', '/guestbook', '/footprints', '/coding', '/links', '/albums', '/music', '/books', '/games', '/movies', '/feeds']) {
     if (path === '/guestbook' && opts.page_guestbook === 'false') continue;
     items.push({ loc: `${site}${path}`, lastmod: now, changefreq: 'weekly', priority: '0.6' });
   }
@@ -604,10 +609,13 @@ export async function sitemapXmlResponse() {
       priority: '0.8',
     });
   }
+  // 标签页只收「下面还有文章」的。count=0 的标签点进去是 404（标签页按
+  // count 取不到文章就 notFound），写进 sitemap 等于自曝死链。
+  // metas.count 与实际关联文章数是一致的（后台维护），所以直接用它筛。
   const metas = await many<Record<string, unknown>>(
     `select slug, type, updated_at, created_at
      from ${table('metas')}
-     where type in ('category','tag') and coalesce(slug,'') <> ''`,
+     where type in ('category','tag') and coalesce(slug,'') <> '' and count > 0`,
   ).catch(() => []);
   for (const meta of metas) {
     const base = meta.type === 'category' ? '/categories/' : '/tags/';

@@ -45,6 +45,9 @@
  *   - 跳过：source 不存在 → 警告但不退出
  *   - 跳过：展开后内容与 public 一致 → 静默跳过（避免 mtime 抖动触发 watcher）
  *   - 写入：内容不一致或 public 不存在 → 写入（目录不存在时自动创建）
+ *   - 报错：样式内容变了但 theme.json 的 version 没升 → 退出码 1（缓存打散防呆）
+ *     样式表以 /themes/<T>/styles.css?v=<version> 加载，带 ?v= 的响应是
+ *     immutable 一年，version 不变就等于老访客永远拿旧样式。
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -121,6 +124,38 @@ function syncTheme(srcDir, name) {
     if (existsSync(dest)) {
       try { same = readFileSync(dest, 'utf8') === out; } catch { /* 写就是了 */ }
     }
+
+    // ---- 缓存打散防呆：样式变了，version 必须跟着变 ----
+    //
+    // 主题样式表是以 /themes/<T>/styles.css?v=<version> 加载的，而带 ?v= 的
+    // 响应是 immutable 一年（见 routes/themes/$.ts）。样式内容变了而 version
+    // 没变 → URL 没变 → 老访客一直用一年前的旧 CSS，硬刷新也没用。
+    //
+    // 2026-12-06 的提交 23017c65 改了共享的 _base/blog-components.css，Azure
+    // 与 Renascent 两个主题的展开结果跟着变了（sync 时连带重写了 public），
+    // 但两个 theme.json 的 version 都没升 —— 这两个主题的老访客就一直看着
+    // 旧样式。下面这段就是拦这种情况的。
+    //
+    // 判据：public 里的 CSS 是「上次同步的那份」，public 的 theme.json 是
+    // 「上次同步时的版本号」。新的展开结果与 public 不一致（= 样式变了），
+    // 而 source 的 version 仍等于 public 的 version（= 版本号没升）→ 报错退出。
+    if (!same && existsSync(dest)) {
+      const readVersion = (file) => {
+        try { return String(JSON.parse(readFileSync(file, 'utf8')).version || ''); } catch { return ''; }
+      };
+      const srcVersion = readVersion(join(srcDir, name, 'theme.json'));
+      const pubVersion = readVersion(join(PUBLIC_DIR, name, 'theme.json'));
+      if (srcVersion && pubVersion && srcVersion === pubVersion) {
+        console.error(
+          `[sync-theme-styles] ✗ 主题 ${name} 的样式变了，但 theme.json 的 version 还是 ${srcVersion}\n` +
+          `    样式表走 /themes/${name}/styles.css?v=${srcVersion} 加载，带 ?v= 的响应是 immutable 一年。\n` +
+          `    version 不变 = URL 不变 = 老访客继续用旧样式，硬刷新也没用。\n` +
+          `    请先把 themes/${name}/theme.json 的 version 升一档，再重新跑本脚本。`,
+        );
+        process.exit(1);
+      }
+    }
+
     if (same) {
       skipped++;
     } else {
