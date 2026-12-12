@@ -464,7 +464,8 @@ async function executeAgentTool(name: string, args: Record<string, unknown>) {
       }
       case 'get_site_stats': {
         const [posts, comments, pending, views, title] = await Promise.all([
-          one<{ count: string }>(`select count(*)::text as count from ${table('posts')} where type = 'post' and status = 'publish'`),
+          // 文章数口径与前台一致：已发布的内容条目（文章 + 留言板线程），见 archiveStatsPayload。
+          one<{ count: string }>(`select count(*)::text as count from ${table('posts')} where type in ('post','guestbook') and status = 'publish'`),
           one<{ count: string }>(`select count(*)::text as count from ${table('comments')} where status = 'approved'`),
           one<{ count: string }>(`select count(*)::text as count from ${table('comments')} where status = 'pending'`),
           one<{ total: string }>(`select coalesce(sum(view_count), 0)::text as total from ${table('posts')}`),
@@ -636,7 +637,7 @@ async function buildAdminSystemPrompt() {
     const [title, siteUrl, posts, comments] = await Promise.all([
       optionValue('site_title', 'Utterlog'),
       optionValue('site_url', config.appUrl),
-      one<{ count: string }>(`select count(*)::text as count from ${table('posts')} where type = 'post' and status = 'publish'`),
+      one<{ count: string }>(`select count(*)::text as count from ${table('posts')} where type in ('post','guestbook') and status = 'publish'`),
       one<{ count: string }>(`select count(*)::text as count from ${table('comments')} where status = 'approved'`),
     ]);
     ctx.push(`## 站点信息\n站点名称：${title}\nURL：${siteUrl}\n已发布文章：${posts?.count || 0} 篇\n已通过评论：${comments?.count || 0} 条`);

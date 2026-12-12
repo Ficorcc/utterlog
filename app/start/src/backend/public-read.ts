@@ -331,7 +331,11 @@ export async function listMetas(type: MetaType, includeEmpty = false) {
 export async function archiveStatsPayload() {
   const [posts, comments, words, firstPost, totalViews, heatmap, archives] = await Promise.all([
     one<{ count: string }>(
-      `select count(*)::text as count from ${table('posts')} where status = 'publish' and type = 'post'`,
+      // 文章数 = 已发布的内容条目：69 篇文章 + 系统自建的留言板线程（type='guestbook'）。
+      // 留言板是站内唯一一个非文章型的已发布条目，它占了内容 ID 65，因此内容 ID
+      // 一路排到 70、中间不断号 —— 把这条一起计入，文章数与内容 ID 的上限就对上了。
+      `select count(*)::text as count from ${table('posts')}
+       where status = 'publish' and type in ('post', 'guestbook')`,
     ).catch(() => null),
     one<{ count: string }>(
       `select count(*)::text as count from ${table('comments')} where status = 'approved'`,
