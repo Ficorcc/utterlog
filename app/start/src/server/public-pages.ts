@@ -22,6 +22,7 @@ import { table } from '@backend/config';
 import { many } from '@backend/db/helpers';
 import { bumpSiteViewOnRender, type ReadVisitor } from '@backend/services/tracking';
 import { guestbookStats, guestbookThread } from '@backend/services/guestbook';
+import { listCommentRanking, listFeaturedComments } from '@backend/services/comment-rankings';
 import { friendsFeed } from '@backend/services/friends-feed';
 import { loadStartThemeContextDirect } from './theme';
 
@@ -164,7 +165,7 @@ export type PublicPageBody =
   | { kind: 'search'; query: string; results: any[]; mode: string; total: number; timeZone: string }
   | { kind: 'films'; items: any[]; total: number; page: number; perPage: number; totalPages: number; filters: Record<string, string> }
   | { kind: 'date'; posts: any[]; year: number; month?: number; day?: number; timeZone: string }
-  | { kind: 'dashboard'; posts: any[]; hotPosts: any[]; moments: any[]; momentTotal: number; comments: any[]; momentComments: any[]; links: any[] };
+  | { kind: 'dashboard'; posts: any[]; hotPosts: any[]; moments: any[]; momentTotal: number; comments: any[]; momentComments: any[]; links: any[]; commentRanking: any[]; featuredComments: any[] };
 
 export type PublicPageData = PublicPageBody & { site: PublicPageSite };
 
@@ -294,7 +295,9 @@ async function dashboardRoute(ctx: ThemeContextData | null): Promise<PublicPageB
   // 站点控制面板（对照 WP 原主题 template-parts/dashboard.php）：
   // 最新 9 篇 / 热门 5 篇 / 最近 4 条说说 / 最近 6 条评论 / 最近 6 条说说评论 / 全部友链。
   // 统计、分类、标签、日历（heatmap 已含近一年按天计数）走 ThemeContext，不重复取。
-  const [recentRes, hotRes, momentsRes, commentsRes, linksRes, momentCommentsRes] = await Promise.all([
+  const options = ctx?.options || await optionsFallback();
+  const timeZone = ctx?.timeZone || resolveSiteTimeZone(options);
+  const [recentRes, hotRes, momentsRes, commentsRes, linksRes, momentCommentsRes, rankingRes, featuredRes] = await Promise.all([
     safe(listPosts({ perPage: 9, status: 'publish' }), emptyPostList(1, 9)),
     safe(listPosts({ perPage: 5, status: 'publish', orderBy: 'view_count' }), emptyPostList(1, 5)),
     safe(listMoments({ perPage: 4 }), emptyMomentList(1, 4)),
@@ -312,9 +315,14 @@ async function dashboardRoute(ctx: ThemeContextData | null): Promise<PublicPageB
        limit $1`,
       [6],
     ).then((rows) => Array.from(rows)), []),
+    // 年度评论排行榜 + 年度精选评论榜：两个都是每年 1 月 1 日清零（只取当年数据）。
+    safe(listCommentRanking(timeZone), { entries: [] as any[] }),
+    safe(listFeaturedComments(timeZone), { items: [] as any[] }),
   ]);
   const momentBody = dataOf<any>(momentsRes, []);
   const moments = Array.isArray(momentBody) ? momentBody : momentBody.moments || [];
+  const rankingBody = dataOf<any>(rankingRes, { entries: [] });
+  const featuredBody = dataOf<any>(featuredRes, { items: [] });
   return {
     kind: 'dashboard',
     posts: dataOf<any[]>(recentRes, []),
@@ -324,6 +332,8 @@ async function dashboardRoute(ctx: ThemeContextData | null): Promise<PublicPageB
     comments: dataOf<any[]>(commentsRes, []),
     momentComments: dataOf<any[]>(momentCommentsRes, []),
     links: dataOf<any[]>(linksRes, []).filter((link: any) => String(link?.status || 'publish') === 'publish' || link?.status === 1),
+    commentRanking: Array.isArray(rankingBody?.entries) ? rankingBody.entries : [],
+    featuredComments: Array.isArray(featuredBody?.items) ? featuredBody.items : [],
   };
 }
 

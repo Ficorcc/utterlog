@@ -5991,6 +5991,150 @@ html[data-theme='ShanYing'] .sy-dash-comment-excerpt {
   line-height: 1.55;
 }
 
+/* ── 评论排行榜 / 精选评论榜 ── */
+
+html[data-theme='ShanYing'] .sy-dash-section > header .sy-dash-note {
+  color: var(--sy-muted);
+  font-size: 12px;
+}
+
+html[data-theme='ShanYing'] .sy-dash-note-line {
+  margin: 10px 2px 0;
+  color: var(--sy-muted);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+html[data-theme='ShanYing'] .sy-dash-rank {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--sy-line);
+  border-radius: 16px;
+  background: var(--sy-surface);
+  list-style: none;
+}
+
+html[data-theme='ShanYing'] .sy-dash-rank-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--sy-line) 55%, transparent);
+}
+
+html[data-theme='ShanYing'] .sy-dash-rank-row:last-child {
+  border-bottom: none;
+}
+
+html[data-theme='ShanYing'] .sy-dash-rank-no {
+  flex: none;
+  width: 20px;
+  color: var(--sy-muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+html[data-theme='ShanYing'] .sy-dash-rank-no[data-top] {
+  color: var(--sy-accent);
+}
+
+html[data-theme='ShanYing'] .sy-dash-rank-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+html[data-theme='ShanYing'] .sy-dash-rank-body strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+}
+
+html[data-theme='ShanYing'] .sy-dash-rank-meta {
+  color: var(--sy-muted);
+  font-size: 11.5px;
+}
+
+html[data-theme='ShanYing'] .sy-dash-rank-total {
+  flex: none;
+  color: var(--sy-accent);
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-theme='ShanYing'] .sy-dash-featured {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+html[data-theme='ShanYing'] .sy-dash-featured-item {
+  display: flex;
+  gap: 11px;
+  padding: 14px;
+  border: 1px solid var(--sy-line);
+  border-radius: 16px;
+  background: var(--sy-surface);
+  color: var(--sy-text);
+  text-decoration: none;
+  transition: transform 0.3s var(--sy-ease), border-color 0.3s, box-shadow 0.3s;
+}
+
+html[data-theme='ShanYing'] .sy-dash-featured-item:hover {
+  border-color: color-mix(in srgb, var(--sy-accent) 45%, var(--sy-line));
+  box-shadow: var(--sy-shadow);
+  transform: translateY(-2px);
+}
+
+html[data-theme='ShanYing'] .sy-dash-featured-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+html[data-theme='ShanYing'] .sy-dash-featured-byline {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+html[data-theme='ShanYing'] .sy-dash-featured-byline strong {
+  font-size: 13px;
+}
+
+html[data-theme='ShanYing'] .sy-dash-featured-byline time {
+  color: var(--sy-accent);
+  font-size: 11px;
+}
+
+html[data-theme='ShanYing'] .sy-dash-featured-excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--sy-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+html[data-theme='ShanYing'] .sy-dash-featured-post {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sy-muted);
+  font-size: 11.5px;
+}
+
 /* ── 文章日历 ── */
 
 html[data-theme='ShanYing'] .sy-dash-calendar {
@@ -6228,6 +6372,10 @@ html[data-theme='ShanYing'] .sy-dash-toggle.is-active {
   }
 
   html[data-theme='ShanYing'] .sy-dash-comments {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html[data-theme='ShanYing'] .sy-dash-featured {
     grid-template-columns: minmax(0, 1fr);
   }
 

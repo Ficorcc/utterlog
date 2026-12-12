@@ -713,7 +713,8 @@ CREATE TABLE public.ul_comments (
     visitor_id character varying(64) DEFAULT ''::character varying,
     is_ai_reply boolean DEFAULT false NOT NULL,
     client_hints text DEFAULT ''::text,
-    is_private boolean DEFAULT false NOT NULL
+    is_private boolean DEFAULT false NOT NULL,
+    featured_at bigint DEFAULT 0 NOT NULL
 );
 
 

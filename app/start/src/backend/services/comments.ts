@@ -65,9 +65,18 @@ export async function updateAdminComment(id: number, input: Record<string, unkno
     const row = rows[0];
     if (!row) return null;
     const entries = Object.entries(patch);
+    let featuredAt: number | undefined;
     if (entries.length > 0) {
       const sets = entries.map(([key], index) => `${key} = $${index + 1}`);
-      const values = entries.map(([, value]) => value == null ? null : typeof value === 'boolean' ? value : String(value));
+      const values: Array<string | boolean | number | null> = entries.map(([, value]) => value == null ? null : typeof value === 'boolean' ? value : String(value));
+      // 精选的时刻单独记一列：勾上「设为精选」写当下，取消时清零。
+      // 精选榜按这个时间排序，也按它算每年 1 月 1 日的清零。
+      if (patch.featured !== undefined) {
+        const nextFeatured = patch.featured === true || String(patch.featured) === 'true' || String(patch.featured) === '1';
+        featuredAt = nextFeatured ? nowUnix() : 0;
+        values.push(featuredAt);
+        sets.push(`featured_at = $${values.length}`);
+      }
       sets.push(`updated_at = extract(epoch from now())::bigint`);
       await tx.unsafe(
         `update ${table('comments')} set ${sets.join(', ')} where id = $${values.length + 1}`,
@@ -75,7 +84,8 @@ export async function updateAdminComment(id: number, input: Record<string, unkno
       );
     }
     await recountPosts(tx, [Number(row.post_id)]);
-    return { id };
+    // 把新的精选时刻回给后台，列表里能立刻显示「哪天被精选的」。
+    return featuredAt === undefined ? { id } : { id, featured_at: featuredAt };
   });
 }
 

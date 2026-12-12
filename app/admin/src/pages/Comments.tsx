@@ -324,8 +324,10 @@ export default function CommentsPage({ initialStatus }: { initialStatus?: string
 
   const toggleFeatured = async (id: number, current: boolean) => {
     try {
-      await commentsApi.update(id, { featured: !current });
-      updateInList(id, { featured: !current });
+      const res: any = await commentsApi.update(id, { featured: !current });
+      // 后台把「设为精选的时刻」一起返回，列表里能立刻显示是哪天精选的。
+      const featuredAt = Number(res?.data?.featured_at || 0);
+      updateInList(id, { featured: !current, featured_at: !current ? featuredAt : 0 });
       toast.success(current ? t('admin.comments.toast.unfeatured', '已取消精选') : t('admin.comments.toast.featured', '已设为精选'));
     } catch { toast.error(t('admin.common.operationFailed', '操作失败')); }
   };
@@ -550,6 +552,10 @@ export default function CommentsPage({ initialStatus }: { initialStatus?: string
                   {/* Submitted at */}
                   <TableCell className="align-top">
                     <span className="text-xs text-muted-foreground">{formatDate(row.created_at)}</span>
+                    {/* 精选的时刻单独显示：前台「精选评论榜」按它排序。 */}
+                    {row.featured && Number(row.featured_at || 0) > 0 && (
+                      <span className="block text-3xs text-primary">精选 {formatDate(row.featured_at)}</span>
+                    )}
                   </TableCell>
 
                   {/* Actions */}

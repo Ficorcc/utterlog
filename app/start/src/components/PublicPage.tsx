@@ -405,6 +405,8 @@ export function PublicPage({ data }: { data: PublicPageData }) {
                 momentTotal={data.momentTotal}
                 comments={data.comments}
                 momentComments={data.momentComments}
+                commentRanking={data.commentRanking}
+                featuredComments={data.featuredComments}
                 links={data.links}
                 categories={ctx.categories}
                 tags={ctx.tags}

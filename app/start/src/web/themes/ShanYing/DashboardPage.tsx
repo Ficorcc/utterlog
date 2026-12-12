@@ -139,6 +139,8 @@ export default function DashboardPage({
   moments = [],
   momentTotal = 0,
   comments = [],
+  commentRanking = [],
+  featuredComments = [],
   links = [],
   categories = [],
   tags = [],
@@ -151,6 +153,8 @@ export default function DashboardPage({
   moments?: any[];
   momentTotal?: number;
   comments?: any[];
+  commentRanking?: any[];
+  featuredComments?: any[];
   links?: any[];
   categories?: any[];
   tags?: any[];
@@ -167,6 +171,12 @@ export default function DashboardPage({
   const sortedTags = [...tags].sort((a: any, b: any) => (b.count || 0) - (a.count || 0)).slice(0, 12);
   const visibleComments = comments.slice(0, 6);
   const visibleLinks = links.slice(0, 10);
+  // 两个榜单都是「每年 1 月 1 日清零」，面板上要写清楚是今年的数据。
+  const currentYear = datePartsInTimeZone(new Date(), tz).year;
+
+  const featuredHref = (item: any) => (
+    `${item.post_type === 'guestbook' ? '/guestbook' : item.post_slug ? `/posts/${item.post_slug}` : '/'}#comment-${item.id}`
+  );
 
   const summary = [
     { label: '文章', value: stats?.post_count ?? posts.length },
@@ -312,6 +322,78 @@ export default function DashboardPage({
                 ))}
               </div>
             )}
+          </section>
+
+          {/* ── 评论排行榜：按当年的评论次数 + 留言次数排，每年 1 月 1 日清零 ── */}
+          <section className="sy-dash-section" aria-labelledby="sy-dash-ranking-title">
+            <header>
+              <h2 id="sy-dash-ranking-title"><Icon name="trophy" solid /> 评论排行榜</h2>
+              <span className="sy-dash-note">{currentYear} 年 · 访客</span>
+            </header>
+            {commentRanking.length === 0 ? (
+              <p className="sy-dash-empty">今年还没有访客留言，榜单等着第一位。</p>
+            ) : (
+              <ol className="sy-dash-rank">
+                {commentRanking.map((item: any, index: number) => (
+                  <li key={item.key || index} className="sy-dash-rank-row">
+                    <span className="sy-dash-rank-no" data-top={index < 3 ? '1' : undefined}>{index + 1}</span>
+                    <span className="sy-dash-avatar" aria-hidden="true">
+                      <CommentAvatar
+                        name={item.author || '访客'}
+                        candidates={item.avatar_candidates}
+                        size={34}
+                        alt=""
+                      />
+                    </span>
+                    <span className="sy-dash-rank-body">
+                      <strong>{item.author || '访客'}</strong>
+                      <span className="sy-dash-rank-meta">
+                        评论 {item.comment_count || 0} · 留言 {item.message_count || 0}
+                      </span>
+                    </span>
+                    <b className="sy-dash-rank-total">{item.total || 0}</b>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <p className="sy-dash-note-line">按当年的评论次数与留言次数合计排名，每年 1 月 1 日重新开始（不含博主本人）。</p>
+          </section>
+
+          {/* ── 精选评论榜：按「设为精选」的日期排，每年 1 月 1 日清零 ── */}
+          <section className="sy-dash-section" aria-labelledby="sy-dash-featured-title">
+            <header>
+              <h2 id="sy-dash-featured-title"><Icon name="star" solid /> 精选评论榜</h2>
+              <span className="sy-dash-note">{currentYear} 年 · 按精选时间</span>
+            </header>
+            {featuredComments.length === 0 ? (
+              <p className="sy-dash-empty">今年还没有精选评论。</p>
+            ) : (
+              <div className="sy-dash-featured">
+                {featuredComments.map((item: any) => (
+                  <Link key={item.id} prefetch={false} href={featuredHref(item)} className="sy-dash-featured-item">
+                    <span className="sy-dash-avatar" aria-hidden="true">
+                      <CommentAvatar
+                        name={item.author || '访客'}
+                        candidates={item.avatar_candidates}
+                        size={34}
+                        alt=""
+                      />
+                    </span>
+                    <span className="sy-dash-featured-body">
+                      <span className="sy-dash-featured-byline">
+                        <strong>{item.author || '访客'}</strong>
+                        <time suppressHydrationWarning>
+                          {formatMonthDayInTimeZone(item.featured_at, tz)} 精选
+                        </time>
+                      </span>
+                      <span className="sy-dash-featured-excerpt">{plainText(item.content).slice(0, 110)}</span>
+                      <span className="sy-dash-featured-post">{item.post_title || '站内评论'}</span>
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            )}
+            <p className="sy-dash-note-line">只展示今年被设为精选的评论，每年的 1 月 1 日从新的一轮开始。</p>
           </section>
         </div>
 

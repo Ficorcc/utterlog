@@ -125,6 +125,8 @@ const REGULAR: Record<string, string> = {
   edit: 'pen-to-square',
   calendar: 'calendar-days',
   heat: 'fire',
+  trophy: 'trophy',
+  star: 'star',
   words: 'file-lines',
   reading: 'book-open',
   print: 'print',

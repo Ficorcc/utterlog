@@ -233,6 +233,12 @@ async function runCoreMigrations(sql: TransactionSql, fresh: boolean) {
   await sql.unsafe(`alter table ${table('users')} add column if not exists totp_backup_codes text default ''`);
   await sql.unsafe(`alter table ${table('media')} add column if not exists exif_data text default ''`);
   await sql.unsafe(`alter table ${table('comments')} add column if not exists is_ai_reply boolean not null default false`);
+  // 「设为精选」的时刻：featured 只是个开关，updated_at 又会被任意编辑刷新，
+  // 精选榜要按「什么时候被精选」排序，只能另记一列。
+  await sql.unsafe(`alter table ${table('comments')} add column if not exists featured_at bigint not null default 0`);
+  await sql.unsafe(`create index if not exists idx_comments_featured_at on ${table('comments')} (featured_at desc) where featured = true`);
+  // 老库里已经标了精选的评论还没有精选时刻，用 updated_at 近似补一次（只补没补过的）。
+  await sql.unsafe(`update ${table('comments')} set featured_at = updated_at where featured = true and featured_at = 0 and updated_at > 0`);
   // access_logs 的这几列只存在于全新安装的 schema.sql，老库升上来一直没有补过。
   // 缺任意一列，/track 的插入就会整条事务失败，访客明细和统计一起停摆。
   await sql.unsafe(`alter table if exists ${table('access_logs')} add column if not exists ip_masked varchar(50) default ''`);
