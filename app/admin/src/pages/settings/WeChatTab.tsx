@@ -74,13 +74,13 @@ export default function WeChatTab({
         />
         <InputRow
           label={t('admin.settings.wechat.ownerId', '主人微信 ID')}
-          hint={t('admin.settings.wechat.ownerIdHint', '接收通知的微信 ID（wxid_xxx 或群 ID），新评论、发布通知都发到这里')}
+          hint={t('admin.settings.wechat.ownerIdHint', '接收通知的微信 ID（新评论、发布通知都发到这里）。iPad 协议填 wxid_xxx，官方 iLink 通道填 xxx@im.wechat')}
           placeholder="wxid_xxxxxxxxxxxxx"
           register={register('wechat_owner_id')}
         />
         <InputRow
           label={t('admin.settings.wechat.allowedUsers', '允许操作的用户')}
-          hint={t('admin.settings.wechat.allowedUsersHint', '逗号分隔的微信 ID 或群 ID；留空表示不限制。填了之后只有名单内的人能发指令')}
+          hint={t('admin.settings.wechat.allowedUsersHint', '逗号分隔的微信 ID；留空表示不限制。填了之后只有名单内的人能发指令。iLink 通道填 xxx@im.wechat')}
           placeholder="wxid_xxx, wxid_yyy"
           register={register('wechat_allowed_users')}
         />
@@ -157,17 +157,22 @@ export default function WeChatTab({
       <SettingsSection title={t('admin.settings.wechat.usage.section', '微信里怎么用')} icon={ImageIcon}>
         <div className="border-t border-border px-3.5 py-3">
           <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-muted-foreground">
-{`/publish                分步发布文章（标题 → 正文 → 确认）
-/publish_done           结束正文，进入确认
-/publish_confirm        确认发布
-/publish_cancel         取消发布
-/reply <评论ID> <内容>    回复评论
-/comments               待审核评论列表
-/approve <评论ID>       通过评论
-/reject <评论ID>        拒绝评论
-/refresh                刷新 RSS 订阅源
-/stats                  数据报告
-/ai <问题>              AI 问答`}
+{`发布              开始写文章（标题 → 正文 → 确认）
+写完了            正文写完，进入确认
+确认发布          确认发布这篇文章
+取消              取消本次发布
+评论              待审核评论列表
+通过 <ID>         通过评论
+驳回 <ID>         拒绝评论
+回复 <ID> <内容>  回复评论
+统计              数据报告
+刷新              刷新 RSS 订阅源
+问 <问题>         AI 问答
+帮助              命令清单
+
+直接发图片 → 上传到媒体库（发布流程中则作为封面）
+其他文字 → 当说说发出去
+（/publish、/reply、/stats 这些斜杠写法也照样能用）`}
           </pre>
         </div>
       </SettingsSection>

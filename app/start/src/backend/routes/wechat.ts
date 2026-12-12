@@ -196,21 +196,75 @@ export function createWechatBot(deps: WechatBotDeps) {
     return origin ? `${origin}${path}` : path;
   }
 
+  /**
+   * 中文说法 → 内部斜杠命令。
+   *
+   * 微信里打字全中文更顺手，所以把「统计」「回复 12 内容」「写完了」这类说法
+   * 翻译成内部的 /stats、/reply、/publish_done；原来的斜杠写法继续可用。
+   */
+  const CHINESE_COMMANDS: Record<string, string> = {
+    '帮助': '/help', '怎么用': '/help', '使用说明': '/help', '命令': '/help', '？': '/help', '?': '/help',
+    '发布': '/publish', '写文章': '/publish', '新文章': '/publish', '写一篇': '/publish', '发文章': '/publish',
+    '写完了': '/publish_done', '写好了': '/publish_done', '写完': '/publish_done', '正文写完': '/publish_done',
+    '完成': '/publish_done', '好了': '/publish_done', '结束': '/publish_done',
+    '确认发布': '/publish_confirm', '确认': '/publish_confirm', '发布吧': '/publish_confirm', '发吧': '/publish_confirm',
+    '取消': '/publish_cancel', '算了': '/publish_cancel', '不发了': '/publish_cancel', '放弃': '/publish_cancel',
+    '评论': '/comments', '待审': '/comments', '待审核': '/comments', '待审评论': '/comments',
+    '通过': '/approve', '驳回': '/reject', '拒绝': '/reject', '退回': '/reject', '不通过': '/reject',
+    '回复': '/reply',
+    '统计': '/stats', '数据': '/stats', '报告': '/stats', '日报': '/stats',
+    '刷新': '/refresh', '更新订阅': '/refresh', '刷新订阅': '/refresh', '更新': '/refresh',
+    '问': '/ai', '问ai': '/ai', '问问': '/ai',
+  };
+
+  /** 老写法的别名，保持兼容。 */
+  const SLASH_ALIASES: Record<string, string> = {
+    '/cancel': '/publish_cancel',
+    '/report': '/stats',
+    '/feed': '/refresh',
+    '/pending': '/comments',
+  };
+
+  /**
+   * 把一条消息解析成「内部命令 + 参数」。
+   *
+   * 只认完整的第一段（按空格切）匹配命令，所以普通中文句子不会误判成命令；
+   * 参数部分原样保留（评论 ID、回复内容、AI 问题）。
+   */
+  function parseCommand(text: string): { cmd: string; rest: string } {
+    const raw = String(text || '').trim();
+    const head = raw.split(/\s+/)[0] ?? '';
+    const rest = raw.slice(head.length).trim();
+    const key = head.replace(/^[/／]/, '').replace(/[，,。.！!？?：:；;]+$/, '').toLowerCase();
+    const chinese = CHINESE_COMMANDS[key];
+    if (chinese) return { cmd: chinese, rest };
+    if (head.startsWith('/') || head.startsWith('／')) {
+      const cmd = head.toLowerCase();
+      return { cmd: SLASH_ALIASES[cmd] || cmd, rest };
+    }
+    return { cmd: '', rest };
+  }
+
   function helpText() {
     return [
       'Utterlog 微信助手',
       '',
-      '/publish          分步发布文章（标题 → 正文 → 确认）',
-      '/reply <ID> <内容>  回复评论',
-      '/comments         待审核评论列表',
-      '/approve <ID>     通过评论',
-      '/reject <ID>      拒绝评论',
-      '/refresh          刷新 RSS 订阅源',
-      '/stats            数据报告',
-      '/ai <问题>        AI 问答',
+      '发布              开始写文章（标题 → 正文 → 确认）',
+      '写完了            正文写完，进入确认',
+      '确认发布          确认发布这篇文章',
+      '取消              取消本次发布',
+      '评论              待审核评论列表',
+      '通过 <ID>         通过评论',
+      '驳回 <ID>         拒绝评论',
+      '回复 <ID> <内容>  回复评论',
+      '统计              数据报告',
+      '刷新              刷新 RSS 订阅源',
+      '问 <问题>         AI 问答',
+      '帮助              这份说明',
       '',
       '直接发图片 → 上传到媒体库（发布流程中则作为封面）',
-      '发布流程中：/publish_done 结束正文，/publish_confirm 确认发布，/publish_cancel 取消',
+      '其他文字 → 当说说发出去',
+      '（/publish、/reply、/stats 这些斜杠写法也照样能用）',
     ].join('\n');
   }
 
@@ -284,7 +338,7 @@ export function createWechatBot(deps: WechatBotDeps) {
     for (const row of rows) {
       lines.push(`#${row.id} 《${row.post_title}》 ${row.author_name || '访客'}`);
       lines.push(String(row.content || '').slice(0, 120));
-      lines.push(`/reply ${row.id} 内容   /approve ${row.id}   /reject ${row.id}`);
+      lines.push(`回复 ${row.id} 内容   通过 ${row.id}   驳回 ${row.id}`);
       lines.push('');
     }
     return lines.join('\n');
@@ -339,31 +393,40 @@ export function createWechatBot(deps: WechatBotDeps) {
     }
 
     if (!text) {
-      await reply('收到空消息，发送 /help 查看可用命令。');
+      await reply('收到空消息，发送「帮助」查看可用命令。');
       return { ok: true };
     }
 
     // 3) 控制指令优先于会话状态：/publish_confirm 这类必须随时可用。
-    const command = text.split(/\s+/)[0].toLowerCase();
+    const parsed = parseCommand(text);
+    let command = parsed.cmd;
+    const commandRest = parsed.rest;
 
-    if (command === '/help' || command === '帮助' || command === '？' || command === '?') {
+    // 「发布」在不同阶段意思不同：没有会话 → 开始写；正文阶段 → 写完了；
+    // 确认阶段 → 确认发布。
+    if (command === '/publish' && session) {
+      if (session.stage === 'confirm') command = '/publish_confirm';
+      else if (session.stage === 'body') command = '/publish_done';
+    }
+
+    if (command === '/help') {
       await reply(helpText());
       return { ok: true };
     }
 
-    if (command === '/cancel' || command === '/publish_cancel') {
+    if (command === '/publish_cancel') {
       await setSession(key, null);
       await reply('已取消本次发布。');
       return { ok: true };
     }
 
-    if (command === '/stats' || command === '/report' || command === '数据') {
+    if (command === '/stats') {
       const report = await deps.buildDailyReport();
       await reply(report.lines.join('\n'));
       return { ok: true };
     }
 
-    if (command === '/refresh' || command === '/feed' || command === '刷新订阅') {
+    if (command === '/refresh') {
       await reply('正在刷新 RSS 订阅源，请稍等…');
       try {
         const result = await deps.runFeedFetch({ force: true, trackProgress: true, cleanupOrphans: true });
@@ -392,15 +455,15 @@ export function createWechatBot(deps: WechatBotDeps) {
       return { ok: true };
     }
 
-    if (command === '/comments' || command === '/pending' || command === '待审评论') {
+    if (command === '/comments') {
       await reply(await pendingCommentLines());
       return { ok: true };
     }
 
     if (command === '/approve' || command === '/reject') {
-      const id = deps.intParam(text.split(/\s+/)[1] || '');
+      const id = deps.intParam(commandRest.split(/\s+/)[0] || '');
       if (!id) {
-        await reply(`用法：${command} <评论ID>`);
+        await reply(`用法：${command === '/approve' ? '通过' : '驳回'} <评论ID>（也可以用 ${command} <评论ID>）`);
         return { ok: true };
       }
       try {
@@ -413,16 +476,16 @@ export function createWechatBot(deps: WechatBotDeps) {
     }
 
     if (command === '/reply') {
-      const rest = text.replace(/^\/reply\s*/i, '').trim();
+      const rest = commandRest;
       const match = /^(\d+)\s+([\s\S]*)$/.exec(rest);
       if (!match) {
-        await reply('用法：/reply <评论ID> <回复内容>');
+        await reply('用法：回复 <评论ID> <回复内容>（也可以用 /reply <评论ID> <回复内容>）');
         return { ok: true };
       }
       const commentId = deps.intParam(match[1]);
       const content = match[2].trim();
       if (!commentId || !content) {
-        await reply('用法：/reply <评论ID> <回复内容>');
+        await reply('用法：回复 <评论ID> <回复内容>（也可以用 /reply <评论ID> <回复内容>）');
         return { ok: true };
       }
       try {
@@ -440,9 +503,9 @@ export function createWechatBot(deps: WechatBotDeps) {
     }
 
     if (command === '/ai') {
-      const prompt = text.slice(3).trim();
+      const prompt = commandRest;
       if (!prompt) {
-        await reply('用法：/ai <你的问题>');
+        await reply('用法：问 <你的问题>（也可以用 /ai <你的问题>）');
         return { ok: true };
       }
       const answer = await deps.callAiText([{ role: 'user', content: prompt }], 'chat', 0)
@@ -467,7 +530,7 @@ export function createWechatBot(deps: WechatBotDeps) {
     }
 
     // 5) 分步发布流程。
-    if (command === '/publish' || command === '发布文章') {
+    if (command === '/publish') {
       await setSession(key, { stage: 'title' });
       await reply('好，开始写文章。\n\n请发送标题（直接发文字即可）：');
       return { ok: true };
@@ -475,7 +538,7 @@ export function createWechatBot(deps: WechatBotDeps) {
 
     // /publish_done 在没有会话时不该被当成普通文字（否则会误发一条说说）
     if (command === '/publish_done' && !session) {
-      await reply('当前没有进行中的发布，先发 /publish 开始。');
+      await reply('当前没有进行中的发布，先发「发布」开始。');
       return { ok: true };
     }
 
@@ -483,7 +546,7 @@ export function createWechatBot(deps: WechatBotDeps) {
     // 追加正文，放在后面的话这条确认指令会被自己吞掉。
     if (command === '/publish_confirm') {
       if (!session || session.stage !== 'confirm') {
-        await reply('当前没有待发布的文章，先发 /publish 开始。');
+        await reply('当前没有待发布的文章，先发「发布」开始。');
         return { ok: true };
       }
       try {
@@ -515,7 +578,7 @@ export function createWechatBot(deps: WechatBotDeps) {
         return { ok: true };
       }
       await setSession(key, { stage: 'body', title: text });
-      await reply(`标题：${text}\n\n请发送正文（支持 Markdown，长文可以分多条连续发送）。\n写完发 /publish_done 我就准备发布。`);
+      await reply(`标题：${text}\n\n请发送正文（支持 Markdown，长文可以分多条连续发送）。\n写完发「写完了」我就准备发布。`);
       return { ok: true };
     }
 
@@ -524,7 +587,7 @@ export function createWechatBot(deps: WechatBotDeps) {
       if (command === '/publish_done') {
         const content = String(session.content || '').trim();
         if (!session.title || !content) {
-          await reply('标题或正文还是空的，重新发 /publish 开始吧。');
+          await reply('标题或正文还是空的，重新发「发布」开始吧。');
           await setSession(key, null);
           return { ok: true };
         }
@@ -539,25 +602,25 @@ export function createWechatBot(deps: WechatBotDeps) {
           '',
           `正文开头：${preview}${content.length > 200 ? '…' : ''}`,
           '',
-          '回复 /publish_confirm 发布，/publish_cancel 取消。',
+          '回复「确认发布」发布，「取消」取消。',
         ].join('\n'));
         return { ok: true };
       }
       const content = [session.content, text].filter(Boolean).join('\n\n');
       await setSession(key, { ...session, content });
-      await reply(`已收到正文 ${content.length} 字。继续发送可追加，发送 /publish_done 结束正文。`);
+      await reply(`已收到正文 ${content.length} 字。继续发送可追加，发送「写完了」结束正文。`);
       return { ok: true };
     }
 
     // 确认阶段：除 /publish_confirm、/publish_cancel 外的文字都当作追加正文
     if (session?.stage === 'confirm') {
       if (command === '/publish_done') {
-        await reply('正文已经写完了，回复 /publish_confirm 就能发布。');
+        await reply('正文已经写完了，回复「确认发布」就能发布。');
         return { ok: true };
       }
       const content = [session.content, text].filter(Boolean).join('\n\n');
       await setSession(key, { ...session, content });
-      await reply(`已追加 ${text.length} 字，现在共 ${content.length} 字。回复 /publish_confirm 发布，/publish_cancel 取消。`);
+      await reply(`已追加 ${text.length} 字，现在共 ${content.length} 字。回复「确认发布」发布，「取消」取消。`);
       return { ok: true };
     }
 
@@ -574,7 +637,7 @@ export function createWechatBot(deps: WechatBotDeps) {
       }
     }
 
-    await reply('这条我还没处理。发送 /help 查看可用命令。');
+    await reply('这条我还没处理。发送「帮助」看看能做什么。');
     return { ok: true };
   }
 

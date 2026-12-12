@@ -33,7 +33,12 @@ const pendingRows = [
 const deps: WechatBotDeps = {
   optionValue: async (name: string, fallback = '') => options.get(name) ?? fallback,
   saveOption: async (name: string, value: string) => { options.set(name, value); },
-  one: async (sql: string) => (sql.includes("role = 'admin'") ? { id: 1 } : null),
+  one: async (sql: string) => {
+    if (sql.includes("role = 'admin'")) return { id: 1 };
+    // 审核命令会查评论本身
+    if (sql.includes('post_id, status')) return { post_id: 7, status: 'pending' };
+    return null;
+  },
   many: async (sql: string) => (sql.includes('status in') ? pendingRows : []),
   exec: async () => ({ count: 1 }),
   nowUnix: () => Math.floor(Date.now() / 1000),
@@ -109,8 +114,9 @@ beforeEach(() => {
 describe('基础命令', () => {
   test('/help 返回命令清单', async () => {
     await send('/help');
+    expect(lastReply()).toContain('发布');
+    expect(lastReply()).toContain('刷新');
     expect(lastReply()).toContain('/publish');
-    expect(lastReply()).toContain('/refresh');
   });
 
   test('/stats 返回数据报告', async () => {
@@ -129,7 +135,7 @@ describe('基础命令', () => {
   test('/comments 列出待审评论并给出命令', async () => {
     await send('/comments');
     expect(lastReply()).toContain('#12');
-    expect(lastReply()).toContain('/approve 12');
+    expect(lastReply()).toContain('通过 12');
   });
 
   test('/reply 调用评论回复服务', async () => {
@@ -142,7 +148,7 @@ describe('基础命令', () => {
 
   test('/reply 参数不全时给用法提示而不是报错', async () => {
     await send('/reply');
-    expect(lastReply()).toContain('用法：/reply');
+    expect(lastReply()).toContain('用法：回复');
     expect(repliedComments.length).toBe(0);
   });
 
@@ -201,7 +207,7 @@ describe('分步发布文章', () => {
     await send('标题');
     await send('正文内容');
     await send('/help');
-    expect(lastReply()).toContain('/publish');
+    expect(lastReply()).toContain('发布');
     await send('/publish_done');
     await send('/publish_confirm');
     expect(createdPosts[0].body.content).toContain('正文内容');
@@ -246,6 +252,137 @@ describe('分步发布文章', () => {
     // 换个人发同样的命令，不该继承别人的会话
     await processWechatInbound({ from: 'wxid_other', text: '/publish_done', type: 'text' } as any);
     expect(lastReply()).toContain('当前没有进行中的发布');
+  });
+});
+
+describe('中文命令', () => {
+  test('「统计」等价于 /stats', async () => {
+    await send('统计');
+    expect(lastReply()).toContain('文章: 3');
+  });
+
+  test('「评论」列出待审评论', async () => {
+    await send('评论');
+    expect(lastReply()).toContain('#12');
+  });
+
+  test('「回复 12 内容」调用评论回复服务', async () => {
+    await send('回复 12 谢谢你的留言');
+    expect(repliedComments.length).toBe(1);
+    expect(repliedComments[0].parentId).toBe(12);
+    expect(repliedComments[0].content).toBe('谢谢你的留言');
+  });
+
+  test('「回复」参数不全时给用法提示', async () => {
+    await send('回复');
+    expect(lastReply()).toContain('用法：回复');
+    expect(repliedComments.length).toBe(0);
+  });
+
+  test('「通过 12」与「驳回 12」分别走通过/拒绝', async () => {
+    await send('通过 12');
+    expect(lastReply()).toContain('评论已通过审核');
+    await send('驳回 12');
+    expect(lastReply()).toContain('评论已拒绝');
+  });
+
+  test('「刷新」触发订阅源抓取', async () => {
+    await send('刷新');
+    expect(feedFetchCalls.length).toBe(1);
+    expect(lastReply()).toContain('订阅源: 3');
+  });
+
+  test('「问 你好」把问题交给 AI 服务', async () => {
+    await send('问 你好');
+    expect(lastReply()).toContain('AI 回答');
+  });
+
+  test('「帮助」返回命令清单', async () => {
+    await send('帮助');
+    expect(lastReply()).toContain('写完了');
+    expect(lastReply()).toContain('确认发布');
+  });
+
+  test('中文标点不影响识别：「统计。」', async () => {
+    await send('统计。');
+    expect(lastReply()).toContain('文章: 3');
+  });
+
+  test('普通中文句子不会被当成命令（照旧发说说）', async () => {
+    await send('今天天气不错');
+    expect(lastReply()).toContain('说说已发布');
+  });
+
+  test('中文分步发布全流程：发布 → 标题 → 正文 → 写完了 → 确认发布', async () => {
+    await send('发布');
+    expect(lastReply()).toContain('请发送标题');
+
+    await send('我的新文章');
+    expect(lastReply()).toContain('请发送正文');
+
+    await send('这是第一段正文。');
+    expect(lastReply()).toContain('已收到正文');
+
+    await send('写完了');
+    expect(lastReply()).toContain('请确认发布');
+    expect(createdPosts.length).toBe(0);
+
+    await send('确认发布');
+    expect(createdPosts.length).toBe(1);
+    expect(createdPosts[0].body.title).toBe('我的新文章');
+    expect(createdPosts[0].body.content).toContain('这是第一段正文。');
+    expect(lastReply()).toContain('文章已发布');
+  });
+
+  test('正文阶段发「写完了」不会被当成正文写进文章', async () => {
+    await send('发布');
+    await send('标题');
+    await send('正文内容');
+    await send('写完了');
+    await send('确认发布');
+    expect(createdPosts[0].body.content).toContain('正文内容');
+    expect(createdPosts[0].body.content).not.toContain('写完了');
+  });
+
+  test('正文阶段发「发布」= 写完了（先给预览，不直接发）', async () => {
+    await send('发布');
+    await send('标题');
+    await send('正文内容');
+    await send('发布');
+    expect(lastReply()).toContain('请确认发布');
+    expect(createdPosts.length).toBe(0);
+  });
+
+  test('确认阶段发「发布」= 确认发布', async () => {
+    await send('发布');
+    await send('标题');
+    await send('正文内容');
+    await send('写完了');
+    await send('发布');
+    expect(createdPosts.length).toBe(1);
+    expect(lastReply()).toContain('文章已发布');
+  });
+
+  test('「取消」清掉会话', async () => {
+    await send('发布');
+    await send('标题');
+    await send('取消');
+    expect(lastReply()).toContain('已取消');
+    await send('确认发布');
+    expect(createdPosts.length).toBe(0);
+  });
+
+  test('没有会话时「写完了」给出提示而不是发说说', async () => {
+    await send('写完了');
+    expect(lastReply()).toContain('当前没有进行中的发布');
+    expect(lastReply()).not.toContain('说说已发布');
+  });
+
+  test('老斜杠写法仍然可用（回归）', async () => {
+    await send('/stats');
+    expect(lastReply()).toContain('文章: 3');
+    await send('/cancel');
+    expect(lastReply()).toContain('已取消');
   });
 });
 
