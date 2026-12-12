@@ -1,6 +1,6 @@
 'use client';
 
-// 非 Nebula 主题（Azure / Chred / Flux / Renascent / Utterlog 等）走的
+// 非 Nebula 主题走的
 // 友链页：v2.3.0 inline-style 版本 —— 简单分组 tabs + 申请按钮 + 卡片
 // 网格，跨主题兼容（不依赖任何 .links-toolbar / .links-view-btn /
 // .links-group-tab 这些只在 Nebula CSS 里有定义的 class）。

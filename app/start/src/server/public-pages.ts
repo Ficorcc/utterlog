@@ -469,7 +469,7 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
       return { kind: 'client', page: 'links', items: dataOf<any[]>(res, []) };
     }
     if (data.kind === 'feeds') {
-      // 订阅页。主题可以自己渲染这一页（Ember 用动态流结构），
+      // 订阅页。主题可以自己渲染这一页，
       // 所以把分组数据连同统计一起下发；没接管的主题仍走各自的时间线视图。
       const feed = await safe(friendsFeed(), { friends: [], total: 0, withPosts: 0 });
       return { kind: 'client', page: 'feeds', friends: feed.friends, total: feed.total, withPosts: feed.withPosts };

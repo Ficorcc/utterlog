@@ -875,13 +875,13 @@
 
    **别删这段，也别当成后台样式搬走。** 使用者是前台的
    components/blog/defaults/DefaultArchivePage.tsx，经 PublicPage 的
-   `theme.ArchivePage || DefaultArchivePage` 兜底渲染 —— 五个主题里只有
-   Nebula 自带 ArchivePage，其余四个全部落到这里。
+   `theme.ArchivePage || DefaultArchivePage` 兜底渲染 —— 现在两套内置主题
+   都没有自带 ArchivePage，全部落到这里。
 
-   而且 Nebula 和 Renascent 的主题 CSS 是**依赖这个基类**的拦截层，不是
-   独立实现：Nebula 那条 `.archive-cat-card::after { display: none }` 能
-   生效的前提，是下面 `content: ''` 把伪元素生成出来；基类没了，伪元素
-   根本不存在，那条覆盖变成空转（不报错，静默失效）。 */
+   主题 CSS 要覆盖这里的规则时，它是**依赖这个基类**的拦截层，不是独立
+   实现：比如 `.archive-cat-card::after { display: none }` 能生效的前提，
+   是下面 `content: ''` 把伪元素生成出来；基类没了，伪元素根本不存在，
+   那条覆盖变成空转（不报错，静默失效）。 */
 @layer blog-base {
 
 .archive-cat-card { transition: box-shadow 0.3s ease; }
@@ -1397,9 +1397,9 @@
   overflow: hidden;
 }
 /* `!important` 用于覆盖各主题的 .blog-prose a 链接样式（下划线、prose
-   primary color）。否则 a.md-download-btn 在 Azure / Nebula / Renascent
-   下都会被主题加上 text-decoration: underline + 主题色 —— 看上去像链接
-   不像按钮。这里是按钮自有视觉，不该被 prose 链接规则染色。 */
+   primary color）。否则 a.md-download-btn 在 Azure 下会被主题加上
+   text-decoration: underline + 主题色 —— 看上去像链接不像按钮。
+   这里是按钮自有视觉，不该被 prose 链接规则染色。 */
 .md-download-btn {
   padding: 8px 20px;
   background: var(--md-download-accent);

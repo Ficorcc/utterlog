@@ -42,14 +42,8 @@ import {
   resolveBlogTheme,
   type BlogThemeAccent,
 } from '@shared/blog-theme';
-import AureliaManifest from '@/themes/Aurelia/theme.json';
 import AzureManifest from '@/themes/Azure/theme.json';
-import EmberManifest from '@/themes/Ember/theme.json';
-import GlazeManifest from '@/themes/Glaze/theme.json';
-import RenascentManifest from '@/themes/Renascent/theme.json';
-import RobesManifest from '@/themes/Robes/theme.json';
 import ShanYingManifest from '@/themes/ShanYing/theme.json';
-import WhonoManifest from '@/themes/Whono/theme.json';
 
 type ThemeComponent<Props = any> = ComponentType<Props> | LazyExoticComponent<ComponentType<Props>>;
 
@@ -77,7 +71,7 @@ export interface ThemeComponents {
   /**
    * 主题可以接管「订阅」页。
    * 数据与朋友圈页同源（友链 + RSS 订阅），但订阅页不铺好友筛选标签栏。
-   * 不提供时回落到 FriendsPage（Robes 那样）或应用层默认的 FeedsClient。
+   * 不提供时回落到应用层默认的 FeedsClient。
    */
   FeedsPage?: ThemeComponent<{ friends?: any[]; total?: number; withPosts?: number }>;
   /**
@@ -99,22 +93,6 @@ export interface ThemeComponents {
   }>;
 }
 
-// Keep theme modules out of the common hydration bundle. Only the selected
-// theme and current page type are downloaded by the browser.
-// Aurelia 是内置主题：移植自 WordPress 主题「Aurelia」，组件与样式表都在
-// themes/Aurelia/，styles.css 由 @import 组合（生成物 aurelia-port.css +
-// 手写 aurelia-extra.css），构建期由 scripts/sync-theme-styles.mjs 内联。
-const Aurelia: ThemeComponents = {
-  Layout: lazy(() => import('@/themes/Aurelia/Layout')),
-  HomePage: lazy(() => import('@/themes/Aurelia/HomePage')),
-  PostPage: lazy(() => import('@/themes/Aurelia/PostPage')),
-  ArchivePage: lazy(() => import('@/themes/Aurelia/ArchivePage')),
-  CategoryPage: lazy(() => import('@/themes/Aurelia/CategoryPage')),
-  TagPage: lazy(() => import('@/themes/Aurelia/TagPage')),
-  CategoriesPage: lazy(() => import('@/themes/Aurelia/CategoriesPage')),
-  TagsPage: lazy(() => import('@/themes/Aurelia/TagsPage')),
-  NotFoundPage: lazy(() => import('@/themes/Aurelia/NotFoundPage')),
-};
 
 const Azure: ThemeComponents = {
   Layout: lazy(() => import('@/themes/Azure/Layout')),
@@ -123,55 +101,8 @@ const Azure: ThemeComponents = {
   GuestbookPage: lazy(() => import('@/themes/Azure/GuestbookPage')),
 };
 
-// Ember 是内置主题：组件与样式表都在 themes/Ember/，styles.css 由
-// scripts/sync-ember-theme-css.mjs 从上游生成。
-const Ember: ThemeComponents = {
-  Layout: lazy(() => import('@/themes/Ember/Layout')),
-  HomePage: lazy(() => import('@/themes/Ember/HomePage')),
-  PostPage: lazy(() => import('@/themes/Ember/PostPage')),
-  ArchivePage: lazy(() => import('@/themes/Ember/ArchivePage')),
-  CategoryPage: lazy(() => import('@/themes/Ember/CategoryPage')),
-  CategoriesPage: lazy(() => import('@/themes/Ember/CategoriesPage')),
-  TagPage: lazy(() => import('@/themes/Ember/TagPage')),
-  TagsPage: lazy(() => import('@/themes/Ember/TagsPage')),
-  AboutPage: lazy(() => import('@/themes/Ember/AboutPage')),
-  LinksPage: lazy(() => import('@/themes/Ember/LinksPage')),
-  FriendsPage: lazy(() => import('@/themes/Ember/FriendsPage')),
-  FeedsPage: lazy(() => import('@/themes/Ember/FeedsPage')),
-  MomentsPage: lazy(() => import('@/themes/Ember/MomentsPage')),
-  GoPage: lazy(() => import('@/themes/Ember/GoPage')),
-  NotFoundPage: lazy(() => import('@/themes/Ember/NotFoundPage')),
-  GuestbookPage: lazy(() => import('@/themes/Ember/GuestbookPage')),
-  DashboardPage: lazy(() => import('@/themes/Ember/DashboardPage')),
-};
 
-// Glaze 是内置主题：组件与样式表都在 themes/Glaze/，styles.css 由
-// scripts/sync-glaze-theme-css.mjs 从上游 glaze 样式生成。
-const Glaze: ThemeComponents = {
-  Layout: lazy(() => import('@/themes/Glaze/Layout')),
-  HomePage: lazy(() => import('@/themes/Glaze/HomePage')),
-  PostPage: lazy(() => import('@/themes/Glaze/PostPage')),
-  ArchivePage: lazy(() => import('@/themes/Glaze/ArchivePage')),
-  CategoryPage: lazy(() => import('@/themes/Glaze/CategoryPage')),
-  CategoriesPage: lazy(() => import('@/themes/Glaze/CategoriesPage')),
-  TagPage: lazy(() => import('@/themes/Glaze/TagPage')),
-  TagsPage: lazy(() => import('@/themes/Glaze/TagsPage')),
-  AboutPage: lazy(() => import('@/themes/Glaze/AboutPage')),
-  LinksPage: lazy(() => import('@/themes/Glaze/LinksPage')),
-  FriendsPage: lazy(() => import('@/themes/Glaze/FriendsPage')),
-  FeedsPage: lazy(() => import('@/themes/Glaze/FeedsPage')),
-  MomentsPage: lazy(() => import('@/themes/Glaze/MomentsPage')),
-  GoPage: lazy(() => import('@/themes/Glaze/GoPage')),
-  NotFoundPage: lazy(() => import('@/themes/Glaze/NotFoundPage')),
-  GuestbookPage: lazy(() => import('@/themes/Glaze/GuestbookPage')),
-  DashboardPage: lazy(() => import('@/themes/Glaze/DashboardPage')),
-};
 
-const Renascent: ThemeComponents = {
-  Layout: lazy(() => import('@/themes/Renascent/Layout')),
-  HomePage: lazy(() => import('@/themes/Renascent/HomePage')),
-  PostPage: lazy(() => import('@/themes/Renascent/PostPage')),
-};
 
 const ShanYing: ThemeComponents = {
   Layout: lazy(() => import('@/themes/ShanYing/Layout')),
@@ -187,34 +118,7 @@ const ShanYing: ThemeComponents = {
   GuestbookPage: lazy(() => import('@/themes/ShanYing/GuestbookPage')),
 };
 
-const Robes: ThemeComponents = {
-  Layout: lazy(() => import('@/themes/Robes/Layout')),
-  HomePage: lazy(() => import('@/themes/Robes/HomePage')),
-  PostPage: lazy(() => import('@/themes/Robes/PostPage')),
-  ArchivePage: lazy(() => import('@/themes/Robes/ArchivePage')),
-  CategoryPage: lazy(() => import('@/themes/Robes/CategoryPage')),
-  TagPage: lazy(() => import('@/themes/Robes/TagPage')),
-  CategoriesPage: lazy(() => import('@/themes/Robes/CategoriesPage')),
-  TagsPage: lazy(() => import('@/themes/Robes/TagsPage')),
-  NotFoundPage: lazy(() => import('@/themes/Robes/NotFoundPage')),
-  GuestbookPage: lazy(() => import('@/themes/Robes/GuestbookPage')),
-  AboutPage: lazy(() => import('@/themes/Robes/AboutPage')),
-  LinksPage: lazy(() => import('@/themes/Robes/LinksPage')),
-  FriendsPage: lazy(() => import('@/themes/Robes/FriendsPage')),
-  MomentsPage: lazy(() => import('@/themes/Robes/MomentsPage')),
-};
 
-const Whono: ThemeComponents = {
-  Layout: lazy(() => import('@/themes/Whono/Layout')),
-  HomePage: lazy(() => import('@/themes/Whono/HomePage')),
-  PostPage: lazy(() => import('@/themes/Whono/PostPage')),
-  ArchivePage: lazy(() => import('@/themes/Whono/ArchivePage')),
-  CategoryPage: lazy(() => import('@/themes/Whono/CategoryPage')),
-  TagPage: lazy(() => import('@/themes/Whono/TagPage')),
-  CategoriesPage: lazy(() => import('@/themes/Whono/CategoriesPage')),
-  TagsPage: lazy(() => import('@/themes/Whono/TagsPage')),
-  NotFoundPage: lazy(() => import('@/themes/Whono/NotFoundPage')),
-};
 
 /* 首屏会用到的四个组件的**原始工厂函数**。lazy() 把工厂包起来后就取不到了，
    所以单列一张表 —— 下面的预热和上面各主题的 lazy() 必须用同一个引用，
@@ -222,21 +126,11 @@ const Whono: ThemeComponents = {
    只列首屏这四个：PostPage 等组件到对应页面时再加载，
    提前抢带宽反而拖慢首屏。 */
 const themeChunkFactories: Record<string, Array<() => Promise<unknown>>> = {
-  Aurelia: [
-    () => import('@/themes/Aurelia/Layout'),
-    () => import('@/themes/Aurelia/HomePage'),
-  ],
   Azure: [
     () => import('@/themes/Azure/Layout'),
     () => import('@/themes/Azure/Header'),
     () => import('@/themes/Azure/Footer'),
     () => import('@/themes/Azure/HomePage'),
-  ],
-  Renascent: [
-    () => import('@/themes/Renascent/Layout'),
-    () => import('@/themes/Renascent/Header'),
-    () => import('@/themes/Renascent/Footer'),
-    () => import('@/themes/Renascent/HomePage'),
   ],
 };
 
@@ -272,25 +166,13 @@ if (typeof document !== 'undefined') {
 }
 
 const themeRegistry: Record<string, ThemeComponents> = {
-  Aurelia,
   Azure,
-  Ember,
-  Glaze,
-  Renascent,
-  Robes,
   ShanYing,
-  Whono,
 };
 
 const manifestRegistry: Record<string, ThemeManifest> = {
-  Aurelia: AureliaManifest as ThemeManifest,
   Azure: AzureManifest as ThemeManifest,
-  Ember: EmberManifest as ThemeManifest,
-  Glaze: GlazeManifest as ThemeManifest,
-  Renascent: RenascentManifest as ThemeManifest,
-  Robes: RobesManifest as ThemeManifest,
   ShanYing: ShanYingManifest as ThemeManifest,
-  Whono: WhonoManifest as ThemeManifest,
 };
 
 export { DEFAULT_BLOG_THEME, blogThemeAccentAttr, normalizeThemeName, resolveBlogTheme, type BlogThemeAccent };

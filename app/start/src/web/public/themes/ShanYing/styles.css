@@ -1,7 +1,7 @@
 @import url('https://static.bluecdn.com/fonts/lxgw-wenkai.css');
 /* 关于页样式（themes/_base/about-content.css）。
    上游 v3.0.0 把这份「页面级」样式从 globals.css 挪进了 themes/_base/blog-components.css，
-   而那个 base kit 是各主题 opt-in 引的（只有 Azure / Renascent 引）—— 本站自研的
+   而那个 base kit 是各主题 opt-in 引的（只有 Azure 引）—— 本站自研的
    ShanYing 没引，于是升级后关于页整份样式丢失（头像被撑成整幅宽、版块全散）。
    这里单独引这一份，把关于页恢复到升级前的样式（文件内容与升级前逐字节一致）。 */
 /* ↓↓ 构建期内联自 ../_base/about-content.css ↓↓ */
@@ -3600,7 +3600,7 @@ html[data-theme='ShanYing'] .blog-toc-item.active {
 }
 
 /* ── 7.10 上一篇 / 下一篇 + 相关文章（PostNavigation 共享组件） ──
-   该组件只有其他主题（Utterlog/Nebula/Renascent）各自提供样式，ShanYing
+   该组件只有 Azure 提供了样式，ShanYing
    此前只给了圆角 → 封面图按原始宽高比全宽渲染，底部「页脚图片」巨大且
    拖慢加载。这里按主题版式补齐：封面绝对定位裁切 + 固定高度的小卡。 */
 
@@ -4596,7 +4596,7 @@ html[data-theme='ShanYing'] .sy-tag-browser-empty a {
    -rail 是标题左侧的竖条，-side 放右侧操作与统计。
 
    那套布局原本放在 themes/_base/blog-components.css 里，而 base kit 是
-   **各主题 opt-in @import** 的基线包（只有 Azure / Renascent 引了）。
+   **各主题 opt-in @import** 的基线包（只有 Azure 引了）。
    ShanYing 没引，于是 .blog-page-title-main / -icon / -copy / -rail 在本站
    根本没有对应规则：图标 span 与标题 div 各自成块 → 图标被挤到标题上方，
    竖条也不显示。订阅 / 说说 / 关于 / 足迹 / 朋友圈 / 相册 / 留言板 / 编码
@@ -4612,7 +4612,7 @@ html[data-theme='ShanYing'] .sy-tag-browser-empty a {
 
    标题左侧的竖条（.blog-page-title-rail）2026-12-06 起不再显示：
    用户要求把各页左上角的竖线去掉。这里保留 DOM 里的那个 span（PageTitle
-   组件是共享的，Azure / Renascent 还在用它），只在本站主题里隐藏。
+   组件是共享的，Azure 还在用它），只在本站主题里隐藏。
    ═══════════════════════════════════════════════════════════════════════ */
 
 html[data-theme='ShanYing'] .blog-page-title {
@@ -4634,7 +4634,7 @@ html[data-theme='ShanYing'] .blog-page-title-main {
   min-width: 0;
 }
 
-/* 标题左侧的竖条：2026-12-06 起本站不再显示（DOM 保留，Azure / Renascent 仍在用） */
+/* 标题左侧的竖条：2026-12-06 起本站不再显示（DOM 保留，Azure 仍在用） */
 html[data-theme='ShanYing'] .blog-page-title-rail {
   display: none;
 }

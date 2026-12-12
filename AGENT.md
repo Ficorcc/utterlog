@@ -168,49 +168,15 @@ checkout 直接跑 dev，那个文件不存在，Bun.serve 会对所有请求返
 
 | 主题 | 状态 | 说明 |
 |---|---|---|
-| **Renascent** | 当前重点 | 学术极简，文字驱动首页 + 文章页深度重构 |
-| **Azure** | 历史主主题 | 蓝 `#0052D9` |
-| **Flux** | 实验 | 绿 `#00C767`，Stripe Link 风格 |
-| **Nebula** | 暗色科技 | 天蓝 `#7FCFFF` 强调 + 纯黑底 + 玻璃质感卡片 |
-| **Utterlog** | 旗舰参考 | 默认基线 |
-| **Ember** | 复刻主题 | 复刻自 lawpan.cc 的 ember（LiteNote 内置主题），源码在 `theme-renderers/Ember/` |
-| **Glaze** | 复刻主题 | 复刻自 glaze（WestNote 风格 WordPress 主题），组件在 `themes/Glaze/`，样式由 `scripts/sync-glaze-theme-css.mjs` 从仓库内置的上游 CSS 生成 |
+| **ShanYing** | 当前线上主题 | 站点主用主题 |
+| **Azure** | 默认主题 | 蓝 `#0052D9`；`DEFAULT_BLOG_THEME` 指向它，未知主题名一律回落到它 |
 
 **Chred 已废弃**，`blog-theme.ts` 把老站点的 `chred` 映射回 Azure + 红色强调。
 
-### Glaze 主题（复刻主题，样式是生成的）
-
-- 组件源码：`app/start/src/web/themes/Glaze/*.tsx`；`styles.css` / `theme.json` / `screenshot.svg`
-  也在这个目录。上游 CSS 与图标/字体资源 vendor 在 `themes/Glaze/upstream/` 与
-  `themes/Glaze/assets/`，**不联网**构建。
-- `bun run scripts/sync-glaze-theme-css.mjs` 读取上游 CSS，做三件事后落盘：
-  1. 资源路径改写：`../fonts/`、`../images/` → `assets/fonts/`、`assets/images/`
-     （样式表发布在 `/themes/Glaze/styles.css`，资源在同目录的 `assets/` 下）；
-  2. 每条规则加 `html[data-theme="Glaze"]` 作用域（原因同 Ember）；
-  3. 末尾拼上 `adapter.css` 与 `parts/*.css`（手写补丁，分页面维护）。
-- 改样式请改 `adapter.css` / `parts/` 或上游文件，**不要手改 `styles.css`**。
-- 外观参数（配色 / 深浅色 / 背景 / 圆角 / 内容宽度）存在 options 表的
-  `glaze_*` 键，后台面板是 `admin/src/components/GlazeSettings.tsx`
-  （`theme.json` 的 `adminPanels: ["glaze_settings"]` 声明才会在后台出现该 tab）。
-  访客在前台配色器的选择记在 localStorage，优先级高于后台默认值。
-- 启用方式：`options.active_theme = 'Glaze'`（后台「主题」页切换，或直接改库）。
-
-### Ember 主题（复刻主题，样式是生成的）
-
-- 组件源码：`app/start/src/web/themes/Ember/*.tsx`（和其余内置主题同目录，
-  `BUILTIN_THEMES_DIR` 默认就指这里）；`styles.css` / `theme.json` 也在这个目录，
-  由 `scripts/sync-ember-theme-css.mjs` 生成。
-- `bun run scripts/sync-ember-theme-css.mjs` 会抓 lawpan.cc 的
-  `main.css / pages.css / home.css`，做两处机械改写后落盘：
-  1. `data-theme="light|dark"` → `data-ember-mode="light|dark"`
-     （根元素 `data-theme` 被主题系统占用，承载主题名）；
-  2. 每条规则加 `html[data-theme="Ember"]` 作用域 —— 线上加载顺序是
-     「主题 styles.css → app bundle(globals.css)」，同优先级下后加载的
-     globals 会盖掉主题，必须靠作用域抬优先级。
-- 手写部分只有 `adapter.css`：把上游的「整页滚动 + body 背景」接到本项目的
-  `.blog-main` 内滚动容器上。改样式请改 `adapter.css` 或上游 CSS，
-  **不要手改 `styles.css`**（下次生成会被覆盖）。
-- 启用方式：`options.active_theme = 'Ember'`（后台「主题」页切换，或直接改库）。
+Aurelia、Ember、Glaze、Renascent、Robes、Whono 六套内置主题已于 2026-12-12 从仓库移除
+（源码目录、`public/themes/` 产物、可分发主题包与各自的专属设置面板一并删掉）。
+它们的选项键还留在 options 表里，但已无人读取；`options.active_theme` 若指向这六个名字，
+`normalizeThemeName` 会安静地回落到 Azure。
 
 ### 改主题前必须先分清：副本还是转发
 
@@ -218,9 +184,9 @@ checkout 直接跑 dev，那个文件不存在，Bun.serve 会对所有请求返
 
 | 组件 | 模式 | 改哪里 |
 |---|---|---|
-| `CommentList` | **4 份各自独立实现**（`components/blog/` + Azure + Flux + Utterlog，每份 700+ 行） | **必须逐份改**，漏一份那个主题就没生效 |
-| `CommentForm`、`PostContent` | Azure / Flux / Utterlog 下都只有一行 `export { default } from '@/components/blog/...'` | 改 `components/blog/` 那一份，**全站生效** |
-| Nebula / Renascent | 无本地副本，直接 import `@/components/blog/*` | 同上 |
+| `CommentList` | **2 份各自独立实现**（`components/blog/` + Azure，每份 700+ 行） | **必须逐份改**，漏一份那个主题就没生效 |
+| `CommentForm`、`PostContent` | Azure 下只有一行 `export { default } from '@/components/blog/...'` | 改 `components/blog/` 那一份，**全站生效** |
+| ShanYing | 无本地副本，直接 import `@/components/blog/*` | 同上 |
 
 改之前先 `cat` 一下目标文件——一行 re-export 还是几百行实现，一眼就能分辨。
 **「改 Azure 时只改 Azure 文件」这句话对转发型组件恰好是反的**：你以为只动了 Azure，
@@ -543,7 +509,7 @@ ssh <host> "curl -s -H 'Accept-Encoding: identity' http://127.0.0.1:<PORT>/ | gr
 | 文件式路由 | `app/start/src/routes/` |
 | SSR 请求入口 | `backend/web/start.ts` |
 | Start 中间件链 | `app/start/src/start.ts` + `app/start/src/server/*.ts` |
-| Web 主题源码 | `web/themes/{Utterlog,Azure,Flux,Nebula,Renascent}/` |
+| Web 主题源码 | `web/themes/{Azure,ShanYing}/` |
 | Web 全局样式（跨主题共用） | `web/styles/globals.css` |
 | Web 组件 | `web/components/{blog,layout,pages}/` |
 | Web Lib | `web/lib/{api,store,theme,theme-context,…}` |

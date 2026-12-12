@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   RefreshCw, Upload, Loader2, TriangleAlert, Lightbulb, Palette, Check,
-  ExternalLink, Trash2, List, IdCard, AppWindow, LayoutGrid, Share2, CalendarDays, Bird, Bell,
+  ExternalLink, Trash2, List, IdCard, AppWindow, LayoutGrid, Share2, CalendarDays, Bird,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
 import { themesApi, type AzureAccent, type ExtensionManifest } from '@/lib/api';
 import FooterIconsEditor from '@/components/FooterIconsEditor';
-import RenascentHeroEditor from '@/components/RenascentHeroEditor';
 import AzureProfileSettings from '@/components/AzureProfileSettings';
 import MenusPage from './Menus';
 import { HERO_SOCIAL_LINKS_KEY, heroSocialLinks } from '../../../shared/hero-social-links';
@@ -16,9 +15,6 @@ import { Button, buttonVariants, Callout, Card, ConfirmDialog, LoadingState } fr
 import { cn } from '@/lib/utils';
 import ShanYingJieqiSettings from '@/components/ShanYingJieqiSettings';
 import ShanYingCompanionSettings from '@/components/ShanYingCompanionSettings';
-import RobesNoticeSettings from '@/components/RobesNoticeSettings';
-import GlazeSettings from '@/components/GlazeSettings';
-import AureliaSettings from '@/components/AureliaSettings';
 
 /** Azure 可选配色。新增配色时同时要改 globals.css 的令牌块与 :not() 链。 */
 const AZURE_ACCENTS: { key: AzureAccent; label: string; color: string }[] = [
@@ -34,10 +30,8 @@ const normalizeAzureAccent = (value: unknown): AzureAccent => {
 };
 
 export default function Themes() {
-  // 上游 v3.0.0 新增了 'rhero'（Renascent 主题首页 Hero），本站另有
-  // jieqi / companion / robes / glaze 四个面板与 social / discover 两个，
-  // 取并集。
-  const [tab, setTab] = useState<'themes' | 'menus' | 'profile' | 'header' | 'footer' | 'hero' | 'discover' | 'social' | 'jieqi' | 'companion' | 'robes' | 'glaze' | 'aurelia' | 'rhero'>(
+  // 本站自定义面板（节气提醒 / 小鸟与音乐）与 social / discover 取并集。
+  const [tab, setTab] = useState<'themes' | 'menus' | 'profile' | 'header' | 'footer' | 'hero' | 'discover' | 'social' | 'jieqi' | 'companion'>(
     'themes',
   );
   const [themes, setThemes] = useState<ExtensionManifest[]>([]);
@@ -65,15 +59,9 @@ export default function Themes() {
   const showHeader = adminPanels.includes('header_buttons');
   const showFooter = adminPanels.includes('footer_icons');
   const showHero = adminPanels.includes('hero_tiles');
-  // 本站四个主题面板（节气提醒 / 小鸟与音乐 / Robes / Glaze）
+  // 本站两个主题面板（节气提醒 / 小鸟与音乐）
   const showJieqi = adminPanels.includes('jieqi_notice');
   const showCompanion = adminPanels.includes('companion_music');
-  const showRobes = adminPanels.includes('robes_notice');
-  const showGlaze = adminPanels.includes('glaze_settings');
-  // Aurelia（琉璃）主题：主色 / 界面质感 / 页面文案 / 友链列表
-  const showAurelia = adminPanels.includes('aurelia_settings');
-  // 上游 v3.0.0 新增：Renascent 主题首页 Hero 面板
-  const showRenascentHero = adminPanels.includes('renascent_hero');
 
   const fetchList = async () => {
     setLoading(true);
@@ -155,12 +143,8 @@ export default function Themes() {
     { key: 'discover', label: '发现', Icon: Share2, visible: showDiscover },
     { key: 'jieqi', label: '节气提醒', Icon: CalendarDays, visible: showJieqi },
     { key: 'companion', label: '小鸟与音乐', Icon: Bird, visible: showCompanion },
-    { key: 'robes', label: 'Robes 设置', Icon: Bell, visible: showRobes },
-    { key: 'glaze', label: 'Glaze 设置', Icon: Palette, visible: showGlaze },
-    { key: 'aurelia', label: 'Aurelia 设置', Icon: Palette, visible: showAurelia },
     { key: 'header', label: '头部按钮', Icon: AppWindow, visible: showHeader },
     { key: 'hero', label: '首页图块', Icon: LayoutGrid, visible: showHero },
-    { key: 'rhero', label: '首页 Hero', Icon: LayoutGrid, visible: showRenascentHero },
     { key: 'footer', label: '页脚图标', Icon: Share2, visible: showFooter },
   ];
   const tabs = allTabs.filter(t => t.visible);
@@ -168,7 +152,7 @@ export default function Themes() {
   useEffect(() => {
     if (!tabs.find(t => t.key === tab)) setTab('themes');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showProfile, showHeader, showFooter, showHero, showDiscover, showSocial, showJieqi, showCompanion, showRobes, showGlaze, showAurelia, showRenascentHero]);
+  }, [showProfile, showHeader, showFooter, showHero, showDiscover, showSocial, showJieqi, showCompanion]);
 
   return (
     <div>
@@ -212,9 +196,6 @@ export default function Themes() {
       )}
       {tab === 'jieqi' && showJieqi && <ShanYingJieqiSettings />}
       {tab === 'companion' && showCompanion && <ShanYingCompanionSettings />}
-      {tab === 'robes' && showRobes && <RobesNoticeSettings />}
-      {tab === 'glaze' && showGlaze && <GlazeSettings />}
-      {tab === 'aurelia' && showAurelia && <AureliaSettings />}
       {tab === 'header'  && showHeader && (
         <FooterIconsEditor
           optionKey="theme_header_buttons"
@@ -243,7 +224,6 @@ export default function Themes() {
           }
         />
       )}
-      {tab === 'rhero' && showRenascentHero && <RenascentHeroEditor />}
       {tab === 'footer' && showFooter && <FooterIconsEditor />}
       {tab === 'themes' && <>
       {/* Toolbar */}

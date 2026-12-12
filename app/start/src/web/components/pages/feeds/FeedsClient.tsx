@@ -3,9 +3,9 @@
 // 订阅页主题分发器
 //
 // v2.3.1 把订阅页的旋转卡片重做成 toolbar + grid/list 切换 + className 驱动
-// 的新布局，但相关 CSS 只在 app/web/themes/Nebula/styles.css 里写了，其他主题
-// (Azure / Chred / Flux / Renascent / Utterlog) 拿到的是一串没样式的
-// .feed-card / .feeds-toolbar 元素，UI 直接错位。
+// 的新布局，但相关 CSS 只在 app/web/themes/Nebula/styles.css 里写了，非
+// Nebula 主题拿到的是一串没样式的 .feed-card / .feeds-toolbar 元素，
+// UI 直接错位。
 //
 // 修复方式：按 useThemeContext().theme.name 分流：
 //   - Nebula     → NebulaFeedsView（新版本：toolbar + grid/list）

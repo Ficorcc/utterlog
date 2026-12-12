@@ -1,6 +1,6 @@
 'use client';
 
-// 非 Nebula 主题（Azure / Chred / Flux / Renascent / Utterlog 等）
+// 非 Nebula 主题
 // 走的订阅页视觉：还原 v2.3.0 inline-style 旋转卡片版本（桌面 grid +
 // 旋转 + 点击展开 / 移动端单列）。完全不依赖任何主题 CSS class，纯
 // inline 样式，兼容所有主题。
@@ -194,8 +194,8 @@ export default function LegacyFeedsView() {
         icon="fa-sharp fa-light fa-rss"
         meta={
           // 措辞与 NebulaFeedsView 保持一致；但不用它那个 blog-page-title-stat
-          // 类名 —— 只有 Renascent 一个主题定义了样式，其余四个主题拿到会是
-          // 无样式的裸 span，所以这里用「·」分隔。
+          // 类名 —— 那套样式按主题而定，不是所有主题都有定义（缺定义的会拿到
+          // 无样式的裸 span），所以这里用「·」分隔。
           <>
             <strong>{stats?.count_total ?? items.length}</strong> 篇近月更新
             {stats?.rss_count ? <> · <strong>{stats.rss_count}</strong> 个 RSS</> : null}

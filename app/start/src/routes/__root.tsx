@@ -10,7 +10,6 @@ import {
 } from '@tanstack/react-router';
 import LoadingSquares from '@/components/blog/LoadingSquares';
 import { blogThemeAccentAttr } from '@shared/blog-theme';
-import { aureliaAccentVars } from '@shared/aurelia-theme';
 import { imageEffectAttrs } from '@/lib/blog-image';
 import type { ThemeContextData } from '@/lib/theme-context';
 import { getThemeComponents } from '@/lib/theme';
@@ -199,11 +198,9 @@ function RootDocument({ children, ctx }: Readonly<{ children: ReactNode; ctx: Th
   // useEffect —— fade 规则挂在 html[data-img-effect="fade"] 下，晚一步
   // 补属性首屏图片就会「先清晰后糊再清晰」。详见 imageEffectAttrs。
   const img = imageEffectAttrs(ctx?.options);
-  // Aurelia 的主色是后台可配的运行时值，写在 <html> 的行内样式里 ——
-  // 行内样式优先级高于主题样式表，且随首屏 HTML 一起出去，不会闪一下
-  // 默认琥珀色。主题样式表再把 --aurelia-accent* 映射到 --accent /
-  // --accent-ink（深浅色各一份，见 themes/Aurelia/aurelia-extra.css）。
-  const themeVars = ctx?.theme.name === 'Aurelia' ? aureliaAccentVars(ctx.options) : {};
+  // 主题级运行时 CSS 变量挂在 <html> 的行内样式里，随首屏 HTML 一起出去。
+  // 目前没有内置主题提供额外的行内变量，先留空对象占位。
+  const themeVars = {};
   return (
     <html
       suppressHydrationWarning

@@ -370,9 +370,8 @@ export const themesApi = {
   activate: (id: string, body?: { accent?: AzureAccent }) => api.post(`/themes/${id}/activate`, body || {}),
   remove: (id: string) => api.delete(`/themes/${id}`),
   /* 上游 v3.0.0 把后台的主题/插件 zip 上传入口下掉了，但后端
-     POST /api/v1/themes/upload 与 /api/v1/plugins/upload 仍在。
-     本站自研主题（Glaze / Robes / Ember）只能靠 zip 上传安装，
-     所以这里把方法与后台入口都保留回来。 */
+     POST /api/v1/themes/upload 与 /api/v1/plugins/upload 仍在，
+     本站仍需要这个主题 zip 上传入口，所以把方法与后台入口都保留回来。 */
   upload: (file: File) => {
     const fd = new FormData();
     fd.append('file', file);

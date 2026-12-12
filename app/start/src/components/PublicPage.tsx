@@ -418,7 +418,7 @@ export function PublicPage({ data }: { data: PublicPageData }) {
           }
         }
         if (data.kind === 'about') {
-          // 主题可以接管关于页（Robes 复刻了原站的 about.php 结构），没接管时用应用层默认页。
+          // 主题可以接管关于页，没接管时用应用层默认页。
           const Component = ctx ? getThemeComponents(ctx.theme.name).AboutPage : undefined;
           if (Component) return <Component recentPosts={data.recentPosts} />;
           const C = pageComponent('about', AboutContent);
@@ -442,23 +442,22 @@ export function PublicPage({ data }: { data: PublicPageData }) {
           return <C initialRows={data.rows} options={ctx?.options || {}} />;
         }
         if (data.kind === 'moments') {
-          // 主题可以接管说说页（Robes 改成了主题自己的卡片流，正文不截断），
-          // 没接管时用应用层默认的散落式瀑布。
+          // 主题可以接管说说页，没接管时用应用层默认的散落式瀑布。
           const Component = ctx ? getThemeComponents(ctx.theme.name).MomentsPage : undefined;
           if (Component) return <Component initialMoments={data.moments} />;
           const C = pageComponent('moments', MomentsClient);
           return <C initialLoaded initialMoments={data.moments} initialTags={data.tags} initialFetchedAt={data.fetchedAt} />;
         }
         if (data.kind === 'client' && data.page === 'links') {
-          // 主题可以接管友链页（Robes 复刻了原站的 links.php 结构），没接管时用应用层默认页。
+          // 主题可以接管友链页，没接管时用应用层默认页。
           const Component = ctx ? getThemeComponents(ctx.theme.name).LinksPage : undefined;
           if (Component) return <Component initialLinks={data.items || []} initialOptions={ctx?.options || {}} />;
           const C = pageComponent('links', LinksClient);
           return <C initialLinks={data.items || []} initialOptions={ctx?.options || {}} />;
         }
         if (data.kind === 'client' && data.page === 'feeds') {
-          // 主题可以接管订阅页（Ember 复刻了上游的动态流结构，不铺好友标签栏）；
-          // 没接管时，Robes 那样把订阅页当朋友圈渲染，再不行回到应用层默认时间线。
+          // 主题可以接管订阅页；没接管时先回退到主题的朋友圈视图，
+          // 再不行回到应用层默认时间线。
           const Feeds = ctx ? getThemeComponents(ctx.theme.name).FeedsPage : undefined;
           if (Feeds) return <Feeds friends={data.friends || []} total={data.total} withPosts={data.withPosts} />;
           const Friends = ctx ? getThemeComponents(ctx.theme.name).FriendsPage : undefined;
@@ -467,7 +466,7 @@ export function PublicPage({ data }: { data: PublicPageData }) {
           return <C />;
         }
         if (data.kind === 'friends') {
-          // 主题可以接管朋友圈页（Robes 复刻了原站的 friends.php 结构），没接管时用应用层默认页。
+          // 主题可以接管朋友圈页，没接管时用应用层默认页。
           const Component = ctx ? getThemeComponents(ctx.theme.name).FriendsPage : undefined;
           if (Component) return <Component friends={data.friends} total={data.total} withPosts={data.withPosts} />;
           const C = pageComponent('friends', FriendsClient);

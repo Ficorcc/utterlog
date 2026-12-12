@@ -33,7 +33,7 @@ export default function PageTitle({
       <div className="blog-page-title-main">
         {/* 竖条放在标题行容器内：它是标题行的左侧强调，窄屏时统计/操作换到第二行，
             竖条仍要贴着标题文字，而不是落到整块标题栏的中线上。
-            绝对定位，不参与 main 的 flex 排布；Azure / Renascent 的
+            绝对定位，不参与 main 的 flex 排布；Azure 的
             .blog-page-title-main 没有 position，竖条的定位参照不变。 */}
         <span className="blog-page-title-rail" aria-hidden="true" />
         {iconNode ? (

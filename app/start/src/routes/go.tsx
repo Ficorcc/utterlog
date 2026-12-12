@@ -84,7 +84,7 @@ function GoConfirmPage() {
     );
   }
 
-  // 主题可以接管这一页（Ember 有自己的版本），没有接管时用应用层默认页
+  // 主题可以接管这一页，没有接管时用应用层默认页
   const ThemeGoPage = getThemeComponents(ctx.theme.name).GoPage;
 
   return (

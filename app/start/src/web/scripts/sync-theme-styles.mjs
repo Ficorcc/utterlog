@@ -135,6 +135,7 @@ function syncTheme(srcDir, name) {
     // 与 Renascent 两个主题的展开结果跟着变了（sync 时连带重写了 public），
     // 但两个 theme.json 的 version 都没升 —— 这两个主题的老访客就一直看着
     // 旧样式。下面这段就是拦这种情况的。
+    // （Renascent 已于 2026-12-12 从仓库移除，这里保留原文作为当时的案例记录。）
     //
     // 判据：public 里的 CSS 是「上次同步的那份」，public 的 theme.json 是
     // 「上次同步时的版本号」。新的展开结果与 public 不一致（= 样式变了），

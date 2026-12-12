@@ -2,7 +2,7 @@
 
 // Nebula 主题专用的订阅页视觉：toolbar（grid / list 切换）+ feed-card-*
 // 类驱动布局。所有样式定义在 app/web/themes/Nebula/styles.css。
-// 其他主题（Azure / Chred / Flux / Renascent）走 LegacyFeedsView，
+// 其他主题（非 Nebula）走 LegacyFeedsView，
 // 那是 v2.3.0 旋转卡片的版本，跟主题 CSS 无耦合（纯 inline）。
 
 import { useEffect, useRef, useState } from 'react';
