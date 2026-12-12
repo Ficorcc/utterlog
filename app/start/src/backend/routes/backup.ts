@@ -178,8 +178,10 @@ async function createBackupArchive(options: { includeUploads?: boolean } = {}) {
   const ts = await backupTimestamp();
   const filename = `utterlog-backup-${ts}.zip`;
   const dbDumpPath = join(backupDir, `db-${ts}.sql`);
+  // PG_DUMP_BIN 可以指定另一个 pg_dump —— 宿主机的客户端比数据库服务端旧时，
+  // 指向一个版本匹配的二进制就行（PG19 客户端在 /usr/lib/postgresql/19/bin/）。
   const dump = await runCommand([
-    'pg_dump',
+    process.env.PG_DUMP_BIN || 'pg_dump',
     '-h', config.dbHost,
     '-p', String(config.dbPort),
     '-U', config.dbUser,
@@ -191,7 +193,18 @@ async function createBackupArchive(options: { includeUploads?: boolean } = {}) {
   ]);
   if (dump.code !== 0) {
     rmSync(dbDumpPath, { force: true });
-    throw new Error(dump.stderr || '数据库导出失败');
+    const detail = (dump.stderr || '').trim();
+    // pg_dump 拒绝给比自己新的服务端做备份，这句英文报错不说该怎么修。
+    if (/server version mismatch/i.test(detail)) {
+      const versions = /server version: ([^;]+); pg_dump version: ([^;\n]+)/.exec(detail);
+      throw new Error(
+        `pg_dump 版本比数据库旧，导不出来：服务端 ${versions?.[1]?.trim() || '未知'}，`
+        + `客户端 ${versions?.[2]?.trim() || '未知'}。请在服务器上装与服务端同大版本的客户端`
+        + `（apt.postgresql.org 的 postgresql-client-<大版本>），`
+        + '或用 PG_DUMP_BIN 指向一个版本匹配的 pg_dump。',
+      );
+    }
+    throw new Error(detail || '数据库导出失败');
   }
   const files: { name: string; data: Buffer }[] = [{ name: 'database.sql', data: readFileSync(dbDumpPath) }];
   if (includeUploads) collectZipFiles(config.uploadDir, 'uploads', files);
