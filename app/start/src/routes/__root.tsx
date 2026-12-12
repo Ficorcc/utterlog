@@ -31,9 +31,11 @@ export const Route = createRootRoute({
         content: loaderData?.site.description || '',
       },
       // Amber（amber.pub）归属验证。爬虫直接抓服务端返回的 HTML 取 <head>
-      // 里的标签，所以这条必须留在 head 配置里（SSR 渲染）；
-      // 后台「代码注入」的 head_scripts 走的是客户端 useEffect 插入，
-      // 原始 HTML 里没有这条 meta，验证抓不到。
+      // 里的标签，所以这条必须留在 head 配置里（SSR 渲染）。
+      //
+      // 后台「设置 → 通用 → 代码注入」里的 custom_head_code 走的是客户端
+      // useEffect 插入，原始 HTML 里没有它 —— 同样的 meta 放那儿，验证抓不到。
+      // 这条是硬编码的，与后台设置项无关。
       { name: 'amber-verification', content: 'amber-verify-ficor-c2ac5d' },
     ],
     links: startDocumentLinks(loaderData),

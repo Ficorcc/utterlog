@@ -209,10 +209,6 @@ export default function SettingsPage() {
         beian_gongan: s.beian_gongan || '',
         beian_icp: s.beian_icp || '',
         custom_head_code: s.custom_head_code || '',
-        slot_before_content: s.slot_before_content || '',
-        slot_after_content: s.slot_after_content || '',
-        slot_sidebar_top: s.slot_sidebar_top || '',
-        slot_sidebar_bottom: s.slot_sidebar_bottom || '',
         site_since: s.site_since || '',
         // SEO + AI
         ai_crawl_allowed: s.ai_crawl_allowed ?? true,

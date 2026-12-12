@@ -2,15 +2,19 @@
  * Plugin System — 声明式插件注册表
  *
  * 插件结构：
- * app/web/plugins/{name}/
+ * app/start/src/web/plugins/{name}/
  * ├── plugin.json  — 名称、版本、hooks、settings
  * └── [assets]     — 可选静态资源
  *
  * 工作方式：
  * - 静态导入 plugin.json（与主题组件一起进入 Start SSR 构建）
  * - active_plugins 选项存储启用的插件列表 (JSON 数组)
- * - 活跃插件的 hooks 合并到 Slot 注册表
- * - 插件 settings 存为普通 options: plugin_{name}_{key}
+ * - 活跃插件的 hooks 按 slot 合并进页面对应的注入点（head_scripts / footer_scripts 等）
+ * - 插件 settings 存为普通 options: plugin_{name}_{key}，hook 里的 {{setting_key}} 会被替换掉
+ *
+ * 注意：注册表是**静态导入**的，只有仓库内置的两个插件在册。后台上传的插件
+ * （落在 content/plugins/）虽然能出现在后台插件页、也能被启用，但它的 hooks
+ * 不会被注入 —— 前台查不到它的 manifest。
  */
 
 interface PluginSetting {
