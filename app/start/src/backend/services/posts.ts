@@ -141,11 +141,6 @@ async function nextPostId(publicPost: boolean) {
 }
 
 /**
- * 编号计数器：只增不减，文章删掉后编号也不回收。
- */
-const DISPLAY_ID_COUNTER_OPTION = 'display_id_counter';
-
-/**
  * 正文里可能带编号链接的列。留言板的留言存在 comments 里，一并覆盖。
  */
 const LINK_BEARING_COLUMNS: { table: string; column: string }[] = [
@@ -257,26 +252,15 @@ function postColumnPlaceholder(key: string, value: unknown, index: number) {
  *
  * 文章 ID 固定，所以新文章只能接在末尾 —— 已发布文章的链接永远不会被顶掉。
  * 取号与写号放在同一个事务里、加同一把 advisory lock，避免并发发布撞号。
- *
- * 另外记一个只增不减的计数器：文章删掉之后编号也不回收，否则那个号会被后来的
- * 文章重新用上，删掉前的旧链接就会指向另一篇文章。
  */
 export async function assignNextDisplayId(postId: number) {
   return sql.begin(async (tx) => {
     await tx.unsafe(`select pg_advisory_xact_lock(hashtext($1))`, ['utterlog:post-id']);
-    const rows = await tx.unsafe<{ max_id: string; counter: string }[]>(
-      `select (select coalesce(max(display_id), 0) from ${table('posts')} where display_id > 0)::text as max_id,
-              (select coalesce(nullif(value, ''), '0') from ${table('options')} where name = $1)::text as counter`,
-      [DISPLAY_ID_COUNTER_OPTION],
+    const rows = await tx.unsafe<{ id: string }[]>(
+      `select (coalesce(max(display_id), 0) + 1)::text as id from ${table('posts')} where display_id > 0`,
     );
-    const next = Math.max(Number(rows[0]?.max_id || 0), Number(rows[0]?.counter || 0)) + 1;
+    const next = Number(rows[0]?.id || 1);
     await tx.unsafe(`update ${table('posts')} set display_id = $1 where id = $2`, [next, postId]);
-    await tx.unsafe(
-      `insert into ${table('options')} (name, value, created_at, updated_at)
-       values ($1, $2, extract(epoch from now())::bigint, extract(epoch from now())::bigint)
-       on conflict (name) do update set value = $2, updated_at = extract(epoch from now())::bigint`,
-      [DISPLAY_ID_COUNTER_OPTION, String(next)],
-    );
     return next;
   });
 }
