@@ -21,7 +21,8 @@ import { avatarCandidates } from './avatar';
  */
 
 const RANKING_LIMIT = 10;
-const FEATURED_LIMIT = 6;
+// 精选评论榜不设条数上限：被设为精选的评论全部列出来（0 = 不限）。
+const FEATURED_LIMIT = 0;
 
 export type CommentRankingEntry = {
   key: string;
@@ -281,9 +282,12 @@ export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RAN
  *
  * featured_at 是新增的一列（记录勾选那一刻）；老数据兜底用 updated_at 近似。
  * 私密评论（只给作者本人和站长看）不进公开榜单。
+ *
+ * 不设条数上限：当年被设为精选的评论全部列出来（limit 传 0 即不限）。
  */
 export async function listFeaturedComments(timeZone = 'Asia/Shanghai', limit = FEATURED_LIMIT) {
   const tz = String(timeZone || 'Asia/Shanghai');
+  const capped = Number(limit) > 0 ? Math.floor(Number(limit)) : 0;
   const [rows, siteAvatars] = await Promise.all([
     many<FeaturedRow>(
       `with bounds as (${YEAR_BOUNDS}),
@@ -312,8 +316,8 @@ export async function listFeaturedComments(timeZone = 'Asia/Shanghai', limit = F
          and m.featured_mark > 0
          and m.featured_mark >= b.start_at and m.featured_mark < b.end_at
        order by m.featured_mark desc, m.id desc
-       limit $2`,
-      [tz, limit],
+       ${capped ? 'limit $2' : ''}`,
+      capped ? [tz, capped] : [tz],
     ).catch(() => [] as FeaturedRow[]),
     siteAvatarMap(),
   ]);

@@ -29,9 +29,9 @@ const PERMALINK_PRESETS: { key: string; label: string; template: string; example
   { key: 'date',        label: '年 / 月 / slug',         template: '/%year%/%month%/%postname%',         example: '/2026/04/my-article' },
   { key: 'date_day',    label: '年 / 月 / 日 / slug',    template: '/%year%/%month%/%day%/%postname%',   example: '/2026/04/24/my-article' },
   { key: 'category',    label: '分类 / slug',            template: '/%category%/%postname%',             example: '/tech/my-article' },
-  // %display_id% 是「按发布顺序连续递增的序号」—— 草稿删了 / 失败插入跳号
-  // 都不会让序号断。推荐用这个做 /archives/29 这种链接。
-  { key: 'display_id',  label: 'archives / 连续序号',    template: '/archives/%display_id%',             example: '/archives/29' },
+  // %display_id% 是「文章的对外编号」—— 一经分配就固定，新文章接着往下编，
+  // 已发布文章的链接永远不会被顶掉。推荐用这个做 /archives/29 这种链接。
+  { key: 'display_id',  label: 'archives / 固定编号',    template: '/archives/%display_id%',             example: '/archives/29' },
   // %post_id% 是 db 主键 raw —— 兼容老链接，可能有 gap。
   { key: 'id',          label: 'archives / 数据库 id',   template: '/archives/%post_id%',                example: '/archives/42' },
 ];

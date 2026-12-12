@@ -355,7 +355,7 @@ export default function DashboardPage({
                 ))}
               </div>
             )}
-            <p className="sy-dash-note-line">只展示今年被设为精选的评论。</p>
+            <p className="sy-dash-note-line">今年被设为精选的评论全部列出，按精选时间从新到旧排。</p>
           </section>
 
         </div>

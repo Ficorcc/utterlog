@@ -141,6 +141,11 @@ async function nextPostId(publicPost: boolean) {
 }
 
 /**
+ * 编号计数器：只增不减，文章删掉后编号也不回收。
+ */
+const DISPLAY_ID_COUNTER_OPTION = 'display_id_counter';
+
+/**
  * 正文里可能带编号链接的列。留言板的留言存在 comments 里，一并覆盖。
  */
 const LINK_BEARING_COLUMNS: { table: string; column: string }[] = [
@@ -152,14 +157,18 @@ const LINK_BEARING_COLUMNS: { table: string; column: string }[] = [
 ];
 
 /**
- * 编号（display_id）= 按发布顺序的连续序号。
+ * 编号（display_id）= 文章的对外编号，一经分配就固定。
  *
  * 编号跟数据库主键（id）分开：主键是历史遗留 —— 草稿用负数号、留言板线程占过
- * 一个正号，所以主键允许有洞；而编号必须连续，后台文章列表按编号排时，编号
- * 顺序与时间顺序始终一致，前台 /archives/<编号> 的链接也不会断号。
+ * 一个正号，所以主键允许有洞。编号则是一条都不会变：发布一篇新文章，编号接着
+ * 往下编（70、71……），前面 69 篇文章的编号和链接一律不动 —— 谁也不会因为
+ * 后来发了新文章而点不开旧链接。
  *
  * 留言板是站内唯一另一个已发布条目（type='guestbook'），它的编号恒为 0，
  * 既不占号也不进文章数。
+ *
+ * resequenceDisplayIds() 是维护用的应急工具：真需要整体重排时手工跑一次，
+ * 它会把正文里的站内编号链接一起改掉。平时不自动调用。
  */
 export async function resequenceDisplayIds() {
   const posts = table('posts');
@@ -243,6 +252,35 @@ function postColumnPlaceholder(key: string, value: unknown, index: number) {
     : placeholder;
 }
 
+/**
+ * 分配下一个编号：接着当前最大编号往下编。
+ *
+ * 文章 ID 固定，所以新文章只能接在末尾 —— 已发布文章的链接永远不会被顶掉。
+ * 取号与写号放在同一个事务里、加同一把 advisory lock，避免并发发布撞号。
+ *
+ * 另外记一个只增不减的计数器：文章删掉之后编号也不回收，否则那个号会被后来的
+ * 文章重新用上，删掉前的旧链接就会指向另一篇文章。
+ */
+export async function assignNextDisplayId(postId: number) {
+  return sql.begin(async (tx) => {
+    await tx.unsafe(`select pg_advisory_xact_lock(hashtext($1))`, ['utterlog:post-id']);
+    const rows = await tx.unsafe<{ max_id: string; counter: string }[]>(
+      `select (select coalesce(max(display_id), 0) from ${table('posts')} where display_id > 0)::text as max_id,
+              (select coalesce(nullif(value, ''), '0') from ${table('options')} where name = $1)::text as counter`,
+      [DISPLAY_ID_COUNTER_OPTION],
+    );
+    const next = Math.max(Number(rows[0]?.max_id || 0), Number(rows[0]?.counter || 0)) + 1;
+    await tx.unsafe(`update ${table('posts')} set display_id = $1 where id = $2`, [next, postId]);
+    await tx.unsafe(
+      `insert into ${table('options')} (name, value, created_at, updated_at)
+       values ($1, $2, extract(epoch from now())::bigint, extract(epoch from now())::bigint)
+       on conflict (name) do update set value = $2, updated_at = extract(epoch from now())::bigint`,
+      [DISPLAY_ID_COUNTER_OPTION, String(next)],
+    );
+    return next;
+  });
+}
+
 async function createPostRecord(body: Record<string, unknown>, userId: number) {
   const columns = await tableColumns('posts');
   const now = nowUnix();
@@ -254,7 +292,7 @@ async function createPostRecord(body: Record<string, unknown>, userId: number) {
   const data: Record<string, unknown> = {
     ...body,
     id,
-    // 编号由 resequenceDisplayIds 按发布时间统一分配，不跟主键走。
+    // 编号接着往下编，不跟主键走。
     display_id: 0,
     type,
     status,
@@ -270,8 +308,8 @@ async function createPostRecord(body: Record<string, unknown>, userId: number) {
     values,
   );
   if (publicPost) {
-    // 编号按发布时间排 —— 新文章即使补了更早的发布日期，也会排到对应的位置。
-    await resequenceDisplayIds();
+    // 编号接在当前最大编号后面 —— 前面已发布文章的编号和链接一律不动。
+    await assignNextDisplayId(id);
     await syncPostsSequence();
   }
   return id;
@@ -307,7 +345,7 @@ async function updatePostRecord(postId: number, body: Record<string, unknown>) {
       ...existing,
       ...body,
       id: newId,
-      // 编号同样交给 resequenceDisplayIds 按发布时间分配。
+      // 编号同样接在当前最大编号后面。
       display_id: 0,
       type: finalType,
       status: finalStatus,
@@ -324,15 +362,12 @@ async function updatePostRecord(postId: number, body: Record<string, unknown>) {
       await exec(`update ${table(relTable)} set post_id = $1 where post_id = $2`, [newId, postId]).catch(() => {});
     }
     await exec(`delete from ${table('posts')} where id = $1`, [postId]);
-    await resequenceDisplayIds();
+    await assignNextDisplayId(newId);
     await syncPostsSequence();
     return newId;
   }
   await updatePostColumns(postId, { ...body, type: finalType, status: finalStatus });
-  if (postId > 0 && finalType === 'post' && finalStatus === 'publish') {
-    // 改了发布日期或刚发布，都要重排编号，保证「编号顺序 == 时间顺序」。
-    await resequenceDisplayIds();
-  }
+  // 已发布文章的编号固定：改发布日期、改标题都不会动它的编号和链接。
   return postId;
 }
 

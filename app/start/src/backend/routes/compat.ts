@@ -9,7 +9,7 @@ import { config, table } from '../config';
 import { exec, intParam, many, nowUnix, one, pageParams } from '../db/helpers';
 import { optionValue } from '../db/options';
 import { createNotification } from '../services/notifications';
-import { contentWordCount, resequenceDisplayIds } from '../services/posts';
+import { assignNextDisplayId, contentWordCount } from '../services/posts';
 import { findFeedIcon, refreshFeedIcons } from '../services/feed-icons';
 import { assertPublicHttpUrl, normalizePublicHttpUrl } from '../http/public-url';
 import { ephemeral } from '../store/ephemeral';
@@ -1544,6 +1544,7 @@ async function importSyncBatch(jobId: string, siteUuid: string, resource: string
         [siteUuid, sourceType, sourceKey],
       ).catch(() => null) : null;
       let row: { id: number } | null = null;
+      let inserted = false;
       if (existing?.id) {
         row = await one<{ id: number }>(
           `update ${table('posts')} set title=$1, content=$2, excerpt=$3, author_id=$4, status=$5, type=$6,
@@ -1565,6 +1566,7 @@ async function importSyncBatch(jobId: string, siteUuid: string, resource: string
           ).catch(() => null);
         }
         if (!row) throw new Error(`文章 slug 冲突过多: ${baseSlug}`);
+        inserted = true;
       }
       if (row?.id) {
         const template = String(item.template || item.page_template || '').trim();
@@ -1573,10 +1575,12 @@ async function importSyncBatch(jobId: string, siteUuid: string, resource: string
         await recordSyncMap(jobId, siteUuid, 'posts', sourceId, row.id);
         await attachPostTerms(row.id, siteUuid, item.categories || item.category_slugs, item.tags || item.tag_slugs);
         imported++;
+        // 从 WordPress 同步进来的文章本身没有编号：接在当前最大编号后面。
+        // 文章 ID 是固定的，所以同步进来的旧文章也排在编号末尾，不去动别人的号。
+        if (inserted && postType === 'post' && String(baseValues[4] || '') === 'publish') {
+          await assignNextDisplayId(row.id);
+        }
       }
-      // 从 WordPress 同步进来的文章本身没有编号，统一按发布时间重排一次 ——
-      // 它们的发布日期往往比本站早，编号必须跟着时间走。
-      await resequenceDisplayIds();
     } else if (resource === 'comments') {
       const postSourceId = item.source_post_id || item.post_source_id || item.post_id || item.comment_post_ID || item.postId;
       const postId = Number(item.local_post_id || await localIdFor(siteUuid, 'posts', postSourceId) || 0);
