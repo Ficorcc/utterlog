@@ -9,6 +9,7 @@ import { startWechatDailyReport } from './wechat';
 import { startBackupScheduler } from './routes/backup';
 import { startAiQueueRecovery } from './ai/comments';
 import { handleStartRequest, preloadStartServer, warmStartFrontend } from './web/start';
+import { legacyArchiveRedirect } from './http/legacy-redirect';
 import { uploadsResponse } from './static/uploads';
 
 if (Bun.which('git')) {
@@ -50,6 +51,9 @@ const server = Bun.serve({
       const direct = await uploadsResponse(request, pathname);
       if (direct) return direct;
     }
+    // 编号重排前留下的旧链接：301 到现在的文章（只跳当前没人用的旧编号）。
+    const legacy = await legacyArchiveRedirect(pathname, new URL(request.url).search);
+    if (legacy) return legacy;
     return await handleStartRequest(request)
       || new Response('TanStack Start service unavailable', { status: 503 });
   },

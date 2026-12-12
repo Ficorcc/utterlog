@@ -131,7 +131,8 @@ REMOTE_PRELUDE="${REMOTE_PRELUDE//SERVICE_PLACEHOLDER/${SERVICE}}"
 # 主题样式同步，窗口从几十秒压到秒级。
 "${SSH[@]}" "mkdir -p '${REMOTE_PATH}/app' '${REMOTE_PATH}/scripts'"
 log "rsync 根依赖清单文件"
-rsync -az -e "$RSYNC_SSH" package.json bun.lock bunfig.toml tsconfig.json "${USER}@${HOST}:${REMOTE_PATH}/"
+# CHANGELOG.md 一起带上：服务器上那份以前不跟着更新，会一直落后于仓库。
+rsync -az -e "$RSYNC_SSH" package.json bun.lock bunfig.toml tsconfig.json CHANGELOG.md "${USER}@${HOST}:${REMOTE_PATH}/"
 rsync -az -e "$RSYNC_SSH" scripts/update-bun.sh "${USER}@${HOST}:${REMOTE_PATH}/scripts/"
 
 # workspace 成员的 package.json 也要在 install 之前就位。
@@ -156,7 +157,7 @@ done
 log "服务器: bun install --frozen-lockfile（此时线上仍是旧版本，服务正常）"
 "${SSH[@]}" bash -s <<EOF
 ${REMOTE_PRELUDE}
-chown "\$app_user:\$app_group" package.json bun.lock bunfig.toml tsconfig.json
+chown "\$app_user:\$app_group" package.json bun.lock bunfig.toml tsconfig.json CHANGELOG.md
 chown -R "\$app_user:\$app_group" scripts
 run_app ${REMOTE_BUN} install --frozen-lockfile
 EOF
