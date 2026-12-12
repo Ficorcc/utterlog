@@ -6807,19 +6807,19 @@ html[data-theme='ShanYing'] .sy-dash-featured-post {
   font-size: 11.5px;
 }
 
-/* 精选评论榜在侧栏里：改成单列、更紧凑（侧栏只有 320px 宽） */
-html[data-theme='ShanYing'] .sy-dash-sidebar .sy-dash-featured {
-  grid-template-columns: minmax(0, 1fr);
+/* 评论排行榜在侧栏里：行距与数字收紧（侧栏只有 320px 宽） */
+html[data-theme='ShanYing'] .sy-dash-sidebar .sy-dash-rank-row {
   gap: 10px;
+  padding: 10px 12px;
 }
 
-html[data-theme='ShanYing'] .sy-dash-sidebar .sy-dash-featured-item {
-  padding: 12px;
-  border-radius: 14px;
+html[data-theme='ShanYing'] .sy-dash-sidebar .sy-dash-rank-no {
+  width: 16px;
+  font-size: 12px;
 }
 
-html[data-theme='ShanYing'] .sy-dash-sidebar .sy-dash-featured-excerpt {
-  -webkit-line-clamp: 2;
+html[data-theme='ShanYing'] .sy-dash-sidebar .sy-dash-rank-total {
+  font-size: 13.5px;
 }
 
 /* ── 文章日历 ── */
