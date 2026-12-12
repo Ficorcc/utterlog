@@ -1,7 +1,13 @@
 import { config, table } from '../config';
 import { sql } from '../db/client';
 import { exec, many, nowUnix, one } from '../db/helpers';
-import { optionValue } from '../db/options';
+import { optionValue, saveOption } from '../db/options';
+import {
+  DISPLAY_ID_REMAP_OPTION,
+  parseDisplayIdRemap,
+  rewriteInternalArchiveLinks,
+  type DisplayIdRemap,
+} from './display-id-links';
 import { sendPostPublishedTelegram } from '../telegram';
 import { sendPostPublishedWechat } from '../wechat';
 import { readResolvedOptionMap } from './options';
@@ -135,6 +141,17 @@ async function nextPostId(publicPost: boolean) {
 }
 
 /**
+ * 正文里可能带编号链接的列。留言板的留言存在 comments 里，一并覆盖。
+ */
+const LINK_BEARING_COLUMNS: { table: string; column: string }[] = [
+  { table: 'posts', column: 'content' },
+  { table: 'posts', column: 'excerpt' },
+  { table: 'comments', column: 'content' },
+  { table: 'moments', column: 'content' },
+  { table: 'moment_comments', column: 'content' },
+];
+
+/**
  * 编号（display_id）= 按发布顺序的连续序号。
  *
  * 编号跟数据库主键（id）分开：主键是历史遗留 —— 草稿用负数号、留言板线程占过
@@ -146,8 +163,15 @@ async function nextPostId(publicPost: boolean) {
  */
 export async function resequenceDisplayIds() {
   const posts = table('posts');
+  const siteHost = await optionValue('site_url', '');
+  let changed: DisplayIdRemap = {};
   await sql.begin(async (tx) => {
     await tx.unsafe(`select pg_advisory_xact_lock(hashtext($1))`, ['utterlog:post-id']);
+    // 重排前的编号
+    const before = await tx.unsafe<{ id: number; display_id: number }[]>(
+      `select id, coalesce(display_id, 0) as display_id from ${posts}
+        where type = 'post' and status = 'publish' and deleted_at = 0`,
+    );
     // 先把编号挪到负数（唯一索引只覆盖 display_id > 0），再按发布时间重排 ——
     // 这样重排过程中不会撞上「同 type 下编号唯一」那条唯一索引。
     await tx.unsafe(
@@ -159,7 +183,49 @@ export async function resequenceDisplayIds() {
            from ${posts} where type = 'post' and status = 'publish' and deleted_at = 0
        ) update ${posts} p set display_id = o.n from ordered o where p.id = o.id`,
     );
+    // 重排后的编号
+    const after = await tx.unsafe<{ id: number; display_id: number }[]>(
+      `select id, coalesce(display_id, 0) as display_id from ${posts}
+        where type = 'post' and status = 'publish' and deleted_at = 0`,
+    );
+    const afterById = new Map(after.map((row) => [Number(row.id), Number(row.display_id)]));
+    const moved: DisplayIdRemap = {};
+    for (const row of before) {
+      const next = afterById.get(Number(row.id));
+      const previous = Number(row.display_id);
+      if (next && previous > 0 && next !== previous) moved[String(previous)] = next;
+    }
+    changed = moved;
+    // 正文里的站内编号链接跟着改，否则链接会指到别的文章上。
+    if (Object.keys(moved).length) {
+      for (const target of LINK_BEARING_COLUMNS) {
+        const name = table(target.table);
+        const rows = await tx.unsafe<{ id: number; text: string }[]>(
+          `select id, coalesce(${target.column}, '') as text from ${name}
+            where coalesce(${target.column}, '') ~ '/archives/[0-9]+'`,
+        ).catch(() => []);
+        for (const row of rows) {
+          const next = rewriteInternalArchiveLinks(row.text, moved, siteHost);
+          if (next !== row.text) {
+            await tx.unsafe(
+              `update ${name} set ${target.column} = $1::text where id = $2`,
+              [next, Number(row.id)],
+            );
+          }
+        }
+      }
+    }
   }).catch(() => {});
+  // 历史编号 → 当前编号：既给正文里「早于本次重排写的链接」做参照，
+  // 也给以后要做的旧链接 301 跳转表留底。
+  const previous = parseDisplayIdRemap(await optionValue(DISPLAY_ID_REMAP_OPTION, ''));
+  if (Object.keys(previous).length && Object.keys(changed).length) {
+    const merged: DisplayIdRemap = {};
+    for (const [key, value] of Object.entries(previous)) {
+      merged[key] = changed[String(value)] ?? value;
+    }
+    await saveOption(DISPLAY_ID_REMAP_OPTION, JSON.stringify(merged)).catch(() => {});
+  }
 }
 
 function postColumnEntries(columns: Set<string>, data: Record<string, unknown>, includeId = false) {
