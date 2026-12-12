@@ -1,0 +1,43 @@
+# 反代容器（FrankenPHP + Caddy）
+#
+# 这份文件记录线上反代容器的**真实定义**，供重建时照抄。
+# 线上那个容器是用 `docker run` 直接起的（没有 compose 标签），容器名是
+# docker 自动生成的随机名 —— 靠 `docker inspect` 反查很容易抄错，
+# 所以把它固化成文件。
+#
+# ⚠ 重建顺序（关键）：
+#   1. 先停掉现有的 frankenphp 容器（它占着宿主机的 80/443 端口）：
+#        docker stop frankenphp && docker rm frankenphp
+#   2. 在本目录执行：docker compose up -d
+#   3. 验证：curl -I https://<你的域名>/  与  docker ps | grep frankenphp
+#   直接 `docker compose up -d` 而不先停旧容器，会因为 80/443 端口冲突起不来。
+#
+# ⚠ 宿主机与容器内的路径不是一回事：
+#   宿主机：/etc/frankenphp/Caddyfile  ←→  容器内：/etc/caddy/Caddyfile
+#   容器启动参数里的 --config /etc/caddy/Caddyfile 指的是**容器内**的路径，
+#   由下面那条 bind 挂载喂给它。宿主机上并没有 /etc/caddy 目录 —— 这不是
+#   问题，docker 每次启动容器时都会按宿主源路径重新挂载。
+#   （所以「重启会因为找不到配置而起不来」是个误解，实测重启正常。）
+
+services:
+  frankenphp:
+    image: frankenphp:1.12.6-php8.5-ext
+    # host 网络：容器直接占用宿主机的 80/443
+    network_mode: host
+    restart: unless-stopped
+    command: ["frankenphp", "run", "--config", "/etc/caddy/Caddyfile"]
+    volumes:
+      # 证书与 ACME 账号（Let's Encrypt / ZeroSSL）都在这里，**不能丢**
+      - /opt/frankenphp-data/data:/data
+      - /opt/frankenphp-data/config:/config
+      # 站点根目录（PHP 站点、导入的证书）
+      - /www/wwwroot:/www/wwwroot
+      # 反代配置：宿主机上的单文件，容器内固定叫 /etc/caddy/Caddyfile
+      - /etc/frankenphp/Caddyfile:/etc/caddy/Caddyfile
+      - /etc/frankenphp/healthcheck.sh:/etc/frankenphp/healthcheck.sh
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:2019/metrics || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

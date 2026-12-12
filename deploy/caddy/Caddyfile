@@ -28,6 +28,8 @@
 			# 只认反代自己盖上去的真实客户端 IP。
 			# 访客自带的伪造头全部摘掉再转发：这些头会被当成访客 IP 用，
 			# 伪造之后登录爆破限流、评论垃圾阈值、IP 封禁全部形同虚设。
+			# ⚠ Caddy 启动时会给 X-Forwarded-For / -Host / -Proto 打
+			#   「Unnecessary header_up」警告 —— 这几行不要删，删了就变回透传。
 			header_up -EO-Client-IP
 			header_up -True-Client-IP
 			header_up -CF-Connecting-IP

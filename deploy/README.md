@@ -17,7 +17,15 @@ Bun app 是唯一入口：
 
 ## 请求头
 
-请透传 `X-Real-IP`、`X-Forwarded-For`、`X-Forwarded-Proto` 和 `X-Forwarded-Host`。AI 流式输出还需要关闭代理缓冲并提高读取超时。
+站点把客户端 IP 取自 `X-Real-IP` / `X-Forwarded-For` 等头。反代**必须覆盖**它们，
+不能只是透传 —— 透传的话访客自带一个头就能把 IP 写成任意值，登录爆破限流、
+评论垃圾阈值、IP 封禁、属地统计会全部失效（2026-12-12 实测复现）。
+
+正确做法：先把访客自带的伪造头摘掉，再用反代看到的真实对端 IP 盖回去。
+Caddy 的完整写法见 `caddy/Caddyfile`（含必须保留的几行，别被 Caddy 的
+`Unnecessary header_up` 警告误导删掉），容器层面的说明见 `frankenphp/README.md`。
+
+AI 流式输出还需要关闭代理缓冲并提高读取超时。
 
 ## 缓存
 
