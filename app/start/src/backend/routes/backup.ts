@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import { restoreDatabase } from '../backup/restore-database';
 import { stageRestoreFiles } from '../backup/restore-files';
 import { crc32, extractBackupZip, readBackupZipEntries } from '../backup/zip-safety';
+import { dirSize, shouldIncludeUploads } from '../backup/uploads-inclusion';
 import { config } from '../config';
 import { sql } from '../db/client';
 import { nowUnix, one } from '../db/helpers';
@@ -72,14 +73,6 @@ function formatBytes(bytes: number) {
     idx++;
   }
   return `${value.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
-}
-
-function dirSize(path: string): number {
-  if (!existsSync(path)) return 0;
-  const stat = statSync(path);
-  if (stat.isFile()) return stat.size;
-  if (!stat.isDirectory()) return 0;
-  return readdirSync(path).reduce((sum, name) => sum + dirSize(join(path, name)), 0);
 }
 
 function fileCount(path: string): number {
@@ -246,7 +239,7 @@ async function createConfiguredBackup() {
     //
     // 所以判据改成「本地磁盘上有没有附件」：有就一定要打进备份（备份传到哪
     // 不影响），没有说明附件在 S3/R2 上，本来就不在磁盘里，也没什么可打的。
-    const uploadsOnDisk = dirSize(config.uploadDir) > 0;
+    const uploadsOnDisk = shouldIncludeUploads(config.uploadDir);
     const backup = await createBackupArchive({ includeUploads: uploadsOnDisk });
     if (destination === 's3' || destination === 'r2') {
       const cloud = await syncBackupToCloud(backup, destination);
