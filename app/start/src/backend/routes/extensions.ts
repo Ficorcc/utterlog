@@ -67,7 +67,10 @@ export async function listThemesPayload() {
   const active = resolved.theme;
   const seen = new Set<string>();
   const themes = [runtimePaths.builtinThemesDir, join(config.contentDir, 'themes')]
-    .flatMap((dir, dirIndex) => existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => {
+    .flatMap((dir, dirIndex) => existsSync(dir) ? readdirSync(dir, { withFileTypes: true })
+      // `_` 开头的是共享基线目录（_base/），不是主题 —— 别把它当成一个可切换的
+      // 主题列出来。约定与 sync-theme-styles.mjs 一致。
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('_')).map((entry) => {
       const themeJson = join(dir, entry.name, 'theme.json');
       const manifestJson = join(dir, entry.name, 'manifest.json');
       const manifestPath = existsSync(themeJson) ? themeJson : manifestJson;
@@ -88,7 +91,8 @@ export async function listPluginsPayload() {
   const active = parseJsonOption<string[]>(await optionValue('active_plugins', '[]'), []);
   const seen = new Set<string>();
   const plugins = [runtimePaths.builtinPluginsDir, join(config.contentDir, 'plugins')]
-    .flatMap((dir, dirIndex) => existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => {
+    .flatMap((dir, dirIndex) => existsSync(dir) ? readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('_')).map((entry) => {
       const pluginJson = join(dir, entry.name, 'plugin.json');
       const manifestJson = join(dir, entry.name, 'manifest.json');
       const manifestPath = existsSync(pluginJson) ? pluginJson : manifestJson;
