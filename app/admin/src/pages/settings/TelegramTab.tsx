@@ -97,7 +97,8 @@ export default function TelegramTab({
         <InputRow
           label="Webhook Secret"
           type="password"
-          placeholder={t('admin.settings.telegram.webhookSecretPlaceholder', '自定义密钥（可选）')}
+          hint={t('admin.settings.telegram.webhookSecretHint', '回调密钥：必填。Telegram 投递时会把它放在 x-telegram-bot-api-secret-token 头里，站点只认这一条通道的请求；不填的话每次投递都会被拒。改完密钥要再点一次「设置 Webhook」重新注册。')}
+          placeholder={t('admin.settings.telegram.webhookSecretPlaceholder', '必填：回调密钥')}
           register={register('telegram_webhook_secret')}
         />
         <Row last>

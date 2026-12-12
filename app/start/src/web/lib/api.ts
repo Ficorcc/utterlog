@@ -62,7 +62,16 @@ api.interceptors.response.use(
 export const authApi = {
   login: (email: string, password: string) =>
     api.post('/auth/login', { email, password }),
-  logout: () => api.post('/auth/logout'),
+  // 显式带上令牌。
+  //
+  // 请求拦截器是异步执行的：等它跑到时，本地令牌可能已经被登出流程清掉了
+  // （登出是先清本地、再发请求）。拦截器读不到令牌 → 请求不带 Authorization
+  // → 服务端收不到、不会把令牌版本 +1 → 「登出」只是个界面动作。
+  // 把令牌直接挂到这次请求上，服务端才真的收得到。
+  logout: (accessToken?: string | null) =>
+    api.post('/auth/logout', {}, {
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+    }),
   refresh: () => api.post('/auth/refresh'),
   me: () => api.get('/auth/me'),
   validate2FA: (tempToken: string, code: string) =>

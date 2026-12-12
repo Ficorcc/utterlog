@@ -290,11 +290,15 @@ export default function ToolsPage({ initialTab = 'wp-sync' }: { initialTab?: Too
 
           <p className="mb-4 text-xs text-muted-foreground">
             {t('admin.tools.backup.includes', '备份包含：数据库完整导出{uploads}。{cloudNote}导入时自动恢复。', {
-              // 附件在不在备份里，取决于**附件存在哪**（本地磁盘 vs 对象存储），
-              // 与备份自己传到哪无关 —— 附件在磁盘上就一定要带上，否则恢复到
-              // 别处之后文章评论都回来了，图片却一张都没有。
-              uploads: (stats?.media_driver || 'local') === 'local' ? t('admin.tools.backup.localUploads', ' + 本地附件') : '',
-              cloudNote: (stats?.media_driver || 'local') !== 'local' ? t('admin.tools.backup.cloudNote', '附件已存储在云端，无需重复备份。') : '',
+              // 按后端给的权威判据显示（uploads_included）：它和创建备份用的是
+              // 同一个函数。不用 media_driver —— 站点可以在磁盘上传的同时把
+              // 部分目录指到云端，两个判据会给出相反的结论。
+              uploads: stats?.uploads_included
+                ? t('admin.tools.backup.localUploads', ' + 本地附件')
+                : '',
+              cloudNote: !stats?.uploads_included
+                ? t('admin.tools.backup.cloudNote', '附件已存储在云端，无需重复备份。')
+                : '',
             })}
           </p>
 
@@ -356,7 +360,7 @@ export default function ToolsPage({ initialTab = 'wp-sync' }: { initialTab?: Too
         onOpenChange={(o) => !o && !importing && setImportFile(null)}
         onConfirm={confirmBackupImport}
         title={t('admin.tools.confirm.backupImportTitle', '导入备份')}
-        message={t('admin.tools.confirm.backupImport', '导入备份将覆盖当前数据，确定继续？')}
+        message={t('admin.tools.confirm.backupImport', '导入备份将覆盖当前数据，确定继续？恢复是把数据库回到备份那一刻：备份里有的表按备份内容覆盖，备份里没有的表（比如备份之后才建的）会一并清空 —— 恢复后不会留下「一半新一半旧」的数据。附件文件按备份里的内容还原。')}
         confirmText={t('admin.tools.importBackup', '导入备份')}
       />
 

@@ -321,9 +321,13 @@ export async function backupStatsPayload() {
   const contentBytes = dirSize(config.contentDir);
   // 附件存哪：local = 磁盘上（备份必须带上）；s3 / r2 = 对象存储里（不必重复打包）
   const media = await storageSettings().catch(() => null);
+  // 权威判据：和创建备份用的是同一个函数。后台那行「备份包含」要按它显示，
+  // 不能按 media_driver —— 站点可以在磁盘上传的同时把部分目录指到云端，
+  // 两个判据会给出相反的结论，那就等于没有依据。
+  const uploadsIncluded = shouldIncludeUploads(config.uploadDir);
   return { db_size: dbSize?.size || '', uploads_size: formatBytes(uploadsBytes), uploads_bytes: uploadsBytes,
     content_size: formatBytes(contentBytes), content_bytes: contentBytes, backup_count: backups.length,
-    media_driver: media?.driver || 'local' };
+    media_driver: media?.driver || 'local', uploads_included: uploadsIncluded };
 }
 
 export async function backupListPayload() {

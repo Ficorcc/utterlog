@@ -13,7 +13,7 @@ export type TokenData = {
   nickname?: string;
 };
 
-export async function signAccessToken(userId: number, data: TokenData, tokenVersion = 0) {
+export async function signAccessToken(userId: number, data: TokenData, tokenVersion: number) {
   const expiresAt = Math.floor(Date.now() / 1000) + config.jwtTtl;
   const token = await new SignJWT({ type: 'access', data, tv: tokenVersion })
     .setProtectedHeader({ alg: 'HS256' })
@@ -27,7 +27,7 @@ export async function signAccessToken(userId: number, data: TokenData, tokenVers
   return { token, expiresAt };
 }
 
-export async function signRefreshToken(userId: number, tokenVersion = 0) {
+export async function signRefreshToken(userId: number, tokenVersion: number) {
   return new SignJWT({ type: 'refresh', tv: tokenVersion })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuer(issuer)

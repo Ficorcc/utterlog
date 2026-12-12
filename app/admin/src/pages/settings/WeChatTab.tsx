@@ -68,8 +68,8 @@ export default function WeChatTab({
         <InputRow
           label={t('admin.settings.wechat.gatewayToken', '共享密钥')}
           type="password"
-          hint={t('admin.settings.wechat.gatewayTokenHint', '站点与网关之间的校验密钥，两边必须一致；公网暴露时务必设置')}
-          placeholder={t('admin.settings.wechat.gatewayTokenPlaceholder', '自定义密钥（建议填写）')}
+          hint={t('admin.settings.wechat.gatewayTokenHint', '站点与网关之间的校验密钥，两边必须一致；必填 —— 不填的话所有来自网关的回调都会被拒（发文章、收评论、通知全都不通）')}
+          placeholder={t('admin.settings.wechat.gatewayTokenPlaceholder', '必填：共享密钥')}
           register={register('wechat_gateway_token')}
         />
         <InputRow

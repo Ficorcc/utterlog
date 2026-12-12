@@ -304,7 +304,11 @@ export async function discoverTelegramChats(input: Record<string, unknown>) {
   const secret = (await optionValue('telegram_webhook_secret', '')).trim();
   await telegramApi('deleteWebhook', token, { drop_pending_updates: false }).catch(() => {});
   const updates = await telegramApi('getUpdates', token, { limit: 20, timeout: 0 }).catch(() => ({ result: [] }));
-  void telegramApi('setWebhook', token, { url: webhookURL, ...(secret ? { secret_token: secret } : {}) }).catch(() => {});
+  // 密钥为空就不注册 webhook：注册了 Telegram 也不会带 secret_token，
+  // 站点收到后一律拒收，只会留下一条条失败的投递记录。
+  if (secret) {
+    void telegramApi('setWebhook', token, { url: webhookURL, secret_token: secret }).catch(() => {});
+  }
   for (const item of updates.result || []) {
     const chat = item?.message?.chat || item?.callback_query?.message?.chat;
     if (chat?.id && !chats.some((existing) => String(existing.id) === String(chat.id))) {
@@ -320,6 +324,13 @@ export async function setupTelegramWebhook() {
   if (!token) throw new TelegramServiceError(400, 'VALIDATION_ERROR', '请先保存 Telegram Bot Token');
   const url = `${config.appUrl.replace(/\/+$/, '')}/api/v1/telegram/webhook`;
   const secret = (await optionValue('telegram_webhook_secret', '')).trim();
-  await telegramApi('setWebhook', token, { url, ...(secret ? { secret_token: secret } : {}) });
+  // 回调密钥是必填的：Telegram 只在注册时带了 secret_token 才会把它放进
+  // x-telegram-bot-api-secret-token 头，站点没有它就会拒收（503）。
+  // 这时注册一个不带 secret_token 的 webhook，只会让之后的每一次投递都失败
+  // —— 不如直接说清楚要做什么。
+  if (!secret) {
+    throw new TelegramServiceError(400, 'VALIDATION_ERROR', '请先填写回调密钥：没有它，Telegram 的每一次投递都会被拒绝');
+  }
+  await telegramApi('setWebhook', token, { url, secret_token: secret });
   return { ok: true, message: 'Webhook 设置成功', url };
 }

@@ -119,9 +119,17 @@ export const useAuthStore = create<AuthState>()(
       },
 
       logout: () => {
-        // 服务端会把这个账号的令牌版本 +1，之前签发的令牌全部作废 ——
-        // 包括别的设备上还没退的那几把。
-        authApi.logout().catch(() => {});
+        // 关键：先把令牌**取出来**显式挂到登出请求上。
+        //
+        // axios 的请求拦截器是异步执行的，等它跑到时下面这行 clearSession()
+        // 早就把 accessToken 清成 null 了 —— 请求不带 Authorization，服务端
+        // 收到 401、不会把令牌版本 +1，.catch(() => {}) 又把错误吞掉。
+        // 「登出」于是又变回纯粹的界面动作：别人捡到那把令牌照样能用满 30 天。
+        //
+        // 服务端把令牌版本 +1 之后，这个账号之前签发的令牌（access 和 refresh
+        // 都算，含别的设备上还没退的那几把）全部作废。
+        const token = get().accessToken;
+        authApi.logout(token).catch(() => {});
         get().clearSession();
       },
 
