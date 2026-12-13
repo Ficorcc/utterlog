@@ -6663,18 +6663,6 @@ html[data-theme='ShanYing'] .sy-dash-comment-excerpt {
 
 /* ── 评论排行榜 / 精选评论榜 ── */
 
-html[data-theme='ShanYing'] .sy-dash-section > header .sy-dash-note {
-  color: var(--sy-muted);
-  font-size: 12px;
-}
-
-html[data-theme='ShanYing'] .sy-dash-note-line {
-  margin: 10px 2px 0;
-  color: var(--sy-muted);
-  font-size: 11.5px;
-  line-height: 1.6;
-}
-
 html[data-theme='ShanYing'] .sy-dash-rank {
   display: flex;
   flex-direction: column;
