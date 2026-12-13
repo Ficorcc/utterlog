@@ -298,8 +298,8 @@ async function dashboardRoute(ctx: ThemeContextData | null): Promise<PublicPageB
   const options = ctx?.options || await optionsFallback();
   const timeZone = ctx?.timeZone || resolveSiteTimeZone(options);
   const [recentRes, hotRes, momentsRes, commentsRes, linksRes, momentCommentsRes, rankingRes, featuredRes] = await Promise.all([
-    safe(listPosts({ perPage: 9, status: 'publish' }), emptyPostList(1, 9)),
-    safe(listPosts({ perPage: 5, status: 'publish', orderBy: 'view_count' }), emptyPostList(1, 5)),
+    safe(listPosts({ perPage: 9, status: 'publish', fields: 'summary' }), emptyPostList(1, 9)),
+    safe(listPosts({ perPage: 5, status: 'publish', orderBy: 'view_count', fields: 'summary' }), emptyPostList(1, 5)),
     safe(listMoments({ perPage: 4 }), emptyMomentList(1, 4)),
     safe(listComments({ perPage: 6, status: 'approved', excludeAdmin: true }), emptyContentList(1, 6)),
     safe(listPublicContent('links', { perPage: 500 }), emptyContentList(1, 500)),
@@ -340,7 +340,7 @@ async function dashboardRoute(ctx: ThemeContextData | null): Promise<PublicPageB
 async function dateRoute(ctx: ThemeContextData | null, year: number, month?: number, day?: number): Promise<PublicPageBody> {
   const options = ctx?.options || await optionsFallback();
   const timeZone = ctx?.timeZone || resolveSiteTimeZone(options);
-  const res = await safe(listPosts({ perPage: 500, status: 'publish' }), emptyPostList(1, 500));
+  const res = await safe(listPosts({ perPage: 500, status: 'publish', fields: 'summary' }), emptyPostList(1, 500));
   const posts = dataOf<any[]>(res, []).filter((post) => {
     const parts = datePartsInTimeZone(postDateInput(post), timeZone);
     return parts.year === year && (month == null || parts.month === month) && (day == null || parts.day === day);
@@ -380,7 +380,7 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
 
     if (data.kind === 'archives') {
       if (!ctx) return { kind: 'not-found', pathname: '/archives' };
-      const res = await safe(listPosts({ perPage: 500, status: 'publish' }), emptyPostList(1, 500));
+      const res = await safe(listPosts({ perPage: 500, status: 'publish', fields: 'summary' }), emptyPostList(1, 500));
       return { kind: 'archives', posts: dataOf<any[]>(res, []) };
     }
 
@@ -392,7 +392,7 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
       if (!ctx) return { kind: 'not-found', pathname: `/categories/${data.slug}` };
       const category = matchBySlugOrName(ctx.categories, data.slug);
       if (!category) return { kind: 'not-found', pathname: `/categories/${data.slug}` };
-      const res = await safe(listPosts({ perPage: 500, categoryId: category.id, status: 'publish' }), emptyPostList(1, 500));
+      const res = await safe(listPosts({ perPage: 500, categoryId: category.id, status: 'publish', fields: 'summary' }), emptyPostList(1, 500));
       return { kind: 'category', category, posts: dataOf<any[]>(res, []) };
     }
 
@@ -404,7 +404,7 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
       if (!ctx) return { kind: 'not-found', pathname: `/tags/${data.slug}` };
       const tag = matchBySlugOrName(ctx.tags, data.slug, true);
       if (!tag) return { kind: 'not-found', pathname: `/tags/${data.slug}` };
-      const res = await safe(listPosts({ perPage: 500, tagId: tag.id, status: 'publish' }), emptyPostList(1, 500));
+      const res = await safe(listPosts({ perPage: 500, tagId: tag.id, status: 'publish', fields: 'summary' }), emptyPostList(1, 500));
       return { kind: 'tag', tag, posts: dataOf<any[]>(res, []) };
     }
 
@@ -422,7 +422,7 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
       // 「最近更新」列表：随页面一起下发最新三篇文章，主题的关于页直接渲染。
       // 好物板块（原独立 /goods 页并入关于页）也在此一并下发。
       const [res, goodsRes, musicRes] = await Promise.all([
-        safe(listPosts({ perPage: 3, status: 'publish' }), emptyPostList(1, 3)),
+        safe(listPosts({ perPage: 3, status: 'publish', fields: 'summary' }), emptyPostList(1, 3)),
         safe(listPublicContent('goods', { perPage: 60 }), emptyContentList(1, 60)),
         safe(listPublicContent('music', { perPage: 60 }), emptyContentList(1, 60)),
       ]);
@@ -506,6 +506,7 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
         type: 'video',
         page,
         perPage,
+        fields: 'summary',
         videoType: filters.video_type || undefined,
         year: filters.year || undefined,
         region: filters.region || undefined,

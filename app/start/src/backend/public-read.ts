@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { table } from './config';
+import { SUMMARY_CATEGORY_FIELDS, SUMMARY_EXCERPT_SOURCE, SUMMARY_POST_COLUMNS } from './public-post-fields';
 import { intParam, many, nowUnix, one } from './db/helpers';
 import { optionValue } from './db/options';
 import { parsePermalinkPath } from './services/permalink';
@@ -31,6 +32,15 @@ type PublicPostListParams = {
   orderBy?: string;
   order?: string;
   authed?: boolean;
+  /**
+   * 取哪些字段。
+   *
+   * - `full`（默认）：整行都查，公开 JSON 接口走这条 —— 契约不变。
+   * - `summary`：只查列表场景真正会读的列（见 SUMMARY_POST_COLUMNS），
+   *   关系也只挂精简过的 categories。SSR 页面（归档页 / 分类页 / 标签页 /
+   *   首页 / 控制面板 / 日期归档 / 影视页 / 关于页）走这条。
+   */
+  fields?: 'full' | 'summary';
 };
 
 function normalizeOrder(input: string | undefined, fallback: string) {
@@ -203,6 +213,9 @@ function sanitizePostForResponse(row: Record<string, unknown>, detail: boolean, 
     next.published_at = naiveWallClockString(next.published_at);
   }
   delete next.password;
+  // embedding 是给站内语义检索用的 1536 维向量 —— 全站没有任何一处读它，
+  // 但它会跟着每个文章对象一路进到响应里（公开接口也会把它吐出去）。
+  delete next.embedding;
   next.meta = next.meta || {};
   if (!detail) {
     const aiSummary = String(next.ai_summary || '').trim();
@@ -254,16 +267,30 @@ async function ownerPublicPayload(user: Record<string, unknown> | null) {
   };
 }
 
-async function attachPostRelations(rows: Record<string, unknown>[], detail = false) {
+/**
+ * 给文章挂上分类与标签。
+ *
+ * `slim` 模式（列表场景）只挂分类，且只挂前端真会读的几列
+ * （id / name / slug / icon / type）；标签一个都不挂 —— 全站只有文章详情页读
+ * post.tags，列表页不读，而全站 243 个唯一标签在归档页里被重复序列化了
+ * 568 行。
+ */
+async function attachPostRelations(rows: Record<string, unknown>[], detail = false, slim = false) {
   const timeZone = await siteTimeZone();
   const ids = rows.map((row) => Number(row.id)).filter((id) => Number.isFinite(id));
   if (ids.length === 0) return rows.map((row) => sanitizePostForResponse(row, detail, timeZone));
   const metas = await many<Record<string, unknown> & { post_id: number }>(
-    `select r.post_id, m.*
-     from ${table('relationships')} r
-     join ${table('metas')} m on m.id = r.meta_id
-     where r.post_id = any($1::int[]) and m.type in ('category', 'tag')
-     order by m.type, m.name`,
+    slim
+      ? `select r.post_id, ${SUMMARY_CATEGORY_FIELDS.join(', ')}
+         from ${table('relationships')} r
+         join ${table('metas')} m on m.id = r.meta_id
+         where r.post_id = any($1::int[]) and m.type = 'category'
+         order by m.name`
+      : `select r.post_id, m.*
+         from ${table('relationships')} r
+         join ${table('metas')} m on m.id = r.meta_id
+         where r.post_id = any($1::int[]) and m.type in ('category', 'tag')
+         order by m.type, m.name`,
     [ids],
   ).catch(() => []);
   const byPost = new Map<number, { categories: Record<string, unknown>[]; tags: Record<string, unknown>[] }>();
@@ -276,7 +303,10 @@ async function attachPostRelations(rows: Record<string, unknown>[], detail = fal
   }
   return rows.map((row) => {
     const rel = byPost.get(Number(row.id)) || { categories: [], tags: [] };
-    return sanitizePostForResponse({ ...row, meta: row.meta || {}, categories: rel.categories, tags: rel.tags }, detail, timeZone);
+    const merged = slim
+      ? { ...row, meta: row.meta || {}, categories: rel.categories }
+      : { ...row, meta: row.meta || {}, categories: rel.categories, tags: rel.tags };
+    return sanitizePostForResponse(merged, detail, timeZone);
   });
 }
 
@@ -441,15 +471,16 @@ export async function listPosts(params: PublicPostListParams = {}) {
   const joinSql = joins.length ? ` ${joins.join(' ')}` : '';
   const whereSql = where.length ? `where ${where.join(' and ')}` : '';
   const total = await one<{ count: string }>(`select count(*)::text as count from ${table('posts')} p${joinSql} ${whereSql}`, queryParams).catch(() => null);
+  const summary = params.fields === 'summary';
   const rows = await many<Record<string, unknown>>(
-    `select p.* from ${table('posts')} p${joinSql} ${whereSql}
+    `select ${summary ? `${SUMMARY_POST_COLUMNS}, ${SUMMARY_EXCERPT_SOURCE}` : 'p.*'} from ${table('posts')} p${joinSql} ${whereSql}
      order by ${orderExpr} ${orderBy === 'random' ? '' : direction}, p.id ${direction}
      limit $${queryParams.length + 1} offset $${queryParams.length + 2}`,
     [...queryParams, perPage, offset],
   ).catch(() => []);
   const count = Number(total?.count || 0);
   return {
-    data: await attachPostRelations(rows),
+    data: await attachPostRelations(rows, false, summary),
     meta: { total: count, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(count / perPage)) },
     pagination: { total: count, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(count / perPage)) },
   };
@@ -1130,7 +1161,7 @@ export async function listComments(params: {
 export async function loadHomePageDataDirect(page: number) {
   const perPage = Number(await optionValue('posts_per_page', '10').catch(() => '10')) || 10;
   const [postsRes, momentsRes, commentsRes] = await Promise.all([
-    listPosts({ page, perPage, status: 'publish' }),
+    listPosts({ page, perPage, status: 'publish', fields: 'summary' }),
     listMoments({ perPage: 12 }),
     listComments({ perPage: 10, status: 'approved', excludeAdmin: true, order: 'desc' }),
   ]);
