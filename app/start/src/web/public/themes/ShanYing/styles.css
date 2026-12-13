@@ -6654,10 +6654,8 @@ html[data-theme='ShanYing'] .sy-dash-comment-byline time {
 }
 
 html[data-theme='ShanYing'] .sy-dash-comment-excerpt {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  display: block;
+  overflow-wrap: anywhere;
   color: var(--sy-muted);
   font-size: 13px;
   line-height: 1.55;
@@ -6799,12 +6797,24 @@ html[data-theme='ShanYing'] .sy-dash-featured-excerpt {
   line-height: 1.55;
 }
 
+/* 精选评论下的文章标题：整张卡片本身就是链接，标题不能再套 <a>，
+   用蓝色 + 《》 表现「这是一篇文章的标题」，点卡片照常跳到那篇文章。 */
 html[data-theme='ShanYing'] .sy-dash-featured-post {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--sy-muted);
+  color: #0656da;
   font-size: 11.5px;
+}
+
+html[data-theme='ShanYing'][data-shanying-mode='dark'] .sy-dash-featured-post {
+  color: #7ab0ff;
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme='ShanYing']:not([data-shanying-mode='light']) .sy-dash-featured-post {
+    color: #7ab0ff;
+  }
 }
 
 /* 评论排行榜在侧栏里：行距与数字收紧（侧栏只有 320px 宽） */
