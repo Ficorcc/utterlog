@@ -43,6 +43,46 @@ export interface TableOfContentsProps {
 const CONTAINER_SCROLL_OFFSET = 24;
 const WINDOW_SCROLL_OFFSET = 88;
 
+/**
+ * 把同一帧内的多次调用合并成一次执行。
+ *
+ * 滚动事件的触发频率远高于渲染帧率：一帧里可能连着触发十几次回调。
+ * 不合并的话，每次回调都要对全部标题读一遍布局（getBoundingClientRect），
+ * 长文（标题多）上就是掉帧。合并之后，一帧最多算一次 active 项。
+ *
+ * 单独导出是为了能脱离 DOM 单测这个合并行为。
+ */
+export function createRafThrottle(run: () => void) {
+  let frame = 0;
+  return {
+    /** 请求执行一次；同一帧内重复调用只会排一次。 */
+    trigger() {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        run();
+      });
+    },
+    /** 卸载时把还没跑的那一帧撤掉，避免对已卸载的 DOM 调 setState。 */
+    cancel() {
+      if (!frame) return;
+      cancelAnimationFrame(frame);
+      frame = 0;
+    },
+  };
+}
+
+/**
+ * 滚动位置没变就不必重算 active 项。
+ *
+ * 滚动事件偶尔会在同一个位置反复触发（惯性滚动到底、容器高度变化），
+ * 这时重算只是白读一遍布局。resize 会让标题的视口坐标整体变化，
+ * 所以那条路径要强制重算。
+ */
+export function shouldRecomputeActive(lastPosition: number | null, position: number, force = false) {
+  return force || lastPosition === null || lastPosition !== position;
+}
+
 export default function TableOfContents({ content, variant = 'desktop', mobileDrawer }: TableOfContentsProps) {
   const [headings, setHeadings] = useState<TocItem[]>([]);
   const [activeId, setActiveId] = useState('');
@@ -95,7 +135,15 @@ export default function TableOfContents({ content, variant = 'desktop', mobileDr
 
     if (headingEls.length === 0) return;
 
-    const updateActive = () => {
+    // 上次算出来的滚动位置与 active 项 —— 两者都没变就不碰 DOM、不 setState
+    let lastPosition: number | null = null;
+    let lastActiveId = '';
+
+    const computeActive = (force = false) => {
+      const position = container ? container.scrollTop : window.scrollY;
+      if (!shouldRecomputeActive(lastPosition, position, force)) return;
+      lastPosition = position;
+
       const rootTop = container ? container.getBoundingClientRect().top : 0;
       const activeLine = rootTop + getScrollOffset(container) + 4;
       let currentId = headingEls[0].id;
@@ -108,17 +156,25 @@ export default function TableOfContents({ content, variant = 'desktop', mobileDr
         }
       }
 
+      // active 项没变就不重渲染（变了才 setState）
+      if (currentId === lastActiveId) return;
+      lastActiveId = currentId;
       setActiveId(prev => (prev === currentId ? prev : currentId));
     };
 
+    // 滚动事件一帧内可能来很多次，用 rAF 合并成一帧算一次
+    const throttle = createRafThrottle(() => computeActive());
+    const onResize = () => computeActive(true);
+
     const scrollTarget: HTMLElement | Window = container || window;
-    updateActive();
-    scrollTarget.addEventListener('scroll', updateActive, { passive: true });
-    window.addEventListener('resize', updateActive);
+    computeActive(true);
+    scrollTarget.addEventListener('scroll', throttle.trigger, { passive: true });
+    window.addEventListener('resize', onResize);
 
     return () => {
-      scrollTarget.removeEventListener('scroll', updateActive);
-      window.removeEventListener('resize', updateActive);
+      throttle.cancel();
+      scrollTarget.removeEventListener('scroll', throttle.trigger);
+      window.removeEventListener('resize', onResize);
     };
   }, [headings, getScrollContainer, getScrollOffset]);
 

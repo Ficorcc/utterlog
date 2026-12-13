@@ -1,4 +1,4 @@
-import { lookupGeoIp, publicIpForGeo } from './geoip';
+import { lookupGeoIpCached, publicIpForGeo } from './geoip';
 import { ephemeral } from './store/ephemeral';
 
 export type WeatherLocation = {
@@ -93,7 +93,7 @@ export async function visitorWeatherLocation(
   }
 
   const provider = await optionValue('ip_geo_provider', 'ipx');
-  const geo = await lookupGeoIp(publicIp, provider, 3000);
+  const geo = await lookupGeoIpCached(publicIp, provider, 3000);
   if (!geo) {
     return { location: await defaultWeatherLocation(optionValue), fallback: true };
   }

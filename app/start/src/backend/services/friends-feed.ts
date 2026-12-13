@@ -49,6 +49,22 @@ export type FriendsFeedResult = {
 /** 每人最多显示几篇动态，与原版 _friends_parseFeed($body, 3) 一致。 */
 const POSTS_PER_FRIEND = 3;
 
+/**
+ * 动态摘要截断长度。
+ *
+ * RSS 的 description 平均 209 字、最长 503 字，全量下发会让朋友圈页的
+ * 注水载荷占到整页四成以上。但卡片本来就是「一行摘要」的定位，正文要点
+ * 原文链接，所以截断到 80 字不影响可读性。
+ */
+const DESCRIPTION_LIMIT = 80;
+
+/** 截断动态摘要；顺带把空白压成单空格，省下的是实打实的载荷字节。 */
+function truncateDescription(text: string) {
+  const collapsed = text.replace(/\s+/g, ' ').trim();
+  if (collapsed.length <= DESCRIPTION_LIMIT) return collapsed;
+  return collapsed.slice(0, DESCRIPTION_LIMIT).trimEnd() + '…';
+}
+
 type FriendRow = {
   subscription_id: number;
   site_url: string;
@@ -128,7 +144,7 @@ export async function friendsFeed(): Promise<FriendsFeedResult> {
     friend.posts.push({
       title,
       link: String(row.post_link || '').trim(),
-      description: String(row.post_desc || '').trim(),
+      description: truncateDescription(String(row.post_desc || '').trim()),
       pubDate: Number(row.post_pub_date || 0),
     });
   }

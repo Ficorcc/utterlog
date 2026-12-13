@@ -30,7 +30,6 @@ export interface ThemeManifest {
     headerStyle?: string;
   };
   menuPositions?: MenuPosition[];
-  features?: string[];
 }
 
 // Built-in blog themes rendered by TanStack Start.

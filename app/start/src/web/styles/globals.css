@@ -1155,6 +1155,13 @@ img[data-blog-image][data-failed="1"] {
   animation-play-state: paused;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  /* 唱片不自转了 —— 无限循环动画对开了「减少动态效果」的人是纯噪音 */
+  .vinyl-spinning {
+    animation: none;
+  }
+}
+
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
@@ -2812,6 +2819,13 @@ html[data-img-effect="none"] :where([data-blog-image] img, img[data-blog-image])
   border-top-color: #0052d9;
   border-radius: 999px;
   animation: github-repo-card-spin 0.75s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* 仓库卡片上的转圈停掉 —— 留一个静止的圆环，读者仍看得出这里在加载 */
+  .github-repo-card__spinner {
+    animation: none;
+  }
 }
 
 @keyframes github-repo-card-spin {

@@ -32,7 +32,9 @@ SERVICE="${UTTERLOG_SERVICE:-$(env_value UTTERLOG_SERVICE utterlog-app)}"
 APP_USER="${UTTERLOG_SERVICE_USER:-$(env_value UTTERLOG_SERVICE_USER utterlog)}"
 BUN_BIN="${UTTERLOG_BUN_BIN:-$(command -v bun || true)}"
 REQUEST_FILE="${UTTERLOG_UPDATE_REQUEST_FILE:-$(env_value UTTERLOG_UPDATE_REQUEST_FILE "$ROOT/.runtime/update.request")}"
-LOG_FILE="${UTTERLOG_UPDATE_LOG:-$ROOT/uploads/upgrade.log}"
+# 升级日志不写发布目录：那里是代码，不是日志的归宿；写进去的话，
+# 它既不在 rsync 范围内、也不会被任何清理规则碰到，只会一直长。
+LOG_FILE="${UTTERLOG_UPDATE_LOG:-/var/log/utterlog/upgrade.log}"
 LOCK_FILE="${UTTERLOG_UPDATE_LOCK:-$ROOT/.runtime/update.lock}"
 
 case "$SERVICE" in (*[!a-zA-Z0-9_.@-]*|'') printf 'Invalid systemd service name: %s\n' "$SERVICE" >&2; exit 1 ;; esac
@@ -41,8 +43,13 @@ case "$APP_USER" in (*[!a-zA-Z0-9_-]*|'') printf 'Invalid service user: %s\n' "$
 [ -n "$BUN_BIN" ] && [ -x "$BUN_BIN" ] || { printf 'Bun executable not found. Set UTTERLOG_BUN_BIN.\n' >&2; exit 1; }
 [ -d "$ROOT/.git" ] || { printf 'Utterlog install is not a Git checkout: %s\n' "$ROOT" >&2; exit 1; }
 
-mkdir -p "$ROOT/.runtime" "$(dirname "$REQUEST_FILE")" "$(dirname "$LOG_FILE")" "$(dirname "$LOCK_FILE")"
-touch "$LOG_FILE"
+mkdir -p "$ROOT/.runtime" "$(dirname "$REQUEST_FILE")" "$(dirname "$LOCK_FILE")"
+# 日志目录没权限就退回安装目录里的 .runtime —— 宁可位置不标准，也不能没有日志。
+if ! mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || ! touch "$LOG_FILE" 2>/dev/null; then
+  LOG_FILE="$ROOT/.runtime/upgrade.log"
+  mkdir -p "$(dirname "$LOG_FILE")"
+  touch "$LOG_FILE"
+fi
 
 exec 9>"$LOCK_FILE"
 flock -n 9 || { printf 'Another Utterlog update is already running.\n' >&2; exit 1; }
@@ -136,9 +143,19 @@ log "安装目录 [$ROOT]"
 log "Bun [$($BUN_BIN --version)]"
 
 case "$ATTEMPTS" in (*[!0-9]*|''|0) log 'ERROR invalid UTTERLOG_HEALTH_ATTEMPTS'; false ;; esac
-[ -z "$(run_as_app git status --porcelain --untracked-files=no)" ] || { log 'ERROR 源码存在未提交修改'; false; }
 OLD_REV="$(run_as_app git rev-parse HEAD)"
 BRANCH="$(run_as_app git symbolic-ref --quiet --short HEAD || true)"
+
+# 源码树可能带着另一条发布路径写进来的改动（rsync 部署把本地工作树的内容
+# 同步进了同一个目录）。这条路径本来就是「以远端为准」的更新，所以这里
+# 不再拒绝执行 —— 原来直接报错退出，等于 rsync 部署一次就废掉一次
+# 一键升级，而且报错信息对使用者毫无意义（他没改任何东西）。
+# 先把工作树还原到当前版本，后面的快进合并才有干净的起点。
+if [ -n "$(run_as_app git status --porcelain --untracked-files=no)" ]; then
+  log '工作树有另一条发布路径留下的改动，先还原到当前版本'
+  run_as_app git reset --hard "$OLD_REV"
+fi
+
 if [ -n "$BRANCH" ]; then
   run_as_app git fetch origin "$BRANCH"
   NEW_REV="$(run_as_app git rev-parse FETCH_HEAD)"
@@ -156,6 +173,19 @@ else
   run_as_app git fetch origin "refs/tags/$TAG"
   NEW_REV="$(run_as_app git rev-parse 'FETCH_HEAD^{commit}')"
 fi
+
+# 版本没变就别重跑一遍：装依赖 + 编译 + 验证 + 切产物 + 重启，
+# 全套下来几分钟，最后产物和现在跑的一模一样，还留下一份几百 MB 的快照。
+if [ "$NEW_REV" = "$OLD_REV" ]; then
+  log "源码版本未变 [${OLD_REV:0:12}]，跳过构建与重启"
+  trap - ERR INT TERM
+  log '升级应用 [Utterlog] 成功 [TASK-END]'
+  if [ "$RUNTIME_REQUEST" -eq 0 ]; then
+    printf 'Utterlog is already up to date.\n'
+  fi
+  exit 0
+fi
+
 log "源码版本 [${OLD_REV:0:12} -> ${NEW_REV:0:12}]"
 
 STAGE="$(run_as_app mktemp -d "$ROOT/.runtime/build.XXXXXX")"
@@ -184,6 +214,14 @@ for path in "${ARTIFACTS[@]}"; do
   SWITCHED+=("$path")
   run_as_app mv "$STAGE/$path" "$ROOT/$path"
 done
+
+# git 的快进合并是以 root 身份改写工作树文件的（脚本本身由 systemd 以 root
+# 跑），改完的文件就归 root 了 —— 服务用户 utterlog 随即失去对
+# package.json / bun.lock 的写权限，而下一次部署的第 2 步正是以 utterlog
+# 身份跑 bun install，写不进去就直接失败。这里把属主整回来。
+APP_GROUP="$(id -gn "$APP_USER" 2>/dev/null || echo "$APP_USER")"
+chown -R "$APP_USER:$APP_GROUP" "$ROOT" 2>/dev/null || true
+
 systemd start
 
 log "等待数据库、运行版本、首页和后台通过检查 [$HOST_URL]"

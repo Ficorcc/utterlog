@@ -1,5 +1,6 @@
 import { table } from '../config';
 import { exec, many, nowUnix, one } from '../db/helpers';
+import { stripSiteOrigin, stripSiteOriginList } from '../public-post-fields';
 
 export type MetaType = 'category' | 'tag';
 
@@ -8,6 +9,11 @@ export async function listMetaRecords(type: MetaType, options: {
   page?: number;
   perPage?: number;
   search?: string;
+  /**
+   * 是不是管理员 —— 后台的分类标签管理要看得见同步来源标识；
+   * 其它人拿到的都是脱敏版本（这几列是内部溯源信息）。
+   */
+  authed?: boolean;
 } = {}) {
   const page = Math.max(1, Math.floor(options.page || 1));
   const perPage = Math.min(500, Math.max(1, Math.floor(options.perPage || 20)));
@@ -27,12 +33,16 @@ export async function listMetaRecords(type: MetaType, options: {
     [...params, perPage, (page - 1) * perPage],
   );
   const total = Number(totalRow?.count || 0);
-  return { rows, meta: { total, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(total / perPage)) } };
+  return {
+    rows: stripSiteOriginList(rows, options.authed),
+    meta: { total, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(total / perPage)) },
+  };
 }
 
-export async function getMetaRecord(type: MetaType, id: number) {
+export async function getMetaRecord(type: MetaType, id: number, authed = false) {
   if (!Number.isInteger(id) || id <= 0) return null;
-  return one<Record<string, unknown>>(`select * from ${table('metas')} where id = $1 and type = $2`, [id, type]);
+  const row = await one<Record<string, unknown>>(`select * from ${table('metas')} where id = $1 and type = $2`, [id, type]);
+  return row ? stripSiteOrigin(row, authed) : null;
 }
 
 export async function saveMetaRecord(type: MetaType, body: Record<string, unknown>, id?: number) {

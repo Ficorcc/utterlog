@@ -3,13 +3,16 @@
 /** ShanYing · 404 */
 
 import Link from '@/components/AppLink';
-import { currentSeason, seasonImageUrl } from './shanying-scene';
+import { currentSeason, seasonImageUrl, seasonImageAvifUrl } from './shanying-scene';
 
 export default function NotFoundPage() {
   return (
     <div className="sy-notfound">
       <div className="sy-notfound-scene" aria-hidden="true">
-        <img src={seasonImageUrl(currentSeason())} alt="" loading="eager" decoding="async" />
+        <picture>
+          <source type="image/avif" srcSet={seasonImageAvifUrl(currentSeason())} />
+          <img src={seasonImageUrl(currentSeason())} alt="" width={1672} height={941} loading="eager" decoding="async" />
+        </picture>
         <span className="sy-hero-veil" />
       </div>
       <div className="sy-notfound-copy">

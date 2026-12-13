@@ -1,9 +1,14 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
-import { cp, mkdir, rm } from 'node:fs/promises';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { cp, lstat, mkdir, readdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { writeFileSync } from 'node:fs';
-import { validateExtensionZipEntries } from '../backup/zip-safety';
+import {
+  MAX_EXTENSION_ZIP_MB,
+  MAX_EXTENSION_ZIP_UNCOMPRESSED_BYTES,
+  extractExtensionZip,
+  readExtensionZipEntries,
+  validateExtensionZipEntries,
+} from '../backup/zip-safety';
 import { SUPPORTED_BLOG_THEMES } from '../blog-themes';
 import { config } from '../config';
 import { optionValue, saveOption } from '../db/options';
@@ -105,24 +110,55 @@ export async function listPluginsPayload() {
   return { plugins, active };
 }
 
+/**
+ * 目录里实际占用的字节数。
+ *
+ * 解压后的体积要按磁盘上真实写出来的东西算，不能只看压缩包声明的数值。
+ * 符号链接按它自身的大小算（不跟着链接数一遍目标）。
+ */
+async function directorySize(dir: string): Promise<number> {
+  let total = 0;
+  const entries = await readdir(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      total += await directorySize(full);
+      continue;
+    }
+    total += (await lstat(full)).size;
+  }
+  return total;
+}
+
 export async function uploadExtensionFile(file: File, kind: 'theme' | 'plugin') {
   if (!file.name.toLowerCase().endsWith('.zip')) throw new ExtensionServiceError(400, 'VALIDATION_ERROR', '仅支持 .zip 格式');
   if (file.size > 50 * 1024 * 1024) throw new ExtensionServiceError(400, 'VALIDATION_ERROR', '文件过大（最大 50MB）');
   const tmp = mkdtempSync(join(tmpdir(), `utterlog-${kind}-`));
-  const zipPath = join(tmp, `${safeId(file.name.replace(/\.zip$/i, '')) || kind}.zip`);
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     try { validateExtensionZipEntries(bytes); }
     catch (error) { throw new ExtensionServiceError(400, 'ZIP_UNSAFE', error instanceof Error ? error.message : '扩展包 ZIP 文件不安全'); }
-    writeFileSync(zipPath, bytes);
-    const unzip = Bun.spawn(['unzip', '-q', zipPath, '-d', tmp], { stdout: 'pipe', stderr: 'pipe' });
-    if (await unzip.exited !== 0) throw new ExtensionServiceError(400, 'ZIP_ERROR', '扩展包解压失败');
+    // 解压到独立子目录：压缩包本体和解出来的内容分开，量「解压后占了多少」才准。
+    const extractDir = join(tmp, 'pkg');
+    mkdirSync(extractDir);
+    try {
+      await extractExtensionZip(readExtensionZipEntries(bytes), extractDir);
+    } catch (error) {
+      throw new ExtensionServiceError(400, 'ZIP_ERROR', error instanceof Error ? error.message : '扩展包解压失败');
+    }
+    // 第二道防线：解压完再量一遍磁盘上真实占用的体积。
+    // 上面解压时已经按实际写出的字节卡过上限，这里是独立复核 ——
+    // 万一以后换了别的解压方式，这道还在。
+    const actual = await directorySize(extractDir);
+    if (actual > MAX_EXTENSION_ZIP_UNCOMPRESSED_BYTES) {
+      throw new ExtensionServiceError(400, 'ZIP_TOO_LARGE', `扩展包解压后体积超过 ${MAX_EXTENSION_ZIP_MB} MB 限制`);
+    }
     const primaryManifest = kind === 'theme' ? 'theme.json' : 'plugin.json';
     const manifestNames = ['manifest.json', primaryManifest];
     const manifestIn = (dir: string) => manifestNames.find((name) => existsSync(join(dir, name)));
-    const candidates = readdirSync(tmp, { withFileTypes: true }).filter((entry) => entry.isDirectory())
-      .map((entry) => join(tmp, entry.name)).filter((dir) => Boolean(manifestIn(dir)));
-    const root = manifestIn(tmp) ? tmp : candidates[0];
+    const candidates = readdirSync(extractDir, { withFileTypes: true }).filter((entry) => entry.isDirectory())
+      .map((entry) => join(extractDir, entry.name)).filter((dir) => Boolean(manifestIn(dir)));
+    const root = manifestIn(extractDir) ? extractDir : candidates[0];
     if (!root) throw new ExtensionServiceError(400, 'VALIDATION_ERROR', `扩展包缺少 manifest.json 或 ${primaryManifest}`);
     const manifest = manifestIn(root) || primaryManifest;
     const meta = JSON.parse(readFileSync(join(root, manifest), 'utf8')) as Record<string, unknown>;

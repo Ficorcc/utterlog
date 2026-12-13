@@ -1,6 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
 import {
-  commentOwnerCookieName,
   editVisitorComment,
   readCommentOwnerCookie,
 } from '@backend/services/public-write';
@@ -24,18 +23,13 @@ export const Route = createFileRoute('/api/v1/comments/$id/edit')({ server: { ha
   const id = Number(params.id);
   const body = await readJsonBody(request, MAX_BODY_BYTES);
 
-  // 归属凭证：服务端签发的 HttpOnly Cookie。query 参数里的 visitor_id 一律忽略。
+  // 归属凭证：服务端签发的 HttpOnly Cookie，发表评论时就下发。
+  // query 参数和请求体里的 visitor_id 一律忽略 —— 那是客户端自称的，
+  // 谁报对了就能改别人的评论。
   const owner = readCommentOwnerCookie(request, id);
   const result = await editVisitorComment(id, body, {
     cookieOwnerHash: owner?.ownerHash || '',
-    // 兼容期：老评论的 visitor_id 是历史数据，Cookie 缺失时允许它继续用。
-    legacyVisitorId: String(body.visitor_id || '').trim(),
   });
 
-  const response = apiOk({ id: result.id });
-  if (result.ownerCookie) {
-    const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
-    response.headers.set('set-cookie', `${commentOwnerCookieName(id)}=${result.ownerCookie}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax${secure}`);
-  }
-  return response;
+  return apiOk({ id: result.id });
 }) } } });

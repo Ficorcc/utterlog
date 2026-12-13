@@ -494,10 +494,11 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
       return { kind: 'client', page: 'links', items: dataOf<any[]>(res, []) };
     }
     if (data.kind === 'feeds') {
-      // 订阅页。主题可以自己渲染这一页，
-      // 所以把分组数据连同统计一起下发；没接管的主题仍走各自的时间线视图。
-      const feed = await safe(friendsFeed(), { friends: [], total: 0, withPosts: 0 });
-      return { kind: 'client', page: 'feeds', friends: feed.friends, total: feed.total, withPosts: feed.withPosts };
+      // 订阅页。这一页整页都是客户端自己取数渲染的（三套主题视图都在
+      // 挂载后调 /api/v1/... 拉条目），SSR 阶段塞进来的分组数据从头到尾
+      // 没有消费方 —— 78 个订阅 × 3 条的摘要文本曾占掉整页 93% 的字节，
+      // 纯粹是白付的下载。所以这里不再下发它。
+      return { kind: 'client', page: 'feeds' };
     }
     if (data.kind === 'friends') {
       // 朋友圈：按订阅源分组的最近动态。数据来自现成的 RSS 订阅体系

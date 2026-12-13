@@ -124,7 +124,9 @@ export async function adminStatsPayload() {
 export async function adminDashboardPayload() {
   const [stats, posts, comments] = await Promise.all([
     adminStatsPayload(),
-    listPosts({ page: 1, perPage: 5, status: 'publish' }),
+    // 概览页给站长看：整行返回（含同步来源等内部字段），不要被公开接口的
+    // 字段白名单削掉。
+    listPosts({ page: 1, perPage: 5, status: 'publish', authed: true }),
     // Fetch enough visible records at the source. Filtering the first page in
     // the admin UI left the panel empty whenever the newest comments were all
     // owner replies.

@@ -231,8 +231,6 @@ ALTER TABLE IF EXISTS ONLY public.ul_ai_messages DROP CONSTRAINT IF EXISTS ul_ai
 ALTER TABLE IF EXISTS ONLY public.ul_ai_logs DROP CONSTRAINT IF EXISTS ul_ai_logs_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_ai_conversations DROP CONSTRAINT IF EXISTS ul_ai_conversations_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_access_logs DROP CONSTRAINT IF EXISTS ul_access_logs_pkey;
-ALTER TABLE IF EXISTS ONLY public.migrations DROP CONSTRAINT IF EXISTS migrations_pkey;
-ALTER TABLE IF EXISTS ONLY public.migrations DROP CONSTRAINT IF EXISTS migrations_migration_key;
 ALTER TABLE IF EXISTS public.ul_videos ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_users ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_sync_sites ALTER COLUMN id DROP DEFAULT;
@@ -272,7 +270,6 @@ ALTER TABLE IF EXISTS public.ul_ai_messages ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_ai_logs ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_ai_conversations ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_access_logs ALTER COLUMN id DROP DEFAULT;
-ALTER TABLE IF EXISTS public.migrations ALTER COLUMN id DROP DEFAULT;
 DROP SEQUENCE IF EXISTS public.ul_videos_id_seq;
 DROP TABLE IF EXISTS public.ul_videos;
 DROP SEQUENCE IF EXISTS public.ul_users_id_seq;
@@ -361,8 +358,6 @@ DROP SEQUENCE IF EXISTS public.ul_ai_conversations_id_seq;
 DROP TABLE IF EXISTS public.ul_ai_conversations;
 DROP SEQUENCE IF EXISTS public.ul_access_logs_id_seq;
 DROP TABLE IF EXISTS public.ul_access_logs;
-DROP SEQUENCE IF EXISTS public.migrations_id_seq;
-DROP TABLE IF EXISTS public.migrations;
 DROP EXTENSION IF EXISTS vector;
 DROP EXTENSION IF EXISTS "uuid-ossp";
 --
@@ -396,37 +391,6 @@ COMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access met
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
-
---
--- Name: migrations; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.migrations (
-    id integer NOT NULL,
-    migration character varying(255) NOT NULL,
-    executed_at integer NOT NULL
-);
-
-
---
--- Name: migrations_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.migrations_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: migrations_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.migrations_id_seq OWNED BY public.migrations.id;
-
 
 --
 -- Name: ul_access_logs; Type: TABLE; Schema: public; Owner: -

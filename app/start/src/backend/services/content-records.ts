@@ -1,5 +1,6 @@
 import { table } from '../config';
 import { exec, many, nowUnix, one } from '../db/helpers';
+import { stripSiteOrigin, stripSiteOriginList } from '../public-post-fields';
 import { friendLinkAvatar, invalidateFriendLinks, lastPostAtByFeed } from './friend-links';
 
 export const contentResources = ['albums', 'books', 'games', 'goods', 'links', 'movies', 'music', 'playlists', 'videos'] as const;
@@ -99,7 +100,7 @@ export async function listContentRecords(resource: ContentResource, options: {
           ...publicLinkRow(row, options.authed),
           last_post_at: lastPostByRss.get(String(row.rss_url || '').trim()) || 0,
         }))
-      : rows,
+      : stripSiteOriginList(rows, options.authed),
     meta: { total, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(total / perPage)) },
   };
 }
@@ -118,7 +119,7 @@ export async function getContentRecord(resource: ContentResource, id: string, au
     if (!['links', 'albums'].includes(resource) && row.status && row.status !== 'publish') return null;
   }
   if (resource === 'links') return publicLinkRow(row, authed);
-  if (resource !== 'playlists') return row;
+  if (resource !== 'playlists') return stripSiteOrigin(row, authed);
   const songs = await many<Record<string, unknown>>(
     `select m.* from ${table('playlist_songs')} ps join ${table('music')} m on m.id = ps.music_id
      where ps.playlist_id = $1 order by ps.sort_order asc, ps.id asc`, [row.id],
@@ -194,7 +195,9 @@ function publicLinkRow(row: Record<string, unknown>, authed?: boolean) {
   const avatar = friendLinkAvatar({ email, logo: String(row.logo || ''), iconUrl: String(row.icon_url || '') }, 256);
   if (authed) return { ...row, avatar };
   const { email: _omitted, ...rest } = row;
-  return { ...rest, avatar };
+  // 友链表也有同步来源标识（source_site_uuid / source_type / source_id）——
+  // 公开接口整行直出就会把本站的同步拓扑挂出去。
+  return { ...stripSiteOrigin(rest), avatar };
 }
 
 function changedRows(result: unknown) {

@@ -1,6 +1,6 @@
 import { table } from '../config';
 import { exec, many, nowUnix, one } from '../db/helpers';
-import { optionValue } from '../db/options';
+import { invalidateOptionCache, optionValue } from '../db/options';
 import { sendConfiguredEmail } from '../email';
 import { emailSite, noticeEmail } from '../email/templates';
 import { resolveFaviconUrl } from '../media/favicon';
@@ -64,6 +64,8 @@ export async function writeOptionMap(input: Record<string, unknown>) {
        on conflict (name) do update set value = excluded.value, updated_at = excluded.updated_at`,
       [key, value, now],
     );
+    // 选项有进程内缓存：后台改完设置必须立刻生效，不能等 TTL 到期。
+    invalidateOptionCache(key);
   }
 }
 

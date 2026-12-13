@@ -1,9 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {
+  PUBLIC_EXCERPT_SOURCE,
+  PUBLIC_POST_COLUMNS,
   SUMMARY_CATEGORY_FIELDS,
   SUMMARY_EXCERPT_SOURCE,
   SUMMARY_POST_COLUMNS,
+  stripSiteOrigin,
+  stripSiteOriginList,
 } from '../src/backend/public-post-fields';
 
 /**
@@ -60,12 +64,36 @@ describe('列表场景的字段白名单', () => {
       .toEqual(['id', 'name', 'slug', 'icon', 'type']);
   });
 
-  test('列表模式不整行取，full 模式保持原样', () => {
+  test('列表模式不整行取；公开接口按白名单取，管理员仍整行取', () => {
     const source = readSource('../src/backend/public-read.ts');
     expect(source).toContain("params.fields === 'summary'");
-    expect(source).toContain("summary ? `${SUMMARY_POST_COLUMNS}");
-    // full 模式仍然是 p.*：公开 JSON 接口的契约不变
-    expect(source).toContain("summary ? `${SUMMARY_POST_COLUMNS}, ${SUMMARY_EXCERPT_SOURCE}` : 'p.*'");
+    // 公开接口（匿名访客）走自己的白名单：没有正文、没有同步来源标识。
+    expect(source).toContain('PUBLIC_POST_COLUMNS');
+    expect(source).toContain('PUBLIC_EXCERPT_SOURCE');
+    // 管理员仍然整行取 —— 后台要看得见同步来源与全部内部字段。
+    expect(source).toContain("? 'p.*'");
+  });
+
+  test('公开接口的白名单里没有同步来源标识，也没有正文', () => {
+    const publicColumns = PUBLIC_POST_COLUMNS.map((c) => c.replace(/^p\./, ''));
+    expect(publicColumns).toContain('id');
+    expect(publicColumns).toContain('title');
+    expect(publicColumns).toContain('slug');
+    expect(publicColumns).toContain('cover_url');
+    expect(publicColumns).toContain('excerpt');
+    for (const field of ['content', 'embedding', 'source_site_uuid', 'source_type', 'source_id', 'author_id']) {
+      expect(publicColumns).not.toContain(field);
+    }
+    // 摘要兜底仍然只取片段
+    expect(PUBLIC_EXCERPT_SOURCE).toContain('left(p.content, 8000)');
+  });
+
+  test('同步来源标识的脱敏口径：匿名抹掉，管理员保留', () => {
+    const row = { id: 1, source_site_uuid: 'abc', source_type: 'sync', source_id: 'x-1', title: 't' };
+    expect(stripSiteOrigin(row)).toEqual({ id: 1, title: 't' });
+    expect(stripSiteOrigin(row, true)).toBe(row);
+    expect(stripSiteOriginList([row])[0].source_site_uuid).toBeUndefined();
+    expect(stripSiteOriginList([row], true)[0].source_site_uuid).toBe('abc');
   });
 
   test('embedding 不再进任何响应体', () => {

@@ -140,8 +140,13 @@ function canonicalPath(data: PublicPageData): string {
     case 'shelf':
       // 好物没有独立页面，它并进了关于页
       return data.shelf === 'goods' ? '/about' : `/${data.shelf}`;
-    case 'search':
-      return '/search';
+    case 'search': {
+      // 搜索结果页的 canonical 指向这一次搜索的真实地址（带查询串），
+      // 配合 head 里的 noindex —— 页面本身不参与索引，canonical 只是给
+      // 爬虫看的参照，不跟「允许索引」打架。
+      const query = String(data.query || '').trim();
+      return query ? `/search?q=${encodeURIComponent(query)}` : '/search';
+    }
     case 'films':
       return '/films';
     case 'date': {
@@ -197,6 +202,13 @@ export function publicPageHead(data: PublicPageData | undefined) {
   if (ogImage) {
     metaTags.push({ property: 'og:image', content: ogImage });
     metaTags.push({ name: 'twitter:image', content: ogImage });
+  }
+  if (data.kind === 'search') {
+    // 搜索结果页不进索引：同一个搜索页能生成无限多个 ?q= 变体，
+    // 全部可索引就是无限重复内容（搜索引擎会抓一遍又一遍）。
+    // 用 noindex + follow 而不是 nofollow —— 这一页不参与索引，但页面里
+    // 的链接仍要能被顺着爬走，否则等于把站内链接也掐断了。
+    metaTags.push({ name: 'robots', content: 'noindex, follow' });
   }
   if (isArticle) {
     const published = toMillis((data as any).post?.published_at);

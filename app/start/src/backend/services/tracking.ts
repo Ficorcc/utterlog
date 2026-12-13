@@ -4,7 +4,7 @@ import { table } from '../config';
 import { sql } from '../db/client';
 import { exec, many, nowUnix, one } from '../db/helpers';
 import { optionValue } from '../db/options';
-import { lookupGeoIp } from '../geoip';
+import { lookupGeoIpCached } from '../geoip';
 import { requestIp } from '../request-ip';
 import { ephemeral } from '../store/ephemeral';
 import { parsePermalinkPath } from './permalink';
@@ -138,8 +138,12 @@ const COUNTRY_NAMES: Record<string, string> = {
   AE: '阿联酋', AR: '阿根廷', AT: '奥地利', AU: '澳大利亚', BE: '比利时', BG: '保加利亚',
   BR: '巴西', CA: '加拿大', CH: '瑞士', CL: '智利', CN: '中国', CO: '哥伦比亚', CZ: '捷克',
   DE: '德国', DK: '丹麦', EE: '爱沙尼亚', EG: '埃及', ES: '西班牙', FI: '芬兰', FR: '法国',
-  GB: '英国', GR: '希腊', HK: '中国香港', HR: '克罗地亚', HU: '匈牙利', ID: '印度',
-  IE: '爱尔兰', IL: '以色列', IN: '印度', IR: '伊朗', IS: '冰岛', IT: '意大利', JP: '日本',
+  GB: '英国', GR: '希腊', HK: '中国香港', HR: '克罗地亚', HU: '匈牙利',
+  // ID 是印度尼西亚（Indonesia），IN 才是印度（India）。
+  // 以前这里写的是 ID: '印度' —— 印尼的访问全被算成印度，
+  // 于是统计里「印度」虚高、真正的印尼一个都没有。
+  ID: '印度尼西亚', IN: '印度',
+  IE: '爱尔兰', IL: '以色列', IR: '伊朗', IS: '冰岛', IT: '意大利', JP: '日本',
   KE: '肯尼亚', KR: '韩国', KW: '科威特', KZ: '哈萨克斯坦', LT: '立陶宛', LU: '卢森堡',
   LV: '拉脱维亚', MA: '摩洛哥', MX: '墨西哥', MY: '马来西亚', NG: '尼日利亚', NL: '荷兰',
   NO: '挪威', NZ: '新西兰', PE: '秘鲁', PH: '菲律宾', PL: '波兰', PT: '葡萄牙', QA: '卡塔尔',
@@ -276,7 +280,7 @@ async function enrichAccessGeo(logId: number, ip: string) {
   if (!logId) return;
   try {
     const provider = await optionValue('ip_geo_provider', 'ipx');
-    const payload = await lookupGeoIp(ip, provider, 5000);
+    const payload = await lookupGeoIpCached(ip, provider, 5000);
     const rawCountry = String(payload?.country_code || '').trim()
       || (/^[A-Za-z]{2}$/.test(String(payload?.country || '').trim()) ? String(payload?.country || '').trim() : '');
     // 与实时上报同一套口径：代码两位大写，名称固定。

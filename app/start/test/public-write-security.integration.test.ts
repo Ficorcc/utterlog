@@ -3,7 +3,7 @@ import { table } from '../src/backend/config';
 import { initDb, sql } from '../src/backend/db/client';
 import { createMomentComment } from '../src/backend/services/moments';
 import { toggleCommentLike } from '../src/backend/services/comment-likes';
-import { editVisitorComment, PublicWriteError, resetLikeGuards } from '../src/backend/services/public-write';
+import { commentOwnerHash, editVisitorComment, PublicWriteError, resetLikeGuards } from '../src/backend/services/public-write';
 import { syncJobStatusPayload } from '../src/backend/routes/compat';
 
 /**
@@ -135,12 +135,11 @@ integration('匿名写接口的安全行为', () => {
       .rejects.toBeInstanceOf(PublicWriteError);
   });
 
-  test('匿名评论编辑：自报的 visitor_id 对得上才能改，并下发服务端凭证', async () => {
+  test('匿名评论编辑：只有服务端签发的凭证能改', async () => {
     const result = await editVisitorComment(commentId, { content: '第一次改正的评论内容' }, {
-      legacyVisitorId: 'visitor-security-test',
+      cookieOwnerHash: commentOwnerHash('visitor-security-test'),
     });
     expect(result.id).toBe(commentId);
-    expect(result.ownerCookie).not.toBe('');
     const rows = await sql.unsafe<{ content: string }[]>(
       `select content from ${table('comments')} where id = $1`,
       [commentId],
@@ -148,12 +147,11 @@ integration('匿名写接口的安全行为', () => {
     expect(rows[0].content).toBe('第一次改正的评论内容');
   });
 
-  test('匿名评论编辑：拿着服务端凭证改，不用再自报 visitor_id', async () => {
-    const owner = await editVisitorComment(commentId, { content: '第二次改正的评论内容' }, {
-      legacyVisitorId: 'visitor-security-test',
-    });
-    expect(owner.ownerCookie).not.toBe('');
-    await expect(editVisitorComment(commentId, { content: '第三次改正的评论内容' }, {
+  test('匿名评论编辑：凭证对不上改不了', async () => {
+    await expect(editVisitorComment(commentId, { content: '偷偷改掉的评论内容' }, {
+      cookieOwnerHash: commentOwnerHash('别的访客'),
+    })).rejects.toBeInstanceOf(PublicWriteError);
+    await expect(editVisitorComment(commentId, { content: '偷偷改掉的评论内容' }, {
       cookieOwnerHash: 'forged-hash',
     })).rejects.toBeInstanceOf(PublicWriteError);
   });
@@ -164,7 +162,7 @@ integration('匿名写接口的安全行为', () => {
       [commentId],
     );
     await expect(editVisitorComment(commentId, { content: '过期之后的修改' }, {
-      legacyVisitorId: 'visitor-security-test',
+      cookieOwnerHash: commentOwnerHash('visitor-security-test'),
     })).rejects.toBeInstanceOf(PublicWriteError);
   });
 

@@ -1324,11 +1324,20 @@
     display: block;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.18s ease;
+    /* 关闭态要真正不可聚焦：抽屉里是一排 <a href="#...">，只靠 opacity:0
+       的话它们照样在 Tab 顺序里，键盘用户 Tab 进去焦点落到看不见的元素上
+       （而这层同时标了 aria-hidden，违反「aria-hidden 元素内不得有可聚焦
+       元素」）。visibility:hidden 的元素不进 Tab 顺序。
+       visibility 的切换延迟到淡出结束（0.18s），关闭时动画还能播完。 */
+    visibility: hidden;
+    transition: opacity 0.18s ease, visibility 0s linear 0.18s;
   }
   [data-theme="Azure"] .azure-mobile-toc-layer.open {
     opacity: 1;
     pointer-events: auto;
+    visibility: visible;
+    /* 打开时 visibility 立刻生效（不延迟），否则淡入过程里整层还不可见 */
+    transition: opacity 0.18s ease, visibility 0s linear 0s;
   }
   [data-theme="Azure"] .azure-mobile-toc-backdrop {
     position: absolute;

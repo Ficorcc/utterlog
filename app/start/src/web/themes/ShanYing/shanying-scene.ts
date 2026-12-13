@@ -88,16 +88,15 @@ export function seasonImageUrl(season: ShanYingSeason | string) {
 }
 
 /**
- * 600px 正方形缩略图，供显示尺寸只有 66–240px 的位置使用：
- * Hero 的「照片堆」和分类台的分类标签图。
+ * AVIF 版本（给 `<picture>` 的 `<source type="image/avif">` 用）。
  *
- * 那两处以前直接引用 1672×941 的原图（每张约 300KB），而实际渲染框最大
- * 240×240 —— 四张缩略图加起来才抵得上一张原图，首屏能少下约 900KB。
- * 页脚与 404 页把季节图当全宽背景，仍用 seasonImageUrl() 取原图。
+ * 同一张图另存了一份 AVIF：同尺寸下比 WebP 小 37%~42%（见 seasons/ 目录），
+ * 支持 AVIF 的浏览器会自动取更小的那份，其余浏览器落到 `<picture>` 里的
+ * WebP 兜底。
  */
-export function seasonThumbUrl(season: ShanYingSeason | string) {
+export function seasonImageAvifUrl(season: ShanYingSeason | string) {
   const safe = (SHANYING_SEASONS as readonly string[]).includes(season) ? season : 'spring';
-  return `/themes/ShanYing/seasons/${safe}-600.webp`;
+  return `/themes/ShanYing/seasons/${safe}.avif`;
 }
 
 export function seasonByMonth(month: number): ShanYingSeason {

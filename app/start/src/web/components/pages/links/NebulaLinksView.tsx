@@ -254,6 +254,14 @@ export default function NebulaLinksView({ initialLinks, initialOptions }: { init
     return () => window.removeEventListener('keydown', onKey);
   }, [diceState]);
 
+  // 真 <form> 的 submit 事件：回车提交与点「提交申请」按钮走同一条路。
+  // 提交按钮是 type="submit"（用 form 属性挂在表单上），点击时浏览器也会
+  // 触发这个事件 —— 按钮上不再挂 onClick，避免一次点击跑两遍。
+  const handleApplyFormSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void handleApply();
+  };
+
   return (
     <div style={{ minHeight: 'calc(100vh - 200px)' }}>
       <PageTitle
@@ -429,6 +437,7 @@ export default function NebulaLinksView({ initialLinks, initialOptions }: { init
                 <h2 style={{ fontSize: '15px', fontWeight: 600, color: '#1a1a1a' }}>申请友链</h2>
               </div>
               <button
+                type="button"
                 onClick={() => !applying && setShowApply(false)}
                 disabled={applying}
                 aria-label="关闭"
@@ -449,7 +458,7 @@ export default function NebulaLinksView({ initialLinks, initialOptions }: { init
               <p style={{ fontSize: '13px', color: '#888', marginBottom: '16px', lineHeight: 1.6 }}>
                 欢迎互换友链！请填写以下信息，审核通过后将自动显示在本页。
               </p>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <form id="links-apply-form" onSubmit={handleApplyFormSubmit} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div>
                   <label style={{ fontSize: '12px', color: '#666', display: 'block', marginBottom: '4px' }}>站点名称 *</label>
                   <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="我的博客"
@@ -499,12 +508,13 @@ export default function NebulaLinksView({ initialLinks, initialOptions }: { init
                     onFocus={e => (e.currentTarget.style.borderColor = 'var(--color-primary, #0052D9)')} onBlur={e => (e.currentTarget.style.borderColor = '#d9d9d9')}
                   />
                 </div>
-              </div>
+              </form>
             </div>
 
             {/* Modal footer */}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', padding: '12px 20px', borderTop: '1px solid #e5e5e5', background: '#fafafa' }}>
               <button
+                type="button"
                 onClick={() => !applying && setShowApply(false)}
                 disabled={applying}
                 style={{
@@ -516,7 +526,8 @@ export default function NebulaLinksView({ initialLinks, initialOptions }: { init
                 取消
               </button>
               <button
-                onClick={handleApply}
+                type="submit"
+                form="links-apply-form"
                 disabled={applying}
                 style={{
                   padding: '8px 24px', fontSize: '13px', fontWeight: 600,

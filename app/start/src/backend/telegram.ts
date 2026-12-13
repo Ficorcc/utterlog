@@ -1,16 +1,6 @@
 import { config, table } from './config';
 import { exec, many, nowUnix, one } from './db/helpers';
-import { optionValue } from './db/options';
-
-async function saveOption(name: string, value: string) {
-  const now = nowUnix();
-  await exec(
-    `insert into ${table('options')} (name, value, created_at, updated_at)
-     values ($1,$2,$3,$3)
-     on conflict (name) do update set value = excluded.value, updated_at = excluded.updated_at`,
-    [name, value, now],
-  ).catch(() => {});
-}
+import { optionValue, saveOption } from './db/options';
 
 async function optionEnabled(name: string, fallback = false) {
   const value = (await optionValue(name, fallback ? 'true' : 'false')).trim().toLowerCase();

@@ -78,6 +78,78 @@ SSH_KEY="$(resolve_ssh_key)"; chmod 600 "$SSH_KEY" 2>/dev/null || true
 SSH=(ssh -i "$SSH_KEY" -o StrictHostKeyChecking=accept-new "${USER}@${HOST}")
 RSYNC_SSH="ssh -i $SSH_KEY -o StrictHostKeyChecking=accept-new"
 
+# ============================================================
+# 与后台「一键升级」共用一把发布锁
+# ------------------------------------------------------------
+# 两条发布路径动的是同一棵树（rsync 部署直接写发布目录，一键升级在同一个
+# 目录里做 git fetch / merge / 切产物）。以前它们之间没有任何互斥，
+# 实测出现过 5 分钟内先后动同一棵树的情况，后写的那次把前一次的状态搅乱。
+#
+# 这里让部署脚本持有一把与 update-bun.sh 同源的 flock
+# （<发布目录>/.runtime/update.lock）：谁先拿到锁谁先做，另一边只能等。
+#
+# 持锁的办法是在服务器上起一个后台进程占着 fd 9，本地这边靠一个 FIFO
+# 把它的标准输入吊住 —— 本地脚本结束时杀掉 ssh，远端那个 cat 立刻读到
+# EOF、退出、锁随之释放。靠 sleep + SIGHUP 释放锁不可靠（远端进程不一定
+# 收得到 SIGHUP），锁就会在服务器上挂到超时为止，把一键升级全挡住。
+# ============================================================
+LOCK_REL=".runtime/update.lock"
+LOCK_FIFO=""
+LOCK_FIFO_PID=""
+LOCK_HOLDER_PID=""
+LOCK_OUT=""
+
+release_lock() {
+  if [ -n "$LOCK_HOLDER_PID" ]; then
+    kill "$LOCK_HOLDER_PID" 2>/dev/null || true
+    wait "$LOCK_HOLDER_PID" 2>/dev/null || true
+    LOCK_HOLDER_PID=""
+  fi
+  if [ -n "$LOCK_FIFO_PID" ]; then
+    kill "$LOCK_FIFO_PID" 2>/dev/null || true
+    LOCK_FIFO_PID=""
+  fi
+  if [ -n "$LOCK_FIFO" ]; then
+    rm -f "$LOCK_FIFO" 2>/dev/null || true
+    LOCK_FIFO=""
+  fi
+  if [ -n "$LOCK_OUT" ]; then
+    rm -f "$LOCK_OUT" 2>/dev/null || true
+    LOCK_OUT=""
+  fi
+  return 0
+}
+trap release_lock EXIT INT TERM
+
+acquire_lock() {
+  LOCK_FIFO="$(mktemp -u "${TMPDIR:-/tmp}/utterlog-lock.XXXXXX")"
+  mkfifo "$LOCK_FIFO" || { err "建锁用的 FIFO 失败"; }
+  LOCK_OUT="$(mktemp "${TMPDIR:-/tmp}/utterlog-lock-out.XXXXXX")"
+  # FIFO 的写端一直开着，ssh 的标准输入就不会 EOF
+  ( exec 3>"$LOCK_FIFO"; sleep 86400 ) &
+  LOCK_FIFO_PID=$!
+  "${SSH[@]}" "mkdir -p '${REMOTE_PATH}/.runtime' && exec 9>'${REMOTE_PATH}/${LOCK_REL}' && \
+    flock -w 1800 9 || { echo LOCK_BUSY; exit 3; }; echo LOCK_OK; cat >/dev/null" \
+    < "$LOCK_FIFO" > "$LOCK_OUT" 2>&1 &
+  LOCK_HOLDER_PID=$!
+  local waited=0
+  while [ "$waited" -lt 120 ]; do
+    if grep -q LOCK_OK "$LOCK_OUT" 2>/dev/null; then
+      ok '已持有发布锁（与后台一键升级互斥）'
+      return 0
+    fi
+    if grep -q LOCK_BUSY "$LOCK_OUT" 2>/dev/null; then
+      err '另一个发布任务正在进行（后台一键升级？），本次部署中止'
+    fi
+    if ! kill -0 "$LOCK_HOLDER_PID" 2>/dev/null; then
+      err "拿不到发布锁：$(cat "$LOCK_OUT" 2>/dev/null)"
+    fi
+    sleep 2
+    waited=$((waited + 2))
+  done
+  err '等待发布锁超时，本次部署中止'
+}
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 log "部署目标: ${USER}@${HOST}:${REMOTE_PATH}  服务: ${SERVICE}"
 
@@ -129,6 +201,10 @@ REMOTE_PRELUDE="${REMOTE_PRELUDE//SERVICE_PLACEHOLDER/${SERVICE}}"
 # 所以把「慢且不依赖 app/」的 bun install 放在换代码之前：它只需要
 # package.json 和 bun.lock。等它跑完，换代码到重启之间只剩 rsync + 一次
 # 主题样式同步，窗口从几十秒压到秒级。
+
+# 从这里开始动线上，先拿发布锁 —— 一键升级可能正在同一棵树上操作。
+acquire_lock
+
 "${SSH[@]}" "mkdir -p '${REMOTE_PATH}/app' '${REMOTE_PATH}/scripts' '${REMOTE_PATH}/deploy/systemd'"
 log "rsync 根依赖清单文件"
 # CHANGELOG.md 一起带上：服务器上那份以前不跟着更新，会一直落后于仓库。
@@ -188,6 +264,9 @@ cp -f bun.lock ".rollback/bun.lock-prev-${ROLLBACK_STAMP}"
 # 只留最近 3 份回滚点，别把磁盘吃满
 find .rollback -maxdepth 1 -name 'app-prev-*' -mtime +3 -exec rm -rf -- {} + 2>/dev/null || true
 find .rollback -maxdepth 1 -name 'bun.lock-prev-*' -mtime +3 -delete 2>/dev/null || true
+# 回滚失败时留下的 app-failed-* 同样要清理 —— 它和 app-prev-* 一样占着
+# 整个 app/ 的体积（几百 MB），以前只清 app-prev-*，这些永远留在盘上。
+find .rollback -maxdepth 1 -name 'app-failed-*' -mtime +3 -exec rm -rf -- {} + 2>/dev/null || true
 EOF
 
 log "rsync app/（含 dist，排除 node_modules）"
@@ -197,8 +276,15 @@ rsync -az --delete -e "$RSYNC_SSH" --exclude node_modules --exclude .DS_Store \
   app/ "${USER}@${HOST}:${REMOTE_PATH}/app/"
 "${SSH[@]}" bash -s <<EOF
 ${REMOTE_PRELUDE}
-chown -R "\$app_user:\$app_group" app
+# 属主整回来：一键升级那侧是 systemd 以 root 跑 git，git 改写工作树文件时
+# 会把文件变成 root:root，服务用户 utterlog 随即失去对 package.json /
+# bun.lock 的写权限 —— 而下一步的 bun install 正是以 utterlog 跑的。
+chown "\$app_user:\$app_group" package.json bun.lock bunfig.toml tsconfig.json CHANGELOG.md 2>/dev/null || true
+chown -R "\$app_user:\$app_group" app scripts deploy .git .runtime 2>/dev/null || true
 run_app ${REMOTE_BUN} app/start/src/web/scripts/sync-theme-styles.mjs
+# 顺手清掉 macOS 留下的 .DS_Store：它在发布目录里跟业务无关，
+# 每次同步都可能被带回去（rsync 只排除了 app/ 里的那几个）。
+find . -maxdepth 2 -name '.DS_Store' -delete 2>/dev/null || true
 # 旧 chunk 留 3 天再清：足够覆盖长会话的读者，也不会无限堆积。
 # 按 mtime 而不是版本数 —— 一天发十次和十天发一次，要保的都是「最近这几天」。
 find app/start/dist/client/assets app/admin/dist/client/assets \\
@@ -385,8 +471,10 @@ if [ "$health_ok" -ne 1 ]; then
 set -euo pipefail
 cd '${REMOTE_PATH}'
 [ -d ".rollback/app-prev-${ROLLBACK_STAMP}" ] || { echo "没有回滚点"; exit 1; }
+# 回滚用 mv 而不是 cp -a：app/ 里带着 node_modules（几百 MB），
+# cp -a 要整份复制一遍，回滚窗口被拉长十几倍；mv 是瞬时的。
 mv app ".rollback/app-failed-${ROLLBACK_STAMP}"
-cp -a ".rollback/app-prev-${ROLLBACK_STAMP}" app
+mv ".rollback/app-prev-${ROLLBACK_STAMP}" app
 cp -f ".rollback/bun.lock-prev-${ROLLBACK_STAMP}" bun.lock
 app_user=\$(systemctl show -p User --value ${SERVICE})
 [ -n "\$app_user" ] || app_user=root

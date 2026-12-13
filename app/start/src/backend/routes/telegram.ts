@@ -12,6 +12,7 @@ import { secretMatches } from '../system/secret';
 import { siteTotalViews } from '../services/analytics';
 import { commentPagePath } from '../services/guestbook';
 import { commentReplyEmail, emailSite } from '../email/templates';
+import { emailFingerprint, redactEmails } from '../log-redact';
 import { callAiText } from './ai';
 
 function parseJsonOption<T>(value: string, fallback: T): T {
@@ -151,9 +152,12 @@ async function publishTelegramCommentReply(commentId: number, content: string) {
         unsubscribeUrl: unsubscribe,
       }),
     ).catch((err) => {
-      // Telegram 端没有界面能回显，至少要留在 journalctl 里，否则同样查不出来
-      console.error(`[comment-reply/telegram] 通知 ${recipient} 失败（评论 #${inserted?.id || '?'}）:`,
-        err instanceof Error ? err.message : String(err));
+      // Telegram 端没有界面能回显，至少要留在 journalctl 里，否则同样查不出来。
+      // 邮箱不能进日志：只留不可逆的短标识，报错里带回来的邮箱也一并脱敏。
+      console.error(
+        `[comment-reply/telegram] 通知收件人#${emailFingerprint(recipient)} 失败（评论 #${inserted?.id || '?'}）:`,
+        redactEmails(err instanceof Error ? err.message : String(err)),
+      );
     });
   }
   return inserted?.id || 0;

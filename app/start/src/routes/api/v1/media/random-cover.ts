@@ -1,6 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { optionValue } from '@backend/db/options';
-import { resolveThemeAssetPath } from '@backend/theme-assets';
+import { themeAssetRoots } from '@backend/theme-assets';
 import { fileResponse } from '@backend/static/response';
 
 /* 随机封面（没有 cover_url 的文章用它兜底）
@@ -16,6 +18,21 @@ import { fileResponse } from '@backend/static/response';
 
 /** 场景图池：主题自带的风景照，文件名不带尺寸后缀的那一套（相对轻） */
 const SCENES = ['dawn', 'day', 'sunset', 'night', 'rain', 'snow', 'cloud'];
+
+/**
+ * 在主题的资源根里找一张确定存在的图。
+ *
+ * 不能用 resolveThemeAssetPath —— 它在找不到时会退到截图候选
+ * （screenshot.svg），那样「这张图不存在」就会变成「返回主题预览图」，
+ * 封面位直接变成一张无关的截图。所以这里只认精确文件名。
+ */
+function findSceneAsset(themeId: string, file: string) {
+  for (const base of themeAssetRoots(themeId)) {
+    const path = join(base, file);
+    if (existsSync(path)) return path;
+  }
+  return null;
+}
 
 /** 字符串 seed → 稳定的 32 位整数（用于 r= 之外的场景，比如友链 RSS 链接） */
 function hashSeed(value: string) {
@@ -50,16 +67,26 @@ export const Route = createFileRoute('/api/v1/media/random-cover')({ server: { h
 
     const activeTheme = await optionValue('active_theme', 'ShanYing').catch(() => 'ShanYing');
     const acceptEncoding = request.headers.get('accept-encoding') || '';
+    // 同尺寸下 AVIF 比 WebP 小 31%~52%，而这一张是首页的兜底封面，
+    // 落在首屏路径上。浏览器会带 Accept 头，按它挑格式就行 ——
+    // 不支持 AVIF 的老浏览器自动落到 WebP 兜底。
+    const wantsAvif = (request.headers.get('accept') || '').toLowerCase().includes('image/avif');
+
     for (const themeId of [activeTheme, 'ShanYing']) {
       // 优先 -1280 那套（宽度够封面用，体积反而比原图小）
-      const path = resolveThemeAssetPath(themeId, `scenes/${scene}-1280.webp`)
-        || resolveThemeAssetPath(themeId, `scenes/${scene}.webp`);
-      if (!path) continue;
-      const response = await fileResponse(path, acceptEncoding);
-      if (!response) continue;
-      const headers = new Headers(response.headers);
-      headers.set('cache-control', 'public, max-age=604800, stale-while-revalidate=2592000');
-      return new Response(response.body, { status: response.status, headers });
+      const candidates = wantsAvif
+        ? [`scenes/${scene}-1280.avif`, `scenes/${scene}.avif`]
+        : [`scenes/${scene}-1280.webp`, `scenes/${scene}.webp`];
+      for (const file of candidates) {
+        const path = findSceneAsset(themeId, file);
+        if (!path) continue;
+        const response = await fileResponse(path, acceptEncoding);
+        if (!response) continue;
+        const headers = new Headers(response.headers);
+        headers.set('cache-control', 'public, max-age=604800, stale-while-revalidate=2592000');
+        headers.set('vary', 'Accept, Accept-Encoding');
+        return new Response(response.body, { status: response.status, headers });
+      }
     }
 
     return new Response(gradientSvg(seed), {

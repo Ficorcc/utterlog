@@ -134,6 +134,14 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
   const handleLogout = () => { logout(); setHasCached(false); setName(''); setEmail(''); setUrl(''); setEditing(false); setFieldsEpoch((v) => v + 1); };
   const handleClearCache = () => { localStorage.removeItem('comment_user'); setHasCached(false); setName(''); setEmail(''); setUrl(''); setEditing(false); setFieldsEpoch((v) => v + 1); window.dispatchEvent(new CustomEvent('utterlog-comment-user')); };
 
+  // 真 <form> 的 submit 事件：回车提交与点「提交评论」按钮走同一条路。
+  // 提交按钮是 type="submit"，所以点击时浏览器也会触发这个事件 ——
+  // 按钮上不再挂 onClick，避免一次点击跑两遍。
+  const handleFormSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void handleSubmit();
+  };
+
   const handleSubmit = async () => {
     // 身份框是非受控的（浏览器自动填充的值只在 DOM 里），提交前直接读 DOM
     const finalName = (nameRef.current?.value ?? name).trim();
@@ -231,7 +239,10 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
     const inputStyle: React.CSSProperties = { flex: 1, minWidth: 0, padding: '7px 10px', border: '1px solid var(--color-border)', background: 'var(--color-bg-card)', outline: 'none', borderRadius: 0, color: 'var(--color-text-main)', fontFamily: 'inherit' };
 
     return (
-      <div style={{ background: 'var(--color-bg-soft)', border: '1px solid var(--color-border)' }}>
+      <form
+        onSubmit={handleFormSubmit}
+        style={{ background: 'var(--color-bg-soft)', border: '1px solid var(--color-border)' }}
+      >
         {/* Header bar: 发表回复 + 身份/提示 */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 12px', height: '42px', borderBottom: '1px solid var(--color-border)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -269,13 +280,13 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
                   <span style={{ fontSize: '10px', color: 'var(--color-text-dim)' }}>已记住</span>
                 )}
                 {isAdmin && (
-                  <button onClick={handleLogout} style={linkBtn}>注销</button>
+                  <button type="button" onClick={handleLogout} style={linkBtn}>注销</button>
                 )}
                 {!isAdmin && hasCached && !editing && (
                   <>
-                    <button onClick={() => setEditing(true)} style={linkBtn}>更换</button>
+                    <button type="button" onClick={() => setEditing(true)} style={linkBtn}>更换</button>
                     <span style={{ color: '#ddd' }}>|</span>
-                    <button onClick={handleClearCache} style={linkBtn}>退出</button>
+                    <button type="button" onClick={handleClearCache} style={linkBtn}>退出</button>
                   </>
                 )}
               </>
@@ -284,7 +295,7 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
               <span>必填项已用 <span style={{ color: '#e53e3e' }}>*</span> 标注</span>
             )}
             {!identified && editing && (
-              <button onClick={() => setEditing(false)} style={linkBtn}>取消更换</button>
+              <button type="button" onClick={() => setEditing(false)} style={linkBtn}>取消更换</button>
             )}
           </div>
         </div>
@@ -309,20 +320,20 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
               <CommentCaptcha key={captchaVersion} onVerified={setCaptchaResult} onReset={() => { setCaptchaResult(null); setCaptchaVersion((value) => value + 1); }} />
             )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginLeft: 'auto' }}>
-              {onCancel && <button onClick={onCancel} style={{ padding: '6px 14px', fontSize: '12px', border: '1px solid var(--color-border)', background: 'transparent', color: 'var(--color-text-sub)', cursor: 'pointer' }}>取消</button>}
-              <button onClick={handleSubmit} disabled={submitting}
+              {onCancel && <button type="button" onClick={onCancel} style={{ padding: '6px 14px', fontSize: '12px', border: '1px solid var(--color-border)', background: 'transparent', color: 'var(--color-text-sub)', cursor: 'pointer' }}>取消</button>}
+              <button type="submit" disabled={submitting}
                 style={{ padding: '6px 14px', fontSize: '12px', fontWeight: 600, border: 'none', background: 'var(--color-primary)', color: 'var(--color-primary-text, #fff)', cursor: submitting ? 'wait' : 'pointer', opacity: submitting ? 0.6 : 1 }}>
                 {submitting ? '...' : '回复'}
               </button>
             </div>
           </div>
         </div>
-      </div>
+      </form>
     );
   }
 
   return (
-    <>
+    <form onSubmit={handleFormSubmit}>
     <div className="comment-form" style={{ border: '1px solid var(--color-border, #eee)', marginTop: '24px' }}>
       {/* Header bar */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px', height: '60px', borderBottom: '1px solid var(--color-border, #eee)' }}>
@@ -342,15 +353,15 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
           {isAdmin && (
             <>
               <span>以 <span style={{ color: 'var(--color-primary)', fontWeight: 600 }}>{name}</span> 的身份登录。</span>
-              <button onClick={handleLogout} style={{ background: 'none', border: 'none', color: 'var(--color-primary)', cursor: 'pointer', fontSize: '12px', padding: 0 }}>注销?</button>
+              <button type="button" onClick={handleLogout} style={{ background: 'none', border: 'none', color: 'var(--color-primary)', cursor: 'pointer', fontSize: '12px', padding: 0 }}>注销?</button>
             </>
           )}
           {!isAdmin && hasCached && !editing && (
             <>
               <span>{getGreeting(timeZone)}，<span style={{ color: 'var(--color-primary)', fontWeight: 600 }}>{name}</span></span>
-              <button onClick={() => setEditing(true)} style={{ background: 'none', border: 'none', color: 'var(--color-text-dim)', cursor: 'pointer', fontSize: '12px', padding: 0 }}>更换资料</button>
+              <button type="button" onClick={() => setEditing(true)} style={{ background: 'none', border: 'none', color: 'var(--color-text-dim)', cursor: 'pointer', fontSize: '12px', padding: 0 }}>更换资料</button>
               <span style={{ color: '#ddd' }}>|</span>
-              <button onClick={handleClearCache} style={{ background: 'none', border: 'none', color: 'var(--color-text-dim)', cursor: 'pointer', fontSize: '12px', padding: 0 }}>退出</button>
+              <button type="button" onClick={handleClearCache} style={{ background: 'none', border: 'none', color: 'var(--color-text-dim)', cursor: 'pointer', fontSize: '12px', padding: 0 }}>退出</button>
             </>
           )}
           {!isAdmin && !hasCached && !passportIdentity?.identified && (
@@ -475,13 +486,13 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
       {!isAdmin && (
         <CommentCaptcha key={captchaVersion} onVerified={setCaptchaResult} onReset={() => { setCaptchaResult(null); setCaptchaVersion((value) => value + 1); }} />
       )}
-      <button onClick={handleSubmit} disabled={submitting} className="comment-submit-button"
+      <button type="submit" disabled={submitting} className="comment-submit-button"
         style={{ padding: '8px 20px', fontSize: '13px', fontWeight: 600, border: 'none', background: 'var(--color-primary)', color: 'var(--color-primary-text, #fff)', cursor: submitting ? 'wait' : 'pointer', opacity: submitting ? 0.6 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: '80px' }}>
         {submitting ? (
           <LoadingSpinner size={14} color="currentColor" />
         ) : '提交评论'}
       </button>
     </div>
-    </>
+    </form>
   );
 }

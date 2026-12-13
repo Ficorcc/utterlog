@@ -190,6 +190,14 @@ export default function ShanYingLinksView({
     }
   };
 
+  // 真 <form> 的 submit 事件：回车提交与点「提交申请」按钮走同一条路。
+  // 提交按钮是 type="submit"（用 form 属性挂在表单上），点击时浏览器也会
+  // 触发这个事件 —— 按钮上不再挂 onClick，避免一次点击跑两遍。
+  const handleApplyFormSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void handleApply();
+  };
+
   return (
     <div className="sy-links-page">
       <header className="sy-links-head">
@@ -322,17 +330,17 @@ export default function ShanYingLinksView({
               <button type="button" aria-label="关闭" onClick={() => !applying && setShowApply(false)}><i className="fa-regular fa-xmark" /></button>
             </header>
             <p className="sy-link-modal-intro">填写站点资料，审核通过后会在友链页展示。</p>
-            <div className="sy-link-form">
+            <form className="sy-link-form" id="sy-link-apply-form" onSubmit={handleApplyFormSubmit}>
               <label>站点名称 *<input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="我的博客" /></label>
               <label>站点地址 *<input value={form.url} onChange={(event) => setForm({ ...form, url: event.target.value })} placeholder="https://example.com" /></label>
               <label className="sy-link-form-wide">一句介绍<textarea value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="你在这里记录些什么？" rows={2} /></label>
               <label>头像地址<input value={form.avatar} onChange={(event) => setForm({ ...form, avatar: event.target.value })} placeholder="留空自动获取" /></label>
               <label>RSS 地址<input value={form.rss_url} onChange={(event) => setForm({ ...form, rss_url: event.target.value })} placeholder="https://example.com/feed.xml" /></label>
               <label className="sy-link-form-wide">联系邮箱<input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} placeholder="方便通知审核结果（选填）" /></label>
-            </div>
+            </form>
             <footer>
               <button type="button" onClick={() => !applying && setShowApply(false)}>取消</button>
-              <button type="button" className="primary" disabled={applying} onClick={handleApply}>{applying ? '提交中…' : '提交申请'}</button>
+              <button type="submit" form="sy-link-apply-form" className="primary" disabled={applying}>{applying ? '提交中…' : '提交申请'}</button>
             </footer>
           </div>
         </div>

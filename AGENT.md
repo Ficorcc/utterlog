@@ -379,10 +379,10 @@ package.json 必然读得到 —— **正常部署不会触发，不用随版本
 
 ### Bun 版本
 
-**CI 和生产实跑的基线是 1.3.14。** `package.json` 的 `packageManager: bun@1.4.0`
-指向一个**尚未发布**的版本（npm 上 latest 是 1.3.14），不要照抄进 workflow 或版本门槛
-——setup-bun 会 404。`scripts/deploy.sh` 里那个 `version_at_least ... 1.4.0` 判断
-恒为假，导致每次部署都白重装一次 Bun。
+**CI 和生产实跑的基线是 1.4.5。** `package.json` 的 `packageManager: bun@1.4.5`
+就是当前实跑的版本 —— 服务器上 `/opt/bun/bin/bun --version` 也是 1.4.5，
+workflow 里照抄这个版本号即可，不要再抄 1.3.x（那是更早的基线，bun 已经
+把 `bun.lock` 的格式推进过一轮，用旧版 bun 装依赖会直接失败）。
 
 构建注意：TanStack Start 路由的服务端 loader 在构建期**不能**无条件访问外部 API，
 必须 gate `INTERNAL_API_URL`，否则 prerender 会重复等待。

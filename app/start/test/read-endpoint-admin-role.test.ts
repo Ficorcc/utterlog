@@ -85,6 +85,7 @@ mock.module('../src/backend/db/options', () => ({
   optionValue: async (_name: string, fallback = '') => fallback,
   saveOption: async () => {},
   readOptionMap: async () => ({}),
+  invalidateOptionCache: () => {},
 }));
 
 mock.module('../src/backend/auth/jwt', () => ({

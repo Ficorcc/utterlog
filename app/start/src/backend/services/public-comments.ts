@@ -1,7 +1,7 @@
 import { config, table } from '../config';
 import { exec, many, nowUnix, one } from '../db/helpers';
 import { optionValue } from '../db/options';
-import { lookupGeoIp } from '../geoip';
+import { lookupGeoIpCached } from '../geoip';
 import { sendConfiguredEmail } from '../email';
 import { commentModerationUrl } from '../email/comment-moderation';
 import { emailSite, newCommentEmail } from '../email/templates';
@@ -11,7 +11,7 @@ import { sendCommentModerationWechat } from '../wechat';
 import { notifyCommentReply } from './comments';
 import { commentPagePath } from './guestbook';
 import { createNotification } from './notifications';
-import { PublicWriteError } from './public-write';
+import { PublicWriteError, issueCommentOwnerCookie } from './public-write';
 import { verifyCommentCaptcha } from './comment-captcha';
 
 export type PublicCommentRequest = {
@@ -71,7 +71,8 @@ async function isSpamComment(content: string, email: string, ip: string) {
 async function resolveCommentGeo(ip: string) {
   try {
     const provider = await optionValue('ip_geo_provider', 'ipx');
-    const geo = await lookupGeoIp(ip, provider, 2500);
+    // 走缓存版：同一个 IP 反复提交评论时不必每次都打一次第三方。
+    const geo = await lookupGeoIpCached(ip, provider, 2500);
     if (!geo?.country_code) return null;
     return {
       country_code: geo.country_code.toLowerCase(),
@@ -127,12 +128,19 @@ export async function createPublicComment(input: unknown, request: PublicComment
   }
   if (status === 'pending' && await isSpamComment(content, authorEmail, request.ip)) status = 'spam';
   if (status === 'pending' && (await optionValue('comment_trust_returning', 'true')) !== 'false') {
-    const previous = await one<{ count: string }>(
-      `select count(*)::text as count from ${table('comments')}
-       where status = 'approved' and (author_email = $1 or (visitor_id = $2 and visitor_id != ''))`,
-      [authorEmail, String(body.visitor_id || '')],
-    ).catch(() => null);
-    if (Number(previous?.count || 0) > 0) status = 'approved';
+    // 「老访客自动放行」只认**邮箱 + 服务端看到的 IP**。
+    //
+    // 以前还认 visitor_id，但那是客户端自称的：任何人填一个别人用过的值，
+    // 自己的评论就能直接进 approved，绕过审核。visitor_id 只是浏览器里的
+    // 一个随机串，不是身份凭证，不能拿来当「你是老访客」的证据。
+    const trusted = authorEmail && request.ip
+      ? await one<{ count: string }>(
+        `select count(*)::text as count from ${table('comments')}
+         where status = 'approved' and author_email = $1 and author_ip = $2`,
+        [authorEmail, request.ip],
+      ).catch(() => null)
+      : null;
+    if (Number(trusted?.count || 0) > 0) status = 'approved';
   }
 
   // AI 审核要排在「全局审核开关」之前。
@@ -167,6 +175,9 @@ export async function createPublicComment(input: unknown, request: PublicComment
   // 私密评论：只有站长和作者本人看得到正文（列表接口按访客身份遮罩）。
   const isPrivate = body.private === true || body.private === 1 || body.private === '1'
     || body.is_private === true || body.is_private === 1 || body.is_private === '1';
+  // 客户端自报的访客标识：只用于「私密评论只有作者本人看得到正文」这类
+  // 同浏览器识别，**不作为身份凭证**（编辑凭证另有服务端签发的 Cookie）。
+  const visitorId = String(body.visitor_id || '');
   const rows = await many<{ id: number }>(
     `insert into ${table('comments')}
       (post_id, parent_id, author_name, author_email, author_url, content, status, author_ip,
@@ -175,11 +186,18 @@ export async function createPublicComment(input: unknown, request: PublicComment
     [
       postId, parentId > 0 ? parentId : 0, body.author_name || body.author || body.name || '', authorEmail,
       authorUrl, content, status, request.ip, request.userAgent, request.userId,
-      String(body.visitor_id || ''), String(body.client_hints || ''), geo ? JSON.stringify(geo) : null, now,
+      visitorId, String(body.client_hints || ''), geo ? JSON.stringify(geo) : null, now,
       isPrivate,
     ],
   );
   const id = Number(rows[0]?.id || 0);
+  // 匿名访客的编辑凭证在**发表评论的时候就签发**。
+  //
+  // 编辑凭证是服务端签的 HttpOnly Cookie（绑评论 + 访客标识的哈希）。
+  // 以前第一次编辑只能靠请求体里自报的 visitor_id —— 那等于「谁报对了
+  // visitor_id 谁就能改这条评论」。凭证改在创建时下发，作者本人照常能在
+  // 编辑窗口内改错字，但别人拿不到。
+  const ownerCookie = visitorId ? issueCommentOwnerCookie(id, visitorId) : '';
   // 审核跑过就记一条结论，不管判定如何、也不管开没开 AI 回复。
   // 这是「为什么这条评论被拦了」唯一能事后追溯的地方。
   if (auditRan) void logAuditDecision(id, aiAudit, status).catch(() => {});
@@ -267,7 +285,7 @@ export async function createPublicComment(input: unknown, request: PublicComment
   if (status === 'approved' && request.userId === 0) {
     void enqueueAiCommentReply({ commentId: id, postId, parentId: parentId > 0 ? parentId : 0, content, audit: aiAudit }).catch(() => {});
   }
-  return { id, status };
+  return { id, status, ownerCookie };
 }
 
 /**

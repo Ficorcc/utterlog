@@ -6,6 +6,7 @@ import { optionValue } from '../db/options';
 import { sendConfiguredEmail } from '../email';
 import { commentReplyUnsubscribeUrl, isCommentReplyOptedOut } from '../email/comment-reply-unsubscribe';
 import { commentReplyEmail, emailSite } from '../email/templates';
+import { emailFingerprint, redactEmails } from '../log-redact';
 
 export type AdminCommentAction = 'approve' | 'delete' | 'spam' | 'trash';
 
@@ -269,8 +270,13 @@ export async function notifyCommentReply(args: {
     return { notified: true, notifiedTo: recipient };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    // 落到 journalctl，事后能查是哪封、发给谁、什么原因
-    console.error(`[comment-reply] 通知 ${recipient} 失败（评论 #${replyId}）:`, message);
+    // 落到 journalctl，事后能查是哪封、什么原因。
+    // 邮箱不能进日志：journalctl 是系统级日志，root 可读、会被留档。
+    // 只留一个不可逆的短标识，报错里的邮箱（SMTP 常把收件人带回来）也一并脱敏。
+    console.error(
+      `[comment-reply] 通知收件人#${emailFingerprint(recipient)} 失败（评论 #${replyId}）:`,
+      redactEmails(message),
+    );
     return { notified: false, notifyReason: `发信失败：${message}` };
   }
 }

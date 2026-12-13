@@ -42,6 +42,7 @@ mock.module('../src/backend/db/options', () => ({
   optionValue: async (_name: string, fallback = '') => fallback,
   saveOption: async () => {},
   readOptionMap: async () => ({}),
+  invalidateOptionCache: () => {},
 }));
 
 let mod: typeof import('../src/backend/routes/compat');

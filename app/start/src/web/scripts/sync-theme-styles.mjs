@@ -35,7 +35,7 @@
  * theme registry 认作可选主题。
  *
  * 同步对象：
- *   - styles.css —— 主题样式（本地 @import 展开后写入）
+ *   - styles.css —— 主题样式（本地 @import 展开后写入），另存 .br / .gz 预压缩变体
  *   - theme.json —— 主题清单（含 adminPanels 决定后台显示哪些设置 tab）
  *     只改 source 不同步的话后台 tab 一直不出现（运行时读 public 那份旧
  *     manifest）。
@@ -52,6 +52,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..'); // app/start/src/web/
@@ -111,6 +112,38 @@ const SYNC_FILES = ['theme.json', 'screenshot.svg'];
 let written = 0;
 let skipped = 0;
 
+/**
+ * 预压缩变体：同一份 CSS 再存一份 .br 与 .gz。
+ *
+ * 主题样式表是裸文件由浏览器直接取的，不进打包器 → 打包器的压缩完全不沾边。
+ * 而主题样式表本身有 200KB 量级（蔚蓝 230KB），每次访问都要原样下载一遍。
+ * 运行时那条路由（routes/themes/$.ts）本来就会按 Accept-Encoding 去取
+ * 同名 .br / .gz（backend/static/response.ts 的 fileResponse 就是这么做的），
+ * 缺的只是把这两个文件生成出来。
+ *
+ * brotli 质量 11、gzip 质量 9：这两个文件只在内容变化时重写，跑一次
+ * 几十毫秒，不值得为了省时间降质量。
+ */
+function writeCompressedVariants(css, dest) {
+  const variants = [
+    { suffix: '.br', bytes: brotliCompressSync(Buffer.from(css, 'utf8'), { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }) },
+    { suffix: '.gz', bytes: gzipSync(Buffer.from(css, 'utf8'), { level: 9 }) },
+  ];
+  for (const variant of variants) {
+    const target = dest + variant.suffix;
+    let same = false;
+    if (existsSync(target)) {
+      try {
+        same = readFileSync(target).equals(variant.bytes);
+      } catch {
+        same = false;
+      }
+    }
+    if (same) continue;
+    writeFileSync(target, variant.bytes);
+  }
+}
+
 function syncTheme(srcDir, name) {
   // ---- styles.css：展开本地 @import 后写入（远程 @import 提到最前）----
   const cssSrc = join(srcDir, name, 'styles.css');
@@ -166,6 +199,9 @@ function syncTheme(srcDir, name) {
       const note = head.length ? `（保留 ${head.length} 条远程 @import）` : '';
       console.log(`[sync-theme-styles] ${name}/styles.css: src → public ${note}`);
     }
+
+    // 预压缩变体：内容没变也要保证它们在（第一次跑、或上次的 .br 是旧内容）。
+    writeCompressedVariants(out, dest);
   }
 
   // ---- theme.json / screenshot.svg：原样复制 ----

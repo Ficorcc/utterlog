@@ -74,6 +74,7 @@ export async function applyForLink(input: unknown) {
 // 归属凭证以前是客户端自报的 visitor_id：谁猜到（或拿到）这个值，谁就能改这条
 // 评论。现在改成服务端签发的 HttpOnly Cookie：Cookie 里带的是访客标识的哈希
 // 加服务端签名，客户端拿不到原值，也伪造不出别的评论的凭证。
+// 凭证在发表评论时就下发（见 createPublicComment），编辑时只认它。
 
 /** 匿名评论的编辑窗口：上一次编辑之后 60 秒。 */
 export const EDIT_WINDOW_SECONDS = 60;
@@ -141,8 +142,6 @@ export function readCommentOwnerCookie(request: Request, commentId: number): { o
 export type VisitorCommentEditOptions = {
   /** 服务端 Cookie 里的归属凭证哈希（已验签）。 */
   cookieOwnerHash?: string;
-  /** 兼容期：请求体里自报的 visitor_id，只在 Cookie 缺失时使用。 */
-  legacyVisitorId?: string;
 };
 
 export async function editVisitorComment(id: number, input: unknown, options: VisitorCommentEditOptions = {}) {
@@ -156,19 +155,19 @@ export async function editVisitorComment(id: number, input: unknown, options: Vi
   ).catch(() => null);
   if (!row) throw new PublicWriteError(404, 'NOT_FOUND', '评论不存在');
 
+  // 只认服务端签发的凭证。请求体里自报的 visitor_id 一律不算 ——
+  // 那是客户端自称的，谁报对了就能改别人的评论。
+  // 凭证在发表评论时就下发（见 createPublicComment），作者本人照常能改。
   const owner = String(row.visitor_id || '');
   const cookieOk = Boolean(options.cookieOwnerHash) && owner !== '' && options.cookieOwnerHash === commentOwnerHash(owner);
-  const legacyOk = Boolean(options.legacyVisitorId) && owner !== '' && owner === options.legacyVisitorId;
-  if (!cookieOk && !legacyOk) throw new PublicWriteError(403, 'FORBIDDEN', '无权编辑此评论');
+  if (!cookieOk) throw new PublicWriteError(403, 'FORBIDDEN', '无权编辑此评论');
 
   // 窗口从「上一次编辑」起算，而不是从发布起算 —— 否则改过一次就再也改不了。
   const deadline = Number(row.updated_at || row.created_at || 0) + EDIT_WINDOW_SECONDS;
   if (nowUnix() > deadline) throw new PublicWriteError(403, 'EXPIRED', '编辑时间已过期');
 
   await exec(`update ${table('comments')} set content = $1, updated_at = $2 where id = $3`, [parsed.data.content, nowUnix(), id]);
-  // 走兼容路径（客户端自报的 visitor_id 对上了）时补发一枚服务端 Cookie，
-  // 之后这条评论就不用再自报 visitor_id 了。
-  return { id, ownerCookie: legacyOk && !cookieOk ? issueCommentOwnerCookie(id, owner) : '' };
+  return { id };
 }
 
 // ── 点赞短窗口去重 ────────────────────────────────────────

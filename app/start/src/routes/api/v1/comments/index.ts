@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { listComments } from '@backend/public-read';
 import { authenticateRequest } from '@backend/auth/session';
 import { createPublicComment } from '@backend/services/public-comments';
+import { commentOwnerCookieName } from '@backend/services/public-write';
 import { COMMENT_LIKE_COOKIE, readCommentLikeToken } from '@backend/services/comment-likes';
 import { requestIp } from '@backend/request-ip';
 import { apiOk, apiPaginated, withPublicWrite } from '../../../../server/http';
@@ -50,12 +51,20 @@ export const Route = createFileRoute('/api/v1/comments/')({
       if (throttled) return throttled;
       const body = await request.json().catch(() => ({}));
       const session = await authenticateRequest(request).catch(() => null);
-      return apiOk(await createPublicComment(body, {
+      const result = await createPublicComment(body, {
         ip: requestIp(request),
         userAgent: request.headers.get('user-agent') || '',
         passportToken: request.headers.get('x-utterlog-passport') || '',
         userId: session?.userId || 0,
-      }));
+      });
+      const response = apiOk({ id: result.id, status: result.status });
+      // 匿名访客的编辑凭证随这条评论一起下发（HttpOnly，浏览器自动带上）：
+      // 编辑接口只认服务端签发的凭证，客户端自报的 visitor_id 不再算数。
+      if (result.ownerCookie) {
+        const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
+        response.headers.set('set-cookie', `${commentOwnerCookieName(result.id)}=${result.ownerCookie}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax${secure}`);
+      }
+      return response;
     }),
   } },
 });

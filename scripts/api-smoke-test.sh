@@ -1,8 +1,19 @@
 #!/usr/bin/env bash
-# Utterlog public API smoke test — run against BASE_URL (default http://127.0.0.1:9260)
+# Utterlog public API smoke test — run against BASE_URL
+#
+# The target must be given explicitly. The old default (127.0.0.1:9260) is the
+# *production* instance on the host, and this script writes access logs — so a
+# bare `bash scripts/api-smoke-test.sh` was polluting the live statistics with
+# synthetic hits. No default: name the target you mean.
 set -uo pipefail
 
-BASE="${1:-http://127.0.0.1:9260}"
+BASE="${1:-${UTTERLOG_SMOKE_BASE_URL:-}}"
+if [ -z "$BASE" ]; then
+  printf '%s\n' '用法: bash scripts/api-smoke-test.sh <BASE_URL>' >&2
+  printf '%s\n' '  必须显式给出目标地址 —— 默认值会打到生产实例并写入访问日志。' >&2
+  printf '%s\n' '  示例（本地测试实例）: bash scripts/api-smoke-test.sh http://127.0.0.1:9262' >&2
+  exit 2
+fi
 PASS=0
 FAIL=0
 SKIP=0

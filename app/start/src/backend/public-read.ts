@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { table } from './config';
-import { SUMMARY_CATEGORY_FIELDS, SUMMARY_EXCERPT_SOURCE, SUMMARY_POST_COLUMNS } from './public-post-fields';
+import { PUBLIC_EXCERPT_SOURCE, PUBLIC_POST_COLUMNS, SUMMARY_CATEGORY_FIELDS, SUMMARY_EXCERPT_SOURCE, SUMMARY_POST_COLUMNS, stripSiteOrigin, stripSiteOriginList } from './public-post-fields';
 import { intParam, many, nowUnix, one } from './db/helpers';
 import { optionValue } from './db/options';
 import { parsePermalinkPath } from './services/permalink';
@@ -156,6 +156,19 @@ async function commentCountsByAuthor(rows: Array<Record<string, unknown>>) {
  * 拿到一份可反查本站同步拓扑的清单。脱敏只对匿名访客生效，登录后（后台评论
  * 管理）原样保留。
  */
+/**
+ * 分类 / 标签在不指定字段时的默认列。
+ *
+ * 以前这里是 `select *` —— 18 列里带着 SEO 字段与同步来源标识，全仓唯一
+ * 还在用这条路径的调用方（主题上下文）自己传了白名单，所以一直没出事；
+ * 但它是个随时会被踩的坑：下一个人加一个不带 fields 的调用方，就又把
+ * 整行直出去了。
+ */
+const DEFAULT_META_COLUMNS = [
+  'id', 'name', 'slug', 'type', 'icon', 'color', 'description', 'parent_id', 'count',
+  'created_at', 'updated_at',
+] as const;
+
 const ANONYMOUS_COMMENT_REDACTIONS = {
   author_email: '',
   email: '',
@@ -322,7 +335,7 @@ async function ownerPublicPayload(user: Record<string, unknown> | null) {
  * post.tags，列表页不读，而全站 243 个唯一标签在归档页里被重复序列化了
  * 568 行。
  */
-async function attachPostRelations(rows: Record<string, unknown>[], detail = false, slim = false) {
+async function attachPostRelations(rows: Record<string, unknown>[], detail = false, slim = false, authed = false) {
   const timeZone = await siteTimeZone();
   const ids = rows.map((row) => Number(row.id)).filter((id) => Number.isFinite(id));
   if (ids.length === 0) return rows.map((row) => sanitizePostForResponse(row, detail, timeZone));
@@ -346,7 +359,8 @@ async function attachPostRelations(rows: Record<string, unknown>[], detail = fal
     if (!byPost.has(postId)) byPost.set(postId, { categories: [], tags: [] });
     const target = meta.type === 'category' ? byPost.get(postId)!.categories : byPost.get(postId)!.tags;
     const { post_id: _postId, ...clean } = meta;
-    target.push(clean);
+    // 分类 / 标签行同样带同步来源标识（metas 表也有那三列）——匿名访客看不到。
+    target.push(stripSiteOrigin(clean, authed));
   }
   return rows.map((row) => {
     const rel = byPost.get(Number(row.id)) || { categories: [], tags: [] };
@@ -409,9 +423,11 @@ export async function listMetas(type: MetaType, includeEmpty = false, fields?: r
   const safeFields = fields?.filter((field) => /^[a-z_][a-z0-9_]*$/.test(field)) ?? [];
   if (fields && safeFields.length !== fields.length) return [];
   if (!safeFields.length) {
+    // 不给字段白名单时也别再整行直出：metas 表里带着同步来源标识与 SEO 字段，
+    // 公开路径下没人读它们。
     const where = includeEmpty ? 'type = $1' : 'type = $1 and count > 0';
     return many<Record<string, unknown>>(
-      `select * from ${table('metas')} where ${where} order by order_num asc, count desc, name asc`,
+      `select ${DEFAULT_META_COLUMNS.join(', ')} from ${table('metas')} where ${where} order by order_num asc, count desc, name asc`,
       [type],
     ).catch(() => []);
   }
@@ -538,15 +554,22 @@ export async function listPosts(params: PublicPostListParams = {}) {
   const whereSql = where.length ? `where ${where.join(' and ')}` : '';
   const total = await one<{ count: string }>(`select count(*)::text as count from ${table('posts')} p${joinSql} ${whereSql}`, queryParams).catch(() => null);
   const summary = params.fields === 'summary';
+  // 匿名访客走字段白名单：公开接口不该整行返回（同步来源标识就是这么漏出去的）。
+  // 管理员继续拿整行 —— 后台要看得见同步来源与全部内部字段。
+  const columns = summary
+    ? `${SUMMARY_POST_COLUMNS}, ${SUMMARY_EXCERPT_SOURCE}`
+    : params.authed
+      ? 'p.*'
+      : `${PUBLIC_POST_COLUMNS}, ${PUBLIC_EXCERPT_SOURCE}`;
   const rows = await many<Record<string, unknown>>(
-    `select ${summary ? `${SUMMARY_POST_COLUMNS}, ${SUMMARY_EXCERPT_SOURCE}` : 'p.*'} from ${table('posts')} p${joinSql} ${whereSql}
+    `select ${columns} from ${table('posts')} p${joinSql} ${whereSql}
      order by ${orderExpr} ${orderBy === 'random' ? '' : direction}, p.id ${direction}
      limit $${queryParams.length + 1} offset $${queryParams.length + 2}`,
     [...queryParams, perPage, offset],
   ).catch(() => []);
   const count = Number(total?.count || 0);
   return {
-    data: await attachPostRelations(rows, false, summary),
+    data: await attachPostRelations(rows, false, summary, Boolean(params.authed)),
     meta: { total: count, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(count / perPage)) },
     pagination: { total: count, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(count / perPage)) },
   };
@@ -645,10 +668,10 @@ async function getPostBy(column: 'id' | 'display_id' | 'slug', value: string | n
     ).catch(() => null)
     : null;
   return sanitizePostForResponse({
-    ...post,
+    ...stripSiteOrigin(post, authed),
     meta: post.meta || {},
-    categories: metas.filter((m) => m.type === 'category'),
-    tags: metas.filter((m) => m.type === 'tag'),
+    categories: stripSiteOriginList(metas.filter((m) => m.type === 'category'), authed),
+    tags: stripSiteOriginList(metas.filter((m) => m.type === 'tag'), authed),
     footprints,
     footprint_countries: footprintCountriesFrom(footprints),
     episodes,
@@ -847,6 +870,8 @@ export async function listPublicContent(name: PublicContentTable, params: { page
     `select * from ${table(name)} where status = $1 order by ${order} limit $2 offset $3`,
     [status, perPage, offset],
   ).catch(() => []);
+  // 友链表里也有同步来源标识 —— 公开接口整行直出就会把它带出去。
+  const cleanRows = stripSiteOriginList(rows);
   const count = Number(total?.count || 0);
   // 友链的「最后更新」取自各自 RSS 已抓回来的条目，聚合逻辑见 lastPostAtByFeed。
   const lastPostByRss = name === 'links' && rows.length
@@ -856,13 +881,13 @@ export async function listPublicContent(name: PublicContentTable, params: { page
     // 友链存了站长邮箱（拿来算 Gravatar），而这里是 select * 直出的公开接口。
     // 邮箱换成算好的头像 URL 再发出去 —— 否则等于把友链站长的邮箱挂在公网上。
     data: name === 'links'
-      ? rows.map(({ email, ...rest }) => ({
+      ? cleanRows.map(({ email, ...rest }) => ({
           ...rest,
           avatar: friendLinkAvatar({ email: String(email || ''), logo: String(rest.logo || ''), iconUrl: String(rest.icon_url || '') }, 256),
           // 没抓到 / 没填 RSS 的给 0，前端据此不显示时间
           last_post_at: lastPostByRss.get(String(rest.rss_url || '').trim()) || 0,
         }))
-      : Array.from(rows),
+      : Array.from(cleanRows),
     meta: { total: count, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(count / perPage)) },
     pagination: { total: count, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(count / perPage)) },
   };
@@ -926,12 +951,23 @@ export async function visitorProfileByEmail(email: string) {
       [normalized],
     ).catch(() => null),
     // 沙发 = 某篇文章的第一条评论是他留的
+    //
+    // 原来的写法是「把所有已通过评论按 post_id 去重取最早一条，再筛邮箱」——
+    // 全表扫 + 排序（实测生产库 2,311 行、7.167 ms），而这个接口是匿名的，
+    // 可以被随便刷。
+    //
+    // 现在先把范围收窄成「这个人评论过的那些文章」（走 idx_comments_author_email，
+    // 实测 0.186 ms，快 38 倍），再在这些文章里取最早一条。
+    // 语义不变：仍然只统计「该文章最早的那条评论是他留的」那些文章。
     one<{ n: string }>(
       `select count(*)::text as n from (
-         select distinct on (post_id) post_id, lower(author_email) as em
-         from ${table('comments')}
-         where status = 'approved'
-         order by post_id, created_at asc, id asc
+         select distinct on (c.post_id) c.post_id, lower(c.author_email) as em
+         from ${table('comments')} c
+         where c.status = 'approved' and c.post_id in (
+           select post_id from ${table('comments')}
+           where status = 'approved' and lower(author_email) = $1
+         )
+         order by c.post_id, c.created_at asc, c.id asc
        ) firsts where firsts.em = $1`,
       [normalized],
     ).catch(() => null),
@@ -1059,7 +1095,7 @@ export async function getPublicAlbum(idOrSlug: string, page = 1, perPage = 20) {
     one<{ count: string }>(`select count(*)::text as count from ${table('media')} where album_id = $1 and category = 'image'`, [album.id])
       .catch(() => null),
   ]);
-  return { ...album, album, photos, total: Number(total?.count || 0), page: safePage };
+  return { ...stripSiteOrigin(album), album, photos: stripSiteOriginList(photos), total: Number(total?.count || 0), page: safePage };
 }
 
 export async function listComments(params: {

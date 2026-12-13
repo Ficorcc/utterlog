@@ -152,6 +152,18 @@ async function rollupRange(start: string, end: string, timeZone: string) {
     const code = String(row.code || '').trim();
     if (!code) continue;
     const { name } = normalizeCountryPair(code, row.name);
+    // 先删掉「同一天、同一个代码、但名称不同」的旧行，再写新的。
+    //
+    // stats_daily 的主键是 (date, dimension, dim_value, dim_extra)，而 country
+    // 维度的 dim_value 存的是**名称**、dim_extra 存的是代码。于是名称口径一改
+    // （比如 ID 从「印度」纠正成「印度尼西亚」），主键就变了，upsert 认不出来
+    // —— 它会插一条新行，旧名那行永远留着，同一个国家在统计里裂成两行。
+    // 这里按「日期 + 代码」把旧行清掉，名称就能跟着代码走。
+    await exec(
+      `delete from ${table('stats_daily')}
+       where dimension = 'country' and date = $1::date and dim_extra = $2 and dim_value <> $3`,
+      [String(row.date || ''), code, name],
+    );
     await exec(
       `insert into ${table('stats_daily')} (date, dimension, dim_value, dim_extra, visits, unique_visitors)
        values ($1::date, 'country', $2, $3, $4::int, $5::int)
@@ -161,6 +173,61 @@ async function rollupRange(start: string, end: string, timeZone: string) {
       [String(row.date || ''), name, code, Number(row.visits || 0), Number(row.unique_visitors || 0)],
     );
   }
+}
+
+/**
+ * 清理 country 维度里的空行。
+ *
+ * 「空行」= dim_value 为空：那是访问日志里国家字段为空、或者历史遗留的写法。
+ * 主键里有 dim_value，空行就是一条独立的记录，跑批的 upsert 永远碰不到它 ——
+ * 于是它就一直躺在统计表里（生产库曾有 76 行）。
+ *
+ * 处理方式不是直接删：这些行里有真实访问量（生产库 76 行合计 817 次访问）。
+ * 直接删等于丢掉一段历史。合并到「未知」这个有意义的维度值上，既清掉了空行
+ * 又不丢数据。合并按日期聚合，同一天的多次空行也合成一行。
+ */
+export async function cleanupEmptyCountryRows() {
+  const moved = await exec(
+    `with merged as (
+       select date, sum(visits)::int as visits, sum(unique_visitors)::int as unique_visitors
+       from ${table('stats_daily')}
+       where dimension = 'country' and coalesce(dim_value, '') = ''
+       group by date
+     )
+     insert into ${table('stats_daily')} (date, dimension, dim_value, dim_extra, visits, unique_visitors)
+     select date, 'country', '未知', '', visits, unique_visitors from merged
+     on conflict (date, dimension, dim_value, dim_extra) do update set
+       visits = excluded.visits + ${table('stats_daily')}.visits,
+       unique_visitors = excluded.unique_visitors + ${table('stats_daily')}.unique_visitors`,
+  ).catch(() => null);
+  const deleted = await exec(
+    `delete from ${table('stats_daily')} where dimension = 'country' and coalesce(dim_value, '') = ''`,
+  ).catch(() => null);
+  return { moved: rowsChanged(moved), deleted: rowsChanged(deleted) };
+}
+
+/**
+ * 统计表的保留期清理。
+ *
+ * stats_daily 与 stats_visitor_dates 都是只增不减的：跑批一天写几行，
+ * 一年下来几万行；访客维度更是「一个访客一天一行」。而原始日志
+ * （access_logs）有 90 天保留期 —— 日志删了，跑批出来的统计却留着，
+ * 两边对不上，而且表还在一直长。
+ *
+ * 统计数据的可用期比原始日志长（一年足够看同比），但也不能无限留。
+ */
+const statsRetentionDays = 400;
+
+export async function pruneStatsTables() {
+  const cutoff = nowUnix() - statsRetentionDays * 86400;
+  const cutoffDate = new Date(cutoff * 1000).toISOString().slice(0, 10);
+  const daily = await exec(
+    `delete from ${table('stats_daily')} where date < $1::date`, [cutoffDate],
+  ).catch(() => null);
+  const visitors = await exec(
+    `delete from ${table('stats_visitor_dates')} where date < $1::date`, [cutoffDate],
+  ).catch(() => null);
+  return { daily: rowsChanged(daily), visitors: rowsChanged(visitors) };
 }
 
 export async function rollupAccessLogs() {
@@ -174,15 +241,29 @@ export async function rollupAccessLogs() {
     // 不会把没跑过的日期当成跑过了。
     await saveOption(ROLLUP_CURSOR_OPTION, window.end).catch(() => {});
   }
+  // 空行清理放在跑批之后：跑批这一轮可能又写进新的空行
+  // （日志里国家字段为空的那批访问），清完这轮才是干净的。
+  const cleaned = await cleanupEmptyCountryRows();
   const cutoff = nowUnix() - retentionDays * 86400;
   const result = await exec(`delete from ${table('access_logs')} where created_at < $1`, [cutoff]).catch(() => null);
   const prunedRaw = rowsChanged(result);
-  return { rolled_days: rolledDays, pruned_raw: prunedRaw };
+  const prunedStats = await pruneStatsTables();
+  return {
+    rolled_days: rolledDays,
+    pruned_raw: prunedRaw,
+    cleaned_empty_rows: cleaned.deleted,
+    pruned_stats_daily: prunedStats.daily,
+    pruned_stats_visitors: prunedStats.visitors,
+  };
 }
 
 export function startAnalyticsRollup() {
   const run = () => rollupAccessLogs()
-    .then((result) => console.log(`[analytics-rollup] rolled_days=${result.rolled_days} pruned_raw=${result.pruned_raw}`))
+    .then((result) => console.log(
+      `[analytics-rollup] rolled_days=${result.rolled_days} pruned_raw=${result.pruned_raw} `
+      + `cleaned_empty_rows=${result.cleaned_empty_rows} pruned_stats_daily=${result.pruned_stats_daily} `
+      + `pruned_stats_visitors=${result.pruned_stats_visitors}`,
+    ))
     .catch((err) => console.error('[analytics-rollup] error', err));
   setTimeout(run, 5 * 60_000).unref();
   setInterval(run, 24 * 60 * 60_000).unref();

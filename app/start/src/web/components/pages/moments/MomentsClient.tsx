@@ -125,6 +125,8 @@ type MomentsPageProps = {
   initialMoments?: any[];
   initialTags?: string[];
   initialFetchedAt?: number;
+  /** 直接打开发布弹窗（测试与深链用；默认关闭） */
+  initialComposerOpen?: boolean;
 };
 
 export default function MomentsPage({
@@ -133,6 +135,7 @@ export default function MomentsPage({
   initialMoments = [],
   initialTags = [],
   initialFetchedAt = 0,
+  initialComposerOpen = false,
 }: MomentsPageProps) {
   const { timeZone, theme } = useThemeContext();
   const cachedMoments = momentsPageCache && Date.now() - momentsPageCache.fetchedAt < MOMENTS_CACHE_TTL ? momentsPageCache : null;
@@ -140,7 +143,7 @@ export default function MomentsPage({
   const seededTags = cachedMoments?.tags?.length ? cachedMoments.tags : (initialTags.length ? initialTags : DEFAULT_TAGS);
   const [moments, setMoments] = useState<any[]>(seededMoments);
   const [loading, setLoading] = useState(!cachedMoments && !initialLoaded);
-  const [showComposer, setShowComposer] = useState(false);
+  const [showComposer, setShowComposer] = useState(Boolean(initialComposerOpen));
   const [content, setContent] = useState('');
   const [mood, setMood] = useState('');
   const [location, setLocation] = useState('');
@@ -241,6 +244,14 @@ export default function MomentsPage({
     }
   };
 
+  // 真 <form> 的 submit 事件：回车提交与点「发表评论」按钮走同一条路。
+  // 提交按钮是 type="submit"，点击时浏览器也会触发这个事件 ——
+  // 按钮上不再挂 onClick，避免一次点击跑两遍。
+  const handleCommentFormSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void submitMomentComment();
+  };
+
   useEffect(() => {
     if (commentModal === null) return;
     const handleKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeCommentModal(); };
@@ -252,6 +263,8 @@ export default function MomentsPage({
   const [filterTag, setFilterTag] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // 发布说说弹窗的表单本体：回车提交时用它 requestSubmit()
+  const composerFormRef = useRef<HTMLFormElement>(null);
 
   // Lightbox state —— 用全站共享 <Lightbox> 组件（FLIP 缩放、键盘导航、
   // 滚动锁定、UI 按钮等全部由组件负责）。state 形态对齐 Lightbox 的
@@ -430,6 +443,27 @@ export default function MomentsPage({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  // 真 <form> 的 submit 事件：回车提交与点「发布」按钮走同一条路。
+  // 提交按钮是 type="submit"，点击时浏览器也会触发这个事件 ——
+  // 按钮上不再挂 onClick，避免一次点击跑两遍。
+  const handleComposerFormSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void handlePublish();
+  };
+
+  // textarea 里按回车直接发布（Shift+回车 换行）；中文输入法组字途中不误触。
+  // 走的是同一个 submit 事件，所以回车与点击只有一条发布路径。
+  const handleComposerKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== 'Enter' || event.shiftKey) return;
+    const native = event.nativeEvent as KeyboardEvent;
+    if (native.isComposing || native.keyCode === 229) return;
+    event.preventDefault();
+    const form = composerFormRef.current;
+    if (!form) return;
+    if (typeof form.requestSubmit === 'function') form.requestSubmit();
+    else form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   };
 
   const handleMomentLike = async (event: React.MouseEvent<HTMLButtonElement>, moment: any) => {
@@ -1033,10 +1067,12 @@ export default function MomentsPage({
                 <span style={{ fontSize: '14px', color: 'var(--community-muted, #9e9a93)' }}>写点什么？</span>
               </div>
 
+              {/* 输入区整体是一个真 <form>：回车提交与点「发布」按钮同一条路 */}
+              <form onSubmit={handleComposerFormSubmit} ref={composerFormRef}>
               {/* Tags */}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '20px' }}>
                 {tags.map(tag => (
-                  <button key={tag} onClick={() => setMood(mood === tag ? '' : tag)} style={{
+                  <button key={tag} type="button" onClick={() => setMood(mood === tag ? '' : tag)} style={{
                     padding: '5px 14px', borderRadius: '16px', fontSize: '12px',
                     border: `1px solid ${mood === tag ? getTagColor(tag).bg : 'var(--community-border, #e2dfd8)'}`,
                     color: mood === tag ? getTagColor(tag).bg : 'var(--community-muted, #7a7670)',
@@ -1047,7 +1083,7 @@ export default function MomentsPage({
               </div>
 
               {/* Textarea */}
-              <textarea ref={textareaRef} value={content} onChange={e => setContent(e.target.value)} placeholder="请输入你的想法…"
+              <textarea ref={textareaRef} value={content} onChange={e => setContent(e.target.value)} onKeyDown={handleComposerKeyDown} placeholder="请输入你的想法…"
                 style={{ width: '100%', minHeight: '140px', border: 'none', outline: 'none', fontSize: '14px', lineHeight: 1.8, color: 'var(--community-text, #2b2a28)', resize: 'vertical', fontFamily: 'inherit', background: 'transparent' }}
               />
 
@@ -1057,7 +1093,7 @@ export default function MomentsPage({
                   {images.map((url, idx) => (
                     <div key={idx} style={{ position: 'relative', width: '72px', height: '72px', borderRadius: '6px', overflow: 'hidden' }}>
                       <img src={url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      <button onClick={() => removeImage(idx)} style={{
+                      <button type="button" onClick={() => removeImage(idx)} style={{
                         position: 'absolute', top: '2px', right: '2px',
                         width: '18px', height: '18px', borderRadius: '50%',
                         background: 'rgba(0,0,0,0.5)', color: '#fff', border: 'none',
@@ -1081,6 +1117,7 @@ export default function MomentsPage({
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   {/* Image upload button */}
                   <button
+                    type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={uploading}
                     style={{
@@ -1098,7 +1135,7 @@ export default function MomentsPage({
 
                   {/* Location button */}
                   {location ? (
-                    <button onClick={() => setLocation('')} style={{
+                    <button type="button" onClick={() => setLocation('')} style={{
                       display: 'flex', alignItems: 'center', gap: '4px',
                       padding: '4px 10px', borderRadius: '12px', fontSize: '12px',
                       background: 'rgba(74,158,142,0.08)', color: '#4a9e8e',
@@ -1107,7 +1144,7 @@ export default function MomentsPage({
                       <i className="fa-regular fa-location-dot" style={{ fontSize: '12px' }} /><span>{location}</span><span style={{ marginLeft: '2px', opacity: 0.6 }}>&times;</span>
                     </button>
                   ) : (
-                    <button onClick={handleGetLocation} disabled={locating} style={{
+                    <button type="button" onClick={handleGetLocation} disabled={locating} style={{
                       display: 'flex', alignItems: 'center', gap: '4px',
                       padding: '4px 10px', borderRadius: '12px', fontSize: '12px',
                       background: 'transparent', color: 'var(--community-muted, #b8b4ad)', border: '1px solid var(--community-border, #e2dfd8)',
@@ -1118,11 +1155,11 @@ export default function MomentsPage({
                   )}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <button onClick={() => setShowComposer(false)} style={{ fontSize: '12px', color: 'var(--community-muted, #b8b4ad)', background: 'none', border: 'none', cursor: 'pointer' }}>
+                  <button type="button" onClick={() => setShowComposer(false)} style={{ fontSize: '12px', color: 'var(--community-muted, #b8b4ad)', background: 'none', border: 'none', cursor: 'pointer' }}>
                     取消
                   </button>
                   <button
-                    onClick={handlePublish}
+                    type="submit"
                     disabled={submitting}
                     className={`moments-composer-submit${mood ? '' : ' is-default'}`}
                     style={{
@@ -1137,6 +1174,7 @@ export default function MomentsPage({
                   </button>
                 </div>
               </div>
+              </form>
             </div>
           </div>
         </div>
@@ -1169,6 +1207,7 @@ export default function MomentsPage({
             {replyTarget && (
               <MomentReplyCard target={replyTarget} onCancel={() => setReplyTarget(null)} />
             )}
+            <form onSubmit={handleCommentFormSubmit}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11px', color: 'var(--community-muted, #7a7670)' }}>
                 昵称 *
@@ -1190,10 +1229,11 @@ export default function MomentsPage({
             {commentFormError && <p style={{ margin: '0 0 8px', fontSize: '12px', color: '#d94f66' }}>{commentFormError}</p>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
               <button type="button" onClick={closeCommentModal} style={{ padding: '7px 16px', fontSize: '12px', border: '1px solid var(--community-border, #dedad4)', borderRadius: '999px', background: 'transparent', color: 'var(--community-muted, #7a7670)', cursor: 'pointer', font: 'inherit' }}>取消</button>
-              <button type="button" onClick={submitMomentComment} disabled={commentSubmitting} style={{ padding: '7px 18px', fontSize: '12px', fontWeight: 600, border: 'none', borderRadius: '999px', background: '#4a9e8e', color: '#fff', cursor: commentSubmitting ? 'wait' : 'pointer', font: 'inherit', opacity: commentSubmitting ? 0.6 : 1 }}>
+              <button type="submit" disabled={commentSubmitting} style={{ padding: '7px 18px', fontSize: '12px', fontWeight: 600, border: 'none', borderRadius: '999px', background: '#4a9e8e', color: '#fff', cursor: commentSubmitting ? 'wait' : 'pointer', font: 'inherit', opacity: commentSubmitting ? 0.6 : 1 }}>
                 {commentSubmitting ? '发布中…' : (replyTarget ? '发表回复' : '发表评论')}
               </button>
             </div>
+            </form>
           </div>
         </div>
       )}

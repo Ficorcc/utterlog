@@ -91,3 +91,63 @@ export async function lookupGeoIp(ip: string, provider: unknown, timeoutMs = 500
     return null;
   }
 }
+
+/**
+ * GeoIP 查询的进程内缓存。
+ *
+ * 问题：每次页面访问都可能触发一次第三方 GeoIP 调用（ipx.ee / cnip.io）——
+ * 那是**外部 API**，而且访客的 IP 高度重复（同一个 IP 一天来十几次），
+ * 每次都去问一遍等于把同一个答案重复要十几次。
+ *
+ * 缓存 key 是「provider + IP」，TTL 给一天：IP 的归属地一天之内不会变，
+ * 而访客的 IP 集合在一天里高度重叠，命中率很高。
+ *
+ * 缓存的是**成功的结果**。失败不缓存 —— 否则第三方挂掉的那几分钟里，
+ * 失败结果会被反复复用，把一次临时故障放大成持续故障。
+ */
+const GEO_CACHE_TTL_MS = 24 * 60 * 60_000;
+const GEO_CACHE_MAX = 5000;
+
+const geoCache = new Map<string, { value: GeoIpResult; expiresAt: number }>();
+
+function geoCacheGet(provider: GeoProvider, ip: string): GeoIpResult | undefined {
+  const hit = geoCache.get(`${provider}:${ip}`);
+  if (!hit) return undefined;
+  if (hit.expiresAt <= Date.now()) {
+    geoCache.delete(`${provider}:${ip}`);
+    return undefined;
+  }
+  return hit.value;
+}
+
+function geoCacheSet(provider: GeoProvider, ip: string, value: GeoIpResult | null) {
+  // 只缓存成功结果：失败缓存会把一次临时故障放大成持续故障。
+  if (!value) return;
+  if (geoCache.size >= GEO_CACHE_MAX) {
+    // Map 按插入顺序迭代，最早的先淘汰。
+    const oldest = geoCache.keys().next();
+    if (!oldest.done) geoCache.delete(oldest.value);
+  }
+  geoCache.set(`${provider}:${ip}`, { value, expiresAt: Date.now() + GEO_CACHE_TTL_MS });
+}
+
+/** 供测试用：清空 GeoIP 缓存。 */
+export function resetGeoIpCache() {
+  geoCache.clear();
+}
+
+/**
+ * 带缓存的 GeoIP 查询。
+ *
+ * 命中缓存时不发任何外部请求；未命中时查一次并写入缓存。
+ */
+export async function lookupGeoIpCached(ip: string, provider: unknown, timeoutMs = 5000): Promise<GeoIpResult | null> {
+  const publicIp = publicIpForGeo(ip);
+  if (!publicIp) return null;
+  const normalized = normalizeGeoProvider(provider);
+  const cached = geoCacheGet(normalized, publicIp);
+  if (cached !== undefined) return cached;
+  const result = await lookupGeoIp(publicIp, normalized, timeoutMs);
+  geoCacheSet(normalized, publicIp, result);
+  return result;
+}

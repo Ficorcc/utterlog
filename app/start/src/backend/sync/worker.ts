@@ -5,7 +5,7 @@ import { config, table } from '../config';
 import { exec, many, nowUnix, one } from '../db/helpers';
 import { optionValue } from '../db/options';
 import { contentWordCount } from '../services/posts';
-import { lookupGeoIp, normalizeGeoProvider } from '../geoip';
+import { lookupGeoIpCached, normalizeGeoProvider } from '../geoip';
 import { normalizePublicHttpUrl } from '../http/public-url';
 import { fetchPublicUrl, PublicFetchError } from '../http/fetch-public';
 
@@ -223,7 +223,7 @@ async function fillImportedCommentGeoIp(jobId: string, siteUuid: string) {
     [siteUuid],
   ).catch(() => []);
   for (const row of rows) {
-    const geo = await lookupGeoIp(row.author_ip, provider, 5000);
+    const geo = await lookupGeoIpCached(row.author_ip, provider, 5000);
     if (geo?.country_code) {
       await exec(
         `update ${table('comments')} set geo = $1 where id = $2`,

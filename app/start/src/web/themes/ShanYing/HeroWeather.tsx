@@ -6,6 +6,28 @@ import { useThemeContext } from '@/lib/theme-context';
 
 type Weather = { city?: string; temperature?: number | null; weather_code?: number | null; is_day?: boolean; fallback?: boolean; stale?: boolean };
 
+/**
+ * Intl.DateTimeFormat 实例缓存。
+ *
+ * new Intl.DateTimeFormat() 要加载 ICU 数据，构造代价远高于 format() 本身。
+ * 这里按「语言 + 时区 + 选项」缓存成模块级单例 —— 三个格式（日期 / 星期 /
+ * 农历）各造一次就够了。
+ *
+ * 缓存键里只有这三项：当前时间是 format() 的入参，不进键，否则每分钟
+ * 刷一次时间就把缓存打散了。
+ */
+const weatherFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function weatherFormatter(locale: string, timeZone: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}|${timeZone}|${JSON.stringify(options)}`;
+  let formatter = weatherFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { ...options, timeZone });
+    weatherFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 function condition(code: number, day: boolean) {
   if (code === 0) return { label: day ? '晴' : '晴夜', kind: day ? 'sun' : 'moon' };
   if (code === 1 || code === 2) return { label: '少云', kind: day ? 'cloud-sun' : 'cloud-moon' };
@@ -15,6 +37,22 @@ function condition(code: number, day: boolean) {
   if ([71,73,75,77,85,86].includes(code)) return { label: '雪', kind: 'snow' };
   if ([95,96,99].includes(code)) return { label: '雷雨', kind: 'storm' };
   return { label: '天气信息暂不可用', kind: 'unknown' };
+}
+
+/**
+ * 天气卡片上的日期信息：公历日期、星期、农历。
+ *
+ * 单独抽出来是为了能脱离组件单测「Intl 实例被复用」这件事。
+ */
+export function heroWeatherDateParts(now: Date, zone: string) {
+  const date = weatherFormatter('zh-CN', zone, { dateStyle: 'long' }).format(now);
+  const weekday = weatherFormatter('zh-CN', zone, { weekday: 'long' }).format(now);
+  const parts = weatherFormatter('zh-CN-u-ca-chinese', zone, { month: 'long', day: 'numeric' }).formatToParts(now);
+  const month = parts.find(p => p.type === 'month')?.value || '';
+  const day = Number(parts.find(p => p.type === 'day')?.value);
+  const digits = ['一','二','三','四','五','六','七','八','九','十'];
+  const dayName = day <= 10 ? `初${digits[day - 1]}` : day < 20 ? `十${digits[day - 11]}` : day === 20 ? '二十' : day < 30 ? `廿${digits[day - 21]}` : '三十';
+  return { date, weekday, lunar: `${month}${dayName}` };
 }
 
 export default function HeroWeather() {
@@ -32,17 +70,9 @@ export default function HeroWeather() {
     return () => window.clearInterval(timer);
   }, []);
   const zone = timeZone || 'Asia/Shanghai';
-  const date = now ? new Intl.DateTimeFormat('zh-CN', { timeZone: zone, dateStyle: 'long' }).format(now) : '';
-  const weekday = now ? new Intl.DateTimeFormat('zh-CN', { timeZone: zone, weekday: 'long' }).format(now) : '';
-  let lunar = '';
-  if (now) {
-    const parts = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', { timeZone: zone, month: 'long', day: 'numeric' }).formatToParts(now);
-    const month = parts.find(p => p.type === 'month')?.value || '';
-    const day = Number(parts.find(p => p.type === 'day')?.value);
-    const digits = ['一','二','三','四','五','六','七','八','九','十'];
-    const dayName = day <= 10 ? `初${digits[day - 1]}` : day < 20 ? `十${digits[day - 11]}` : day === 20 ? '二十' : day < 30 ? `廿${digits[day - 21]}` : '三十';
-    lunar = `${month}${dayName}`;
-  }
+  const { date, weekday, lunar } = now
+    ? heroWeatherDateParts(now, zone)
+    : { date: '', weekday: '', lunar: '' };
   const { data, isPending, isError } = useQuery<Weather>({
     queryKey: ['shanying-hero-weather'],
     queryFn: async ({ signal }) => {

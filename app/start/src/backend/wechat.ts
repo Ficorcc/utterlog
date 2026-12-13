@@ -15,7 +15,7 @@
 
 import { config, table } from './config';
 import { exec, many, nowUnix, one } from './db/helpers';
-import { optionValue } from './db/options';
+import { invalidateOptionCache, optionValue } from './db/options';
 
 export type WechatGatewayTarget = { url: string; token: string };
 
@@ -303,6 +303,8 @@ export async function sendDailyReportWechat(force = false) {
      on conflict (name) do update set value = excluded.value, updated_at = excluded.updated_at`,
     ['wechat_daily_report_last_date', report.date, nowUnix()],
   ).catch(() => {});
+  // 选项有进程内缓存：直接写表也要让缓存失效，否则下次读到的是旧值。
+  invalidateOptionCache('wechat_daily_report_last_date');
 }
 
 /** 服务启动时挂上每日报告定时器（跟 Telegram 那套一个节奏）。 */

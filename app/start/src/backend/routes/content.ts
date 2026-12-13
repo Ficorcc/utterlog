@@ -569,9 +569,22 @@ export async function sitemapXmlResponse() {
   if (!site) {
     return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"/>', { headers });
   }
-  const now = new Date().toISOString();
+  // 静态页的 lastmod 取**站点设置最后一次保存的时间**，不是「现在」。
+  //
+  // 用「现在」的话每次请求 sitemap 里的 lastmod 都是当前时刻 —— 两次请求差两秒
+  // 就是两个值，搜索引擎会以为这些页面一直在变，反复来抓。而且 lastmod 本来
+  // 就是「内容最后修改时间」，静态页没有自己的修改时间，用站点的整体变更时间
+  // 才是对的（内容变了站点设置通常也变了）。
+  //
+  // 这个值来自数据库而非请求时钟，所以它稳定不变。
+  const siteUpdatedAt = Number(await loadSiteUpdatedAt()) || 0;
+  const staticLastmod = siteUpdatedAt > 0
+    ? new Date(siteUpdatedAt * 1000).toISOString()
+    // 站点设置从没被保存过（全新安装）：退回到站点建站日，也就是最早那篇文章的时间；
+    // 再没有就用一个固定值 —— 总之不能是「现在」。
+    : new Date(0).toISOString();
   const items: { loc: string; lastmod: string; changefreq: string; priority: string }[] = [
-    { loc: `${site}/`, lastmod: now, changefreq: 'daily', priority: '1.0' },
+    { loc: `${site}/`, lastmod: staticLastmod, changefreq: 'daily', priority: '1.0' },
   ];
   // 上游 v3.0.0 把 Coding 页和留言板页整页下线，从 sitemap 里摘掉了这两个路径。
   // 本站这两个页面都还在（/coding 见 routes/coding.tsx，/guestbook 见
@@ -583,7 +596,7 @@ export async function sitemapXmlResponse() {
   // 的死链，搜索引擎抓一次扣一次分。
   for (const path of ['/about', '/archives', '/films', '/moments', '/guestbook', '/footprints', '/coding', '/links', '/albums', '/music', '/books', '/games', '/movies', '/feeds']) {
     if (path === '/guestbook' && opts.page_guestbook === 'false') continue;
-    items.push({ loc: `${site}${path}`, lastmod: now, changefreq: 'weekly', priority: '0.6' });
+    items.push({ loc: `${site}${path}`, lastmod: staticLastmod, changefreq: 'weekly', priority: '0.6' });
   }
   const posts = await many<Record<string, unknown>>(
     `select p.id, p.slug, p.display_id, p.type, p.created_at, p.updated_at, p.published_at,
@@ -669,9 +682,12 @@ export async function llmsTxtResponse() {
 export async function llmsFullTxtResponse() {
   const opts: Record<string, string> = await optionMap(false).catch(() => ({}));
   if (String(opts.llms_full_enabled || '').trim().toLowerCase() !== 'true') {
-    return new Response('llms-full.txt is disabled in this site SEO settings', {
+    // 关掉的文件就该是「不存在」：404 + 空响应体。
+    // 带一句说明的正文会被爬虫当成「这里有内容，只是暂时不给」，
+    // 反而把这个 URL 留在索引里。
+    return new Response(null, {
       status: 404,
-      headers: { 'content-type': 'text/plain; charset=utf-8' },
+      headers: { 'cache-control': 'public, max-age=300' },
     });
   }
   const site = siteOrigin(opts);

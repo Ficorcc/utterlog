@@ -1,11 +1,14 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { authenticateRequest } from '@backend/auth/session';
 import { deleteMetaRecord, getMetaRecord, saveMetaRecord } from '@backend/services/metas';
 import { apiFail, apiOk, withAdmin } from '../../../../server/http';
 
 export const Route = createFileRoute('/api/v1/categories/$id')({
   server: { handlers: {
-    GET: async ({ params }) => {
-      const row = await getMetaRecord('category', Number(params.id));
+    GET: async ({ request, params }) => {
+      // 同步来源标识只给管理员看（后台排查同步来源要用）。
+      const session = await authenticateRequest(request).catch(() => null);
+      const row = await getMetaRecord('category', Number(params.id), session?.role === 'admin');
       return row ? apiOk(row) : apiFail(404, 'NOT_FOUND', '分类 not found');
     },
     PUT: ({ request, params }) => withAdmin(request, async () => {

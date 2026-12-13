@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { table } from '../config';
 import { many, nowUnix, one } from '../db/helpers';
 import { optionValue } from '../db/options';
-import { lookupGeoIp, normalizeGeoProvider } from '../geoip';
+import { lookupGeoIpCached, normalizeGeoProvider } from '../geoip';
 import { requestIp } from '../request-ip';
 import { ephemeral } from '../store/ephemeral';
 
@@ -310,13 +310,13 @@ export async function analyticsLogs(options: { page?: number; perPage?: number }
 
 export async function analyticsGeoIp(ip: string, providerValue = '') {
   const provider = normalizeGeoProvider(providerValue || await optionValue('ip_geo_provider', 'ipx'));
-  const geo = await lookupGeoIp(ip, provider, 5000);
+  const geo = await lookupGeoIpCached(ip, provider, 5000);
   return geo || { provider, ip, country_code: '', country: '', province: '', city: '', latitude: 0, longitude: 0, unavailable: true };
 }
 
 export async function visitorGeo(ip: string) {
   const provider = await optionValue('ip_geo_provider', 'ipx');
-  const geo = await lookupGeoIp(ip, provider, 3000);
+  const geo = await lookupGeoIpCached(ip, provider, 3000);
   return {
     country_code: geo?.country_code || '',
     country: geo?.country || '',
