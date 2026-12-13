@@ -20,6 +20,7 @@
 import Link from '@/components/AppLink';
 import PostLink from '@/components/blog/PostLink';
 import { useThemeContext } from '@/lib/theme-context';
+import { buildPermalink } from '@/lib/permalink';
 import {
   datePartsInTimeZone,
   formatMonthDayInTimeZone,
@@ -169,9 +170,21 @@ export default function DashboardPage({
   const sortedTags = [...tags].sort((a: any, b: any) => (b.count || 0) - (a.count || 0)).slice(0, 12);
   const visibleComments = comments.slice(0, 6);
 
-  const featuredHref = (item: any) => (
-    `${item.post_type === 'guestbook' ? '/guestbook' : item.post_slug ? `/posts/${item.post_slug}` : '/'}#comment-${item.id}`
-  );
+  // 评论链接要按后台「固定链接结构」拼（本站是 /archives/%display_id%）。
+  // 早先这里写死 /posts/${slug}，遇上 slug 是百分号编码的中文（情绪 → %e6%83%85%e7%bb%aa）
+  // 就直接 404；文章链接得用 buildPermalink，跟全站其它链接一个口径。
+  const permalinkStructure = ctx.options?.permalink_structure;
+  const commentHref = (item: any) => {
+    if (item?.post_type === 'guestbook') return `/guestbook#comment-${item?.id}`;
+    const href = buildPermalink({
+      id: item?.post_id,
+      display_id: item?.post_display_id,
+      slug: item?.post_slug,
+      published_at: item?.post_published_at,
+      created_at: item?.post_created_at,
+    }, permalinkStructure);
+    return `${href || '/'}#comment-${item?.id}`;
+  };
 
   const summary = [
     { label: '文章', value: stats?.post_count ?? posts.length },
@@ -294,7 +307,7 @@ export default function DashboardPage({
                   <Link
                     key={comment.id || index}
                     prefetch={false}
-                    href={`${comment.post_type === 'guestbook' ? '/guestbook' : comment.post_slug ? `/posts/${comment.post_slug}` : '/'}#comment-${comment.id}`}
+                    href={commentHref(comment)}
                     className="sy-dash-comment"
                   >
                     <span className="sy-dash-avatar" aria-hidden="true">
@@ -329,7 +342,7 @@ export default function DashboardPage({
             ) : (
               <div className="sy-dash-featured">
                 {featuredComments.map((item: any) => (
-                  <Link key={item.id} prefetch={false} href={featuredHref(item)} className="sy-dash-featured-item">
+                  <Link key={item.id} prefetch={false} href={commentHref(item)} className="sy-dash-featured-item">
                     <span className="sy-dash-avatar" aria-hidden="true">
                       <CommentAvatar
                         name={item.author || '访客'}

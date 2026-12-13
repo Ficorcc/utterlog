@@ -22,6 +22,7 @@ import Link from '@/components/AppLink';
 import PostLink from '@/components/blog/PostLink';
 import { randomCoverUrl } from '@/lib/blog-image';
 import { useThemeContext } from '@/lib/theme-context';
+import { buildPermalink } from '@/lib/permalink';
 import { datePartsInTimeZone, formatDateInTimeZone, resolveSiteTimeZone } from '@/lib/timezone';
 import { postDateInput } from '@/lib/post-date';
 import PostCard, { PostCardTile } from './PostCard';
@@ -232,6 +233,20 @@ export default function HomePage({
   };
 
   const visitors = (latestComments || []).slice(0, 10);
+  // 评论链接按后台「固定链接结构」拼（本站是 /archives/%display_id%），
+  // 不能写死 /posts/${slug} —— 中文 slug 存的是百分号编码，拼出来就是 404。
+  const permalinkStructure = ctx.options?.permalink_structure;
+  const commentHref = (comment: any) => {
+    if (comment?.post_type === 'guestbook') return `/guestbook#comment-${comment?.id}`;
+    const href = buildPermalink({
+      id: comment?.post_id,
+      display_id: comment?.post_display_id,
+      slug: comment?.post_slug,
+      published_at: comment?.post_published_at,
+      created_at: comment?.post_created_at,
+    }, permalinkStructure);
+    return `${href || '/'}#comment-${comment?.id}`;
+  };
   const heroCover = heroPost?.cover_url || (heroPost ? randomCoverUrl(heroPost.id, ctx.options) : "");
   const heroExcerpt = heroPost ? plainText(heroPost.excerpt || heroPost.content).slice(0, 220) : '';
   const momentText = latestMoment ? plainText(latestMoment.content) : '';
@@ -321,7 +336,7 @@ export default function HomePage({
                   <Link
                     key={comment.id || index}
                     prefetch={false}
-                    href={`${comment.post_type === 'guestbook' ? '/guestbook' : comment.post_slug ? `/posts/${comment.post_slug}` : '/'}#comment-${comment.id}`}
+                    href={commentHref(comment)}
                     className="sy-visitor"
                     title={`${comment.author || '访客'}：${plainText(comment.content).slice(0, 40)}`}
                   >

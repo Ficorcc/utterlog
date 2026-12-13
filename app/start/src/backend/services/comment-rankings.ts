@@ -44,6 +44,11 @@ export type FeaturedCommentEntry = {
   post_title: string;
   post_slug: string;
   post_type: string;
+  /** 文章链接要按后台的固定链接结构拼（/archives/%display_id%），所以这几个字段也得下发。 */
+  post_id: number;
+  post_display_id: number;
+  post_published_at: string | number | null;
+  post_created_at: string | number;
   avatar_candidates: string[];
 };
 
@@ -75,6 +80,10 @@ type FeaturedRow = {
   post_title: string;
   post_slug: string;
   post_type: string;
+  post_id: number;
+  post_display_id: number;
+  post_published_at: string | number | null;
+  post_created_at: string | number;
 };
 
 type SiteAvatarRow = {
@@ -294,7 +303,8 @@ export async function listFeaturedComments(timeZone = 'Asia/Shanghai', limit = F
       `with bounds as (${YEAR_BOUNDS}),
            marked as (
              select c.id, c.author_name, c.author_email, c.content, c.created_at, c.status, c.is_private, c.featured,
-                    p.title as post_title, p.slug as post_slug, p.type as post_type,
+                    p.id as post_id, p.title as post_title, p.slug as post_slug, p.type as post_type,
+                    p.display_id as post_display_id, p.published_at as post_published_at, p.created_at as post_created_at,
                     case when c.featured_at > 0 then c.featured_at else coalesce(c.updated_at, 0) end as featured_mark
              from ${table('comments')} c
              left join ${table('posts')} p on p.id = c.post_id
@@ -308,7 +318,11 @@ export async function listFeaturedComments(timeZone = 'Asia/Shanghai', limit = F
          m.featured_mark as featured_at,
          coalesce(m.post_title, '') as post_title,
          coalesce(m.post_slug, '') as post_slug,
-         coalesce(m.post_type, '') as post_type
+         coalesce(m.post_type, '') as post_type,
+         coalesce(m.post_id, 0) as post_id,
+         coalesce(m.post_display_id, 0) as post_display_id,
+         m.post_published_at,
+         coalesce(m.post_created_at, 0) as post_created_at
        from marked m
        cross join bounds b
        where m.status = 'approved'
@@ -334,6 +348,10 @@ export async function listFeaturedComments(timeZone = 'Asia/Shanghai', limit = F
       post_title: String(row.post_title || ''),
       post_slug: String(row.post_slug || ''),
       post_type: String(row.post_type || ''),
+      post_id: Number(row.post_id || 0),
+      post_display_id: Number(row.post_display_id || 0),
+      post_published_at: row.post_published_at ?? null,
+      post_created_at: Number(row.post_created_at || 0),
       avatar_candidates: avatarCandidates(email, siteAvatars.get(email) || '', 64),
     };
   });
