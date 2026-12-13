@@ -7,6 +7,10 @@
 
 ## 未发布
 
+- **全站有了 CSP 响应头**：此前整个站点一条 `Content-Security-Policy` 都没有 —— 反代层只配了 HSTS / X-Frame-Options / nosniff / Referrer-Policy，CSP 一直是空的。现在在**应用层**给每条 HTML 响应加上：新建 `src/server/csp.ts` 统一生成策略文本，`Bun.serve` 的 fetch 最外层对最终响应补头 —— 不动反代配置（避免跟另一套实例的运维撞车，也避免「仓库改了线上没改」的漂移）。策略内容：`default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'`；`script-src 'self' 'unsafe-inline'` 加一串明确列出的外部域名（litezoom / jieqi / twitter / jsdelivr / googletagmanager / unpkg）；`script-src-attr 'none'` 独立生效，堵掉 HTML 内联事件属性；`style-src / img-src / font-src / connect-src / media-src / worker-src / frame-src / manifest-src` 各自按站点实际用到的外链放行。**为什么不用 nonce**：TanStack Start 服务端没有 nonce 的写入口（`router.options.ssr.nonce` 只在客户端读 `<meta property="csp-nonce">`，服务端无处写这个 meta），框架自己生成的三段内联脚本（滚动恢复 / 流式注水 / 边界脚本）硬套 nonce 等于白屏；改用「不用 nonce、但把来源域名列死 + 禁止内联事件属性」的组合。另外留了 `UTTERLOG_CSP_MODE` 开关（enforce / report / off，默认 enforce），线上要回退随时改环境变量；每条 HTML 响应另带探针头 `x-utterlog-csp`，便于确认当前模式。新增 `app/start/test/csp.test.ts`（12 条断言）。
+
+- **后台「一键升级」在生产上真正能用了**：仓库里一直有 `utterlog-update.path` / `.service` 两个 systemd 单元模板和 `scripts/update-bun.sh`（独立 worktree 构建 → 跑 `bun run verify` → 切产物 → 健康检查不过自动回退），但生产机只装了 `.service`、`.path` 一直缺 —— 后台的探测逻辑要求 `systemctl is-active utterlog-update.path` 通过，探测不过就一直提示「当前 Bun/systemd 部署未启用后台升级」，按钮点了没反应。现在按模板渲染装上 `.path`（监听 `.runtime/update.request`），`daemon-reload` + `enable --now`，服务器 `.env` 补齐 `UTTERLOG_INSTALL_DIR` / `UTTERLOG_SERVICE` / `UTTERLOG_SERVICE_USER` / `UTTERLOG_UPDATE_PATH_UNIT` / `UTTERLOG_UPDATE_REQUEST_FILE` 五项，探测的三个条件（path 单元 active、请求文件目录可写、升级脚本可执行）实测全部通过。为免仓库与线上漂移，部署脚本新增一步：按服务器 `.env` 里的请求文件路径重渲染 `.path` 并重新 enable（只在 `.service` 已存在时装，失败只告警不阻断部署）。
+
 ### 新增
 
 - **全站 SEO 头一次补齐：og / twitter / canonical / JSON-LD / 非空 description**：此前全站 13 个页面的 `og:*`、`twitter:*`、`canonical`、`JSON-LD` **一个都没有**，`<meta name="description">` 13 个页面**全是空串** —— 后台「设置 → SEO」里的四个字段（默认描述 / 关键词 / 分享图 / twitter 账号）写进库也没人读。现在在唯一的 head 出口（`lib/public-route.ts` 的 `publicPageHead`）一次补齐：每页都有 `og:site_name / og:type / og:title / og:description / og:url / og:image`、`twitter:card / twitter:title / twitter:description`（有站点 logo 时补 `og:image` 与 `twitter:image`）、`<link rel="canonical">`，以及一段 `application/ld+json`（文章页是 `BlogPosting`，其余是 `WebPage` 并挂到 `WebSite`）。canonical 用**真实路径**而不是猜的：文章的规范地址按后台的永久链接结构（本站是 `/archives/%display_id%`）与站点时区算出来，日期归档页是 `/日期/年/月/日`，分类标签是 `/categories/<别名>`。description 也不再是空串：文章用自己写的 SEO 描述或摘要，其余页面用「页面名 · 站点名 · 副标题」。实测线上 `/archives`：description 从空串变成「归档 · 荒野菲克 · 在路上的思绪与脚印」，canonical 指向 `https://ficor.net/archives`，JSON-LD 已进 HTML。
@@ -43,6 +47,14 @@
 - **后台评论列表显示「精选」日期**：评论被设为精选时单独记下那一刻（评论表新增 `featured_at` 字段），后台列表在提交时间下方标出「精选 YYYY-MM-DD」，前台精选榜即按这个时间排序。
 
 - **新增内置主题 Glaze**：复刻 glaze（WestNote 风格 WordPress 主题）的整套外观，含顶栏、底部图标 dock、居中窄栏、首页双侧轨（说说 / 最新评论）、带封面卡片的文章流、文章页目录与字号调节、归档热力日历、说说时间线、友链与订阅列表。配色（14 套）、深浅色、背景效果、圆角模式与内容宽度均可在后台「主题 → Glaze 设置」里调整，访客在前台配色器的选择会覆盖默认值。
+
+- **首页与页脚的场景图支持 AVIF**：山映主题 7 张场景图（原图 1774×887 + 1280 变体 1280×640，共 14 个文件）新增 AVIF 版本，改用 `<picture>` 输出 —— 支持 AVIF 的浏览器直接拿 AVIF，不支持的自动落回原来的 WebP；`<img>` 的 `src / srcSet / sizes / width / height / loading / fetchPriority` 全部保留，布局不抖。**体积实测：14 个文件合计 2,342,904 → 1,281,702 字节（-45%）**，单文件节省 31%~52%。本机 avifenc 1.4.2 不支持读 WebP，转码走 dwebp → PNG 中间格式，参数 `-q 55 -s 2 -y 420`（4:2:0，硬件 AV1 解码器普遍只支持它，比默认的 444 更兼容、体积也更小）；保真度用自写 PNG 解码器逐文件比对：PSNR 33.74~39.20 dB、SSIM 0.9590~0.9727，无一下降。CSS 背景那处改用 `image-set()`，AVIF 优先、WebP 兜底。
+
+- **蔚蓝主题的三个私有副本收敛成共享实现**：蔚蓝（Azure）主题的评论列表、文章导航、目录组件各有一份自己的副本，与共享组件双向分叉 —— 改一处只生效一半（共享版早就有 AI 回复徽标、裸 URL 可点、评论属地，蔚蓝版一直缺；反过来蔚蓝版有方形头像、评论逐条显现和移动端目录抽屉，共享版没有）。现在共享组件吸收通用能力（AI 徽标、UA 兜底），蔚蓝那三个文件改成薄适配层：评论列表传「方形头像 + 逐条显现 + `#3` 楼层写法」，目录传蔚蓝自己的抽屉契约（类名前缀、`<html>` 标记类、可用性与开合事件名），文章导航直接 re-export 共享版（共享版是新的：切换「友链更新」会重新取数、tab 的计数与禁用判断改用 count；两边 className 完全一致，蔚蓝主题的卡片样式照常生效）。没改蔚蓝的样式表，也没升它的主题版本。
+
+- **schema.sql 补齐线上已有而文件里缺的 18 张表**：这份建库脚本只覆盖了 32 张表，生产库里实际有 50 张 —— 缺的那 18 张（访客足迹与轨迹、说说评论与剧集、留言板、订阅与同步相关、外部内容源、统计日表与总表等）一旦拿这份脚本新装环境就会缺表。现在按线上导出的 DDL 逐字补齐（不手写臆测），连同 11 个序列、22 个主键/唯一约束、5 个外键与 30 个索引一起补上，文件从 2,847 行涨到 3,946 行。顺带补了一行漏掉的 `DROP CONSTRAINT IF EXISTS ul_ai_comment_queue_comment_fk`（原本第二次执行会失败）。验证方式是在服务器容器内的临时库里跑一遍：退出码 0、50 张表齐全、18 张新表与生产结构逐字段 diff 为空、重复执行结果不变（幂等）。
+
+- **/about 与 /dashboard 的图片补上尺寸，页面不再跳版**：这两个页面共 49 张 `<img>` 全都没有 `width` / `height`（友链页 87 张、首页 17 张上一轮已补）。`/dashboard` 那 37 张里 35 张是评论头像，全部来自同一个共享组件 `CommentAvatar` —— 改一处即全覆盖；`/about` 的头像是固定 112×112 的圆形容器、好物封面是 4:3 的网格容器、唱臂与唱片是固定尺寸，都按容器实际渲染尺寸标注，不编造固有比例；页脚场景图与站标同理。带 markdown 的部分统一 `loading="lazy" decoding="async"`。新增 `app/start/test/image-dimensions.test.tsx`（5 条断言）。
 
 ### 优化
 
@@ -91,6 +103,8 @@
 - **精选评论榜显示全部精选评论**：控制面板的精选评论榜原先只取 6 条，而库里当年被设为精选的有 9 条 —— 多出来的 3 条在面板上根本看不到。现在不设条数上限：当年被设为精选的评论全部列出，按「设为精选」的时刻从新到旧排（榜单仍是每年 1 月 1 日清零的口径）。- **控制面板两个榜单对调位置**：先按站点主人要求把「精选评论榜」从主栏挪到右侧栏（原「友情链接」腾出来的位置，在「文章日历」「热门标签」下面），随后又按要求与「评论排行榜」对调 —— 最终「精选评论榜」回到主栏末尾（恢复两列网格、摘要截三行），「评论排行榜」落到右侧栏第三块；侧栏只有 320px 宽，排行榜在那边收紧了行距、名次列宽与数字字号。主题版本升到 1.3.69。
 - **微信里改用中文下指令**：微信命令原先都是斜杠写法（`/publish`、`/reply 12 内容`、`/approve 12`），在手机上打字别扭。现在直接说中文就行 —— 「发布」「写完了」「确认发布」「取消」「评论」「通过 12」「驳回 12」「回复 12 内容」「统计」「刷新」「问 你好」「帮助」，流程提示与帮助文案也一并改成中文（「发布」在不同阶段分别表示开始写、写完、确认发布）。原来的斜杠写法全部保留可用，两套并存。
 - **后台「插件」并入「设置 → 工具」**：插件管理此前是侧边栏的一级入口，与「工具」并列；现在收进「设置 → 工具」，和 WordPress 同步、Typecho 同步、备份恢复放在同一排子标签里，后台侧边栏因此减少两个一级入口。旧的 `/plugins` 与 `/tools` 地址会自动跳到新位置，其中 `/plugins` 会直接定位到「插件」子标签，收藏夹里的老链接不会失效。
+
+- **生产库国家维度的历史脏数据订正**：统计日表的 country 维度里，同一国家在不同日期被写成了大小写不同的两套代码 —— 466 行是小写（cn / us / sg / uz / jp…，最后一次出现是 2026-07-05，正是写入侧统一口径生效之前留下的）。主键含 `dim_extra`，两行不会互相覆盖，但按国家聚合的统计被割裂：2026-07-04 的「中国」被拆成 `中国|cn`（3 访客）与 `中国|CN`（52 访客）两行。订正脚本把同日同名、仅代码大小写不同的行合并（visits 与 unique_visitors 求和），并把 country 维度的代码统一成大写。**实测：1,793 → 1,791 行，visits 22,913 与 unique_visitors 12,528 前后完全守恒，小写代码 466 → 0，代码取值 133 → 94，空行（76 行 / 817 / 646）原样保留，非 country 的 2,689 行一个字节没动；重复执行 DELETE 0、快照完全一致（幂等）**。执行前已把 country 维度整份导出备份到服务器的备份目录，回滚 SQL 留在取证报告里。
 
 ### 修复
 
@@ -147,6 +161,8 @@
 - **评论分页当前页按钮对比度不足**：分页的高亮按钮（当前页）原先固定用白字，压在主题强调色上时看不清——深色模式下的荧光绿强调色尤其明显（白字对比度约 1.9:1）。现在改为使用主题提供的「强调色背景文字色」令牌 `--color-primary-text`：ShanYing 暗色用深字配荧光绿、亮色用白字配蔚蓝；Glaze 用釉色板自带的 `--glaze-button-text`；Whono、Robes、Ember 同样按各自强调色补齐了对应取值。
 - **ShanYing 首页下滚后导航出现横向滚动条、菜单项被裁掉**：页面往下滚动后，头部胶囊会收窄 100px（1000 → 900）。头部是「站名严格居中」的三列等宽布局，左右两列各只分到一半宽度，导航列因此从 412px 被压到 373.5px，8 个菜单项放不下，最后一项「历史」被裁掉，并在胶囊下沿顶出一条横向滚动条。现在把收窄幅度改成 40px、导航项内边距从 10px 收到 8px（901–1000px 再收到 6px 并降到 13px 字号），8 项一次全部露出；横向滚动条外观同时隐藏，极端窄屏时内容仍可横向滚动，不会再冒出那条难看的横条。
 - **FreshRSS 等阅读器加不上本站 RSS**：`/feed` 与 `/atom.xml` 同一个地址要同时服务浏览器（HTML 预览页）和阅读器（XML 本体），此前只用「Accept 里是否出现 text/html」来判断。FreshRSS / SimplePie 的默认 Accept 是 `application/atom+xml, application/rss+xml, application/rdf+xml;q=0.9, application/xml;q=0.8, text/xml;q=0.8, text/html;q=0.7, …`，text/html 只排到 q=0.7（明确排在 RSS 之后），却被误判成浏览器请求，阅读器拿到的是 HTML 预览页；它随后做自动发现，页面里又没有 `<link rel="alternate" type="application/rss+xml">`，于是报「A feed could not be found at `https://ficor.net/feed`; the status code is `200` and content-type is `text/html; charset=utf-8`」。现在改为按 q 值比较：只有 text/html 的 q 严格高于所有 XML 类型时才返回预览页，阅读器一律拿到 XML 本体；同时给 HTML 预览页补上 RSS 与 Atom 的 alternate 声明，自动发现也能兜住。新增回归测试 `feed-accept-negotiation.test.ts`。
+
+- **蔚蓝主题副本里的客户端 UA 解析删除**：蔚蓝那份评论列表副本里有一整套 `parseUA`（从 UA 串里正则抠系统与浏览器名，还带 Chromium 冻结版本号、Ubuntu、Windows 10/11 的分支判断）。后端早就改成下发解析好的 `os_name` / `browser_name` 并把 UA 整串剥掉（原始 UA 含精确到版本的系统与设备信息，不该公开），这段代码拿不到任何数据 —— 随副本收敛一并删掉。
 
 ### 移除
 

@@ -24,6 +24,9 @@ ALTER TABLE IF EXISTS ONLY public.ul_relationships DROP CONSTRAINT IF EXISTS ul_
 ALTER TABLE IF EXISTS ONLY public.ul_relationships DROP CONSTRAINT IF EXISTS ul_relationships_meta_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_posts DROP CONSTRAINT IF EXISTS ul_posts_author_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_post_meta DROP CONSTRAINT IF EXISTS ul_post_meta_post_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.ul_post_footprints DROP CONSTRAINT IF EXISTS ul_post_footprints_post_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.ul_post_footprints DROP CONSTRAINT IF EXISTS ul_post_footprints_place_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.ul_post_episodes DROP CONSTRAINT IF EXISTS ul_post_episodes_post_id_fk;
 ALTER TABLE IF EXISTS ONLY public.ul_playlists DROP CONSTRAINT IF EXISTS ul_playlists_author_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_playlist_songs DROP CONSTRAINT IF EXISTS ul_playlist_songs_playlist_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_playlist_songs DROP CONSTRAINT IF EXISTS ul_playlist_songs_music_id_fkey;
@@ -32,8 +35,10 @@ ALTER TABLE IF EXISTS ONLY public.ul_music DROP CONSTRAINT IF EXISTS ul_music_au
 ALTER TABLE IF EXISTS ONLY public.ul_movies DROP CONSTRAINT IF EXISTS ul_movies_author_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_moments DROP CONSTRAINT IF EXISTS ul_moments_author_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_moment_likes DROP CONSTRAINT IF EXISTS ul_moment_likes_moment_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.ul_moment_comments DROP CONSTRAINT IF EXISTS ul_moment_comments_moment_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_goods DROP CONSTRAINT IF EXISTS ul_goods_author_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_feed_items DROP CONSTRAINT IF EXISTS ul_feed_items_subscription_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.ul_feed_external_items DROP CONSTRAINT IF EXISTS ul_feed_external_items_source_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_comment_likes DROP CONSTRAINT IF EXISTS ul_comment_likes_comment_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_comment_likes DROP CONSTRAINT IF EXISTS ul_comment_likes_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_comments DROP CONSTRAINT IF EXISTS ul_comments_post_id_fkey;
@@ -42,9 +47,26 @@ ALTER TABLE IF EXISTS ONLY public.ul_ai_messages DROP CONSTRAINT IF EXISTS ul_ai
 ALTER TABLE IF EXISTS ONLY public.ul_ai_logs DROP CONSTRAINT IF EXISTS ul_ai_logs_user_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_ai_conversations DROP CONSTRAINT IF EXISTS ul_ai_conversations_user_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_ai_conversations DROP CONSTRAINT IF EXISTS ul_ai_conversations_provider_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.ul_ai_comment_queue DROP CONSTRAINT IF EXISTS ul_ai_comment_queue_comment_fk;
+DROP INDEX IF EXISTS public.idx_visitor_post_dates_post;
+DROP INDEX IF EXISTS public.idx_visitor_post_dates_date;
+DROP INDEX IF EXISTS public.idx_visitor_dates_date;
 DROP INDEX IF EXISTS public.idx_users_status;
 DROP INDEX IF EXISTS public.idx_users_role;
 DROP INDEX IF EXISTS public.idx_users_email;
+DROP INDEX IF EXISTS public.idx_ul_post_episodes_post_sort;
+DROP INDEX IF EXISTS public.idx_sync_media_queue_job;
+DROP INDEX IF EXISTS public.idx_sync_media_job;
+DROP INDEX IF EXISTS public.idx_sync_jobs_site;
+DROP INDEX IF EXISTS public.idx_sync_id_map_target;
+DROP INDEX IF EXISTS public.idx_sync_batches_job;
+DROP INDEX IF EXISTS public.idx_stats_visitor_post_dates_post;
+DROP INDEX IF EXISTS public.idx_stats_visitor_post_dates_date;
+DROP INDEX IF EXISTS public.idx_stats_visitor_dates_date;
+DROP INDEX IF EXISTS public.idx_stats_post_daily_post;
+DROP INDEX IF EXISTS public.idx_stats_post_daily_date;
+DROP INDEX IF EXISTS public.idx_stats_daily_dim;
+DROP INDEX IF EXISTS public.idx_stats_daily_date;
 DROP INDEX IF EXISTS public.idx_rss_subs_user;
 DROP INDEX IF EXISTS public.idx_relationships_post;
 DROP INDEX IF EXISTS public.idx_relationships_meta;
@@ -61,6 +83,10 @@ DROP INDEX IF EXISTS public.idx_posts_display_id_unique;
 DROP INDEX IF EXISTS public.idx_post_meta_value;
 DROP INDEX IF EXISTS public.idx_post_meta_post;
 DROP INDEX IF EXISTS public.idx_post_meta_key;
+DROP INDEX IF EXISTS public.idx_post_footprints_route;
+DROP INDEX IF EXISTS public.idx_post_footprints_post;
+DROP INDEX IF EXISTS public.idx_post_footprints_place;
+DROP INDEX IF EXISTS public.idx_post_episodes_post;
 DROP INDEX IF EXISTS public.idx_playlists_default;
 DROP INDEX IF EXISTS public.idx_playlists_author;
 DROP INDEX IF EXISTS public.idx_playlist_songs_playlist;
@@ -81,6 +107,7 @@ DROP INDEX IF EXISTS public.idx_moments_visibility;
 DROP INDEX IF EXISTS public.idx_moments_source;
 DROP INDEX IF EXISTS public.idx_moments_created;
 DROP INDEX IF EXISTS public.idx_moments_author;
+DROP INDEX IF EXISTS public.idx_moment_comments_moment;
 DROP INDEX IF EXISTS public.idx_metas_type;
 DROP INDEX IF EXISTS public.idx_metas_slug_type;
 DROP INDEX IF EXISTS public.idx_metas_parent;
@@ -95,17 +122,26 @@ DROP INDEX IF EXISTS public.idx_links_sync_provenance;
 DROP INDEX IF EXISTS public.idx_links_status;
 DROP INDEX IF EXISTS public.idx_links_order;
 DROP INDEX IF EXISTS public.idx_links_group;
+DROP INDEX IF EXISTS public.idx_guestbook_created_at;
 DROP INDEX IF EXISTS public.idx_goods_created;
 DROP INDEX IF EXISTS public.idx_goods_category;
 DROP INDEX IF EXISTS public.idx_goods_author;
+DROP INDEX IF EXISTS public.idx_footprint_routes_name;
+DROP INDEX IF EXISTS public.idx_footprint_places_visit;
+DROP INDEX IF EXISTS public.idx_footprint_places_country_city;
 DROP INDEX IF EXISTS public.idx_followers_user;
 DROP INDEX IF EXISTS public.idx_followers_mutual;
 DROP INDEX IF EXISTS public.idx_followers_follower;
 DROP INDEX IF EXISTS public.idx_feed_items_sub;
 DROP INDEX IF EXISTS public.idx_feed_items_date;
+DROP INDEX IF EXISTS public.idx_feed_external_sources_url;
+DROP INDEX IF EXISTS public.idx_feed_external_items_pub;
+DROP INDEX IF EXISTS public.idx_feed_external_items_guid;
 DROP INDEX IF EXISTS public.idx_federated_remote;
 DROP INDEX IF EXISTS public.idx_federated_local;
 DROP INDEX IF EXISTS public.idx_fed_tokens_user;
+DROP INDEX IF EXISTS public.idx_analytics_daily_dim;
+DROP INDEX IF EXISTS public.idx_analytics_daily_date;
 DROP INDEX IF EXISTS public.idx_ai_comment_queue_comment;
 DROP INDEX IF EXISTS public.idx_ai_comment_queue_status;
 DROP INDEX IF EXISTS public.idx_comments_user;
@@ -135,16 +171,31 @@ DROP INDEX IF EXISTS public.idx_access_path;
 DROP INDEX IF EXISTS public.idx_access_ip;
 DROP INDEX IF EXISTS public.idx_access_created;
 DROP INDEX IF EXISTS public.idx_access_country;
+ALTER TABLE IF EXISTS ONLY public.ul_stats_visitor_post_dates DROP CONSTRAINT IF EXISTS ul_visitor_post_dates_pkey;
+ALTER TABLE IF EXISTS ONLY public.ul_stats_visitor_dates DROP CONSTRAINT IF EXISTS ul_visitor_dates_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_videos DROP CONSTRAINT IF EXISTS ul_videos_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_users DROP CONSTRAINT IF EXISTS ul_users_username_key;
 ALTER TABLE IF EXISTS ONLY public.ul_users DROP CONSTRAINT IF EXISTS ul_users_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_users DROP CONSTRAINT IF EXISTS ul_users_email_key;
+ALTER TABLE IF EXISTS ONLY public.ul_sync_sites DROP CONSTRAINT IF EXISTS ul_sync_sites_site_uuid_key;
+ALTER TABLE IF EXISTS ONLY public.ul_sync_sites DROP CONSTRAINT IF EXISTS ul_sync_sites_pkey;
+ALTER TABLE IF EXISTS ONLY public.ul_sync_media_queue DROP CONSTRAINT IF EXISTS ul_sync_media_queue_pkey;
+ALTER TABLE IF EXISTS ONLY public.ul_sync_media_queue DROP CONSTRAINT IF EXISTS ul_sync_media_queue_job_id_original_url_key;
+ALTER TABLE IF EXISTS ONLY public.ul_sync_jobs DROP CONSTRAINT IF EXISTS ul_sync_jobs_pkey;
+ALTER TABLE IF EXISTS ONLY public.ul_sync_jobs DROP CONSTRAINT IF EXISTS ul_sync_jobs_job_id_key;
+ALTER TABLE IF EXISTS ONLY public.ul_sync_id_map DROP CONSTRAINT IF EXISTS ul_sync_id_map_pkey;
+ALTER TABLE IF EXISTS ONLY public.ul_sync_batches DROP CONSTRAINT IF EXISTS ul_sync_batches_pkey;
+ALTER TABLE IF EXISTS ONLY public.ul_stats_post_daily DROP CONSTRAINT IF EXISTS ul_stats_post_daily_pkey;
+ALTER TABLE IF EXISTS ONLY public.ul_stats_global DROP CONSTRAINT IF EXISTS ul_stats_global_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_rss_subscriptions DROP CONSTRAINT IF EXISTS ul_rss_subscriptions_user_id_feed_url_key;
 ALTER TABLE IF EXISTS ONLY public.ul_rss_subscriptions DROP CONSTRAINT IF EXISTS ul_rss_subscriptions_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_relationships DROP CONSTRAINT IF EXISTS ul_relationships_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_posts DROP CONSTRAINT IF EXISTS ul_posts_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_post_meta DROP CONSTRAINT IF EXISTS ul_post_meta_post_id_meta_key_key;
 ALTER TABLE IF EXISTS ONLY public.ul_post_meta DROP CONSTRAINT IF EXISTS ul_post_meta_pkey;
+ALTER TABLE IF EXISTS ONLY public.ul_post_footprints DROP CONSTRAINT IF EXISTS ul_post_footprints_pkey;
+ALTER TABLE IF EXISTS ONLY public.ul_post_episodes DROP CONSTRAINT IF EXISTS ul_post_episodes_post_ep_uq;
+ALTER TABLE IF EXISTS ONLY public.ul_post_episodes DROP CONSTRAINT IF EXISTS ul_post_episodes_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_playlists DROP CONSTRAINT IF EXISTS ul_playlists_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_playlist_songs DROP CONSTRAINT IF EXISTS ul_playlist_songs_playlist_id_music_id_key;
 ALTER TABLE IF EXISTS ONLY public.ul_playlist_songs DROP CONSTRAINT IF EXISTS ul_playlist_songs_pkey;
@@ -156,13 +207,20 @@ ALTER TABLE IF EXISTS ONLY public.ul_notifications DROP CONSTRAINT IF EXISTS ul_
 ALTER TABLE IF EXISTS ONLY public.ul_music DROP CONSTRAINT IF EXISTS ul_music_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_movies DROP CONSTRAINT IF EXISTS ul_movies_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_moments DROP CONSTRAINT IF EXISTS ul_moments_pkey;
+ALTER TABLE IF EXISTS ONLY public.ul_moment_comments DROP CONSTRAINT IF EXISTS ul_moment_comments_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_metas DROP CONSTRAINT IF EXISTS ul_metas_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_media DROP CONSTRAINT IF EXISTS ul_media_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_links DROP CONSTRAINT IF EXISTS ul_links_pkey;
+ALTER TABLE IF EXISTS ONLY public.ul_guestbook DROP CONSTRAINT IF EXISTS ul_guestbook_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_goods DROP CONSTRAINT IF EXISTS ul_goods_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_games DROP CONSTRAINT IF EXISTS ul_games_pkey;
+ALTER TABLE IF EXISTS ONLY public.ul_footprint_routes DROP CONSTRAINT IF EXISTS ul_footprint_routes_pkey;
+ALTER TABLE IF EXISTS ONLY public.ul_footprint_places DROP CONSTRAINT IF EXISTS ul_footprint_places_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_feed_items DROP CONSTRAINT IF EXISTS ul_feed_items_subscription_id_guid_key;
 ALTER TABLE IF EXISTS ONLY public.ul_feed_items DROP CONSTRAINT IF EXISTS ul_feed_items_pkey;
+ALTER TABLE IF EXISTS ONLY public.ul_feed_external_sources DROP CONSTRAINT IF EXISTS ul_feed_external_sources_pkey;
+ALTER TABLE IF EXISTS ONLY public.ul_feed_external_items DROP CONSTRAINT IF EXISTS ul_feed_external_items_pkey;
+ALTER TABLE IF EXISTS ONLY public.ul_stats_daily DROP CONSTRAINT IF EXISTS ul_analytics_daily_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_ai_comment_queue DROP CONSTRAINT IF EXISTS ul_ai_comment_queue_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_comments DROP CONSTRAINT IF EXISTS ul_comments_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_books DROP CONSTRAINT IF EXISTS ul_books_pkey;
@@ -177,9 +235,14 @@ ALTER TABLE IF EXISTS ONLY public.migrations DROP CONSTRAINT IF EXISTS migration
 ALTER TABLE IF EXISTS ONLY public.migrations DROP CONSTRAINT IF EXISTS migrations_migration_key;
 ALTER TABLE IF EXISTS public.ul_videos ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_users ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.ul_sync_sites ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.ul_sync_media_queue ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.ul_sync_jobs ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_rss_subscriptions ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_posts ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_post_meta ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.ul_post_footprints ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.ul_post_episodes ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_playlists ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_playlist_songs ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_passkeys ALTER COLUMN id DROP DEFAULT;
@@ -188,12 +251,18 @@ ALTER TABLE IF EXISTS public.ul_notifications ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_music ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_movies ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_moments ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.ul_moment_comments ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_metas ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_media ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_links ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.ul_guestbook ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_goods ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_games ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.ul_footprint_routes ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.ul_footprint_places ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_feed_items ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.ul_feed_external_sources ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.ul_feed_external_items ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_comments ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_ai_comment_queue ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_books ALTER COLUMN id DROP DEFAULT;
@@ -209,6 +278,19 @@ DROP TABLE IF EXISTS public.ul_videos;
 DROP SEQUENCE IF EXISTS public.ul_users_id_seq;
 DROP TABLE IF EXISTS public.ul_users;
 DROP SEQUENCE IF EXISTS public.ul_rss_subscriptions_id_seq;
+DROP SEQUENCE IF EXISTS public.ul_sync_sites_id_seq;
+DROP TABLE IF EXISTS public.ul_sync_sites;
+DROP SEQUENCE IF EXISTS public.ul_sync_media_queue_id_seq;
+DROP TABLE IF EXISTS public.ul_sync_media_queue;
+DROP SEQUENCE IF EXISTS public.ul_sync_jobs_id_seq;
+DROP TABLE IF EXISTS public.ul_sync_jobs;
+DROP TABLE IF EXISTS public.ul_sync_id_map;
+DROP TABLE IF EXISTS public.ul_sync_batches;
+DROP TABLE IF EXISTS public.ul_stats_visitor_post_dates;
+DROP TABLE IF EXISTS public.ul_stats_visitor_dates;
+DROP TABLE IF EXISTS public.ul_stats_post_daily;
+DROP TABLE IF EXISTS public.ul_stats_global;
+DROP TABLE IF EXISTS public.ul_stats_daily;
 DROP TABLE IF EXISTS public.ul_rss_subscriptions;
 DROP TABLE IF EXISTS public.ul_relationships;
 DROP SEQUENCE IF EXISTS public.ul_posts_id_seq;
@@ -216,10 +298,26 @@ DROP TABLE IF EXISTS public.ul_posts;
 DROP SEQUENCE IF EXISTS public.ul_post_meta_id_seq;
 DROP TABLE IF EXISTS public.ul_post_meta;
 DROP SEQUENCE IF EXISTS public.ul_playlists_id_seq;
+DROP SEQUENCE IF EXISTS public.ul_post_footprints_id_seq;
+DROP TABLE IF EXISTS public.ul_post_footprints;
+DROP SEQUENCE IF EXISTS public.ul_post_episodes_id_seq;
+DROP TABLE IF EXISTS public.ul_post_episodes;
 DROP TABLE IF EXISTS public.ul_playlists;
 DROP SEQUENCE IF EXISTS public.ul_playlist_songs_id_seq;
 DROP TABLE IF EXISTS public.ul_playlist_songs;
 DROP SEQUENCE IF EXISTS public.ul_ai_comment_queue_id_seq;
+DROP SEQUENCE IF EXISTS public.ul_moment_comments_id_seq;
+DROP TABLE IF EXISTS public.ul_moment_comments;
+DROP SEQUENCE IF EXISTS public.ul_guestbook_id_seq;
+DROP TABLE IF EXISTS public.ul_guestbook;
+DROP SEQUENCE IF EXISTS public.ul_footprint_routes_id_seq;
+DROP TABLE IF EXISTS public.ul_footprint_routes;
+DROP SEQUENCE IF EXISTS public.ul_footprint_places_id_seq;
+DROP TABLE IF EXISTS public.ul_footprint_places;
+DROP SEQUENCE IF EXISTS public.ul_feed_external_sources_id_seq;
+DROP TABLE IF EXISTS public.ul_feed_external_sources;
+DROP SEQUENCE IF EXISTS public.ul_feed_external_items_id_seq;
+DROP TABLE IF EXISTS public.ul_feed_external_items;
 DROP TABLE IF EXISTS public.ul_ai_comment_queue;
 DROP SEQUENCE IF EXISTS public.ul_passkeys_id_seq;
 DROP TABLE IF EXISTS public.ul_passkeys;
@@ -727,6 +825,78 @@ ALTER SEQUENCE public.ul_comments_id_seq OWNED BY public.ul_comments.id;
 
 
 --
+-- Name: ul_feed_external_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_feed_external_items (
+    id integer NOT NULL,
+    source_id integer NOT NULL,
+    title character varying(500) DEFAULT ''::character varying NOT NULL,
+    link character varying(800) DEFAULT ''::character varying NOT NULL,
+    description text DEFAULT ''::text NOT NULL,
+    pub_date bigint DEFAULT 0 NOT NULL,
+    guid character varying(800) DEFAULT ''::character varying NOT NULL,
+    site_name character varying(200) DEFAULT ''::character varying NOT NULL,
+    created_at bigint DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: ul_feed_external_items_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ul_feed_external_items_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ul_feed_external_items_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.ul_feed_external_items_id_seq OWNED BY public.ul_feed_external_items.id;
+
+
+--
+-- Name: ul_feed_external_sources; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_feed_external_sources (
+    id integer NOT NULL,
+    kind character varying(20) DEFAULT 'json_api'::character varying NOT NULL,
+    name character varying(80) DEFAULT ''::character varying NOT NULL,
+    api_url character varying(500) NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    last_fetched_at bigint DEFAULT 0 NOT NULL,
+    created_at bigint DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: ul_feed_external_sources_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ul_feed_external_sources_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ul_feed_external_sources_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.ul_feed_external_sources_id_seq OWNED BY public.ul_feed_external_sources.id;
+
+
+--
 -- Name: ul_feed_items; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -761,6 +931,79 @@ CREATE SEQUENCE public.ul_feed_items_id_seq
 --
 
 ALTER SEQUENCE public.ul_feed_items_id_seq OWNED BY public.ul_feed_items.id;
+
+
+--
+-- Name: ul_footprint_places; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_footprint_places (
+    id integer NOT NULL,
+    country_name character varying(128) DEFAULT ''::character varying NOT NULL,
+    country_code character varying(8) DEFAULT ''::character varying NOT NULL,
+    city_name character varying(128) DEFAULT ''::character varying NOT NULL,
+    latitude double precision,
+    longitude double precision,
+    cover_url text DEFAULT ''::text NOT NULL,
+    visit_count integer DEFAULT 0 NOT NULL,
+    created_at bigint DEFAULT 0 NOT NULL,
+    updated_at bigint DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: ul_footprint_places_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ul_footprint_places_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ul_footprint_places_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.ul_footprint_places_id_seq OWNED BY public.ul_footprint_places.id;
+
+
+--
+-- Name: ul_footprint_routes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_footprint_routes (
+    id integer NOT NULL,
+    name character varying(160) DEFAULT ''::character varying NOT NULL,
+    slug character varying(180) DEFAULT ''::character varying NOT NULL,
+    description text DEFAULT ''::text NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    created_at bigint DEFAULT 0 NOT NULL,
+    updated_at bigint DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: ul_footprint_routes_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ul_footprint_routes_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ul_footprint_routes_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.ul_footprint_routes_id_seq OWNED BY public.ul_footprint_routes.id;
 
 
 --
@@ -846,6 +1089,39 @@ CREATE SEQUENCE public.ul_goods_id_seq
 --
 
 ALTER SEQUENCE public.ul_goods_id_seq OWNED BY public.ul_goods.id;
+
+
+--
+-- Name: ul_guestbook; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_guestbook (
+    id integer NOT NULL,
+    author character varying(50) NOT NULL,
+    email character varying(100),
+    content text NOT NULL,
+    created_at integer NOT NULL
+);
+
+
+--
+-- Name: ul_guestbook_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ul_guestbook_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ul_guestbook_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.ul_guestbook_id_seq OWNED BY public.ul_guestbook.id;
 
 
 --
@@ -976,6 +1252,44 @@ CREATE SEQUENCE public.ul_metas_id_seq
 --
 
 ALTER SEQUENCE public.ul_metas_id_seq OWNED BY public.ul_metas.id;
+
+
+--
+-- Name: ul_moment_comments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_moment_comments (
+    id integer NOT NULL,
+    moment_id integer NOT NULL,
+    author_name character varying(80) NOT NULL,
+    author_email character varying(200) DEFAULT ''::character varying NOT NULL,
+    author_url character varying(500) DEFAULT ''::character varying NOT NULL,
+    content text NOT NULL,
+    status character varying(20) DEFAULT 'approved'::character varying NOT NULL,
+    visitor_id character varying(64) DEFAULT ''::character varying NOT NULL,
+    created_at bigint NOT NULL,
+    is_admin boolean DEFAULT false NOT NULL
+);
+
+
+--
+-- Name: ul_moment_comments_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ul_moment_comments_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ul_moment_comments_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.ul_moment_comments_id_seq OWNED BY public.ul_moment_comments.id;
 
 
 --
@@ -1311,6 +1625,85 @@ ALTER SEQUENCE public.ul_playlists_id_seq OWNED BY public.ul_playlists.id;
 
 
 --
+-- Name: ul_post_episodes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_post_episodes (
+    id integer NOT NULL,
+    post_id integer NOT NULL,
+    episode_no integer NOT NULL,
+    title character varying(200) DEFAULT ''::character varying NOT NULL,
+    video_url text DEFAULT ''::text NOT NULL,
+    embed_url text DEFAULT ''::text NOT NULL,
+    platform character varying(50) DEFAULT ''::character varying NOT NULL,
+    alt_sources jsonb DEFAULT '[]'::jsonb NOT NULL,
+    duration character varying(20) DEFAULT ''::character varying NOT NULL,
+    cover_url character varying(500) DEFAULT ''::character varying NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    created_at bigint DEFAULT 0 NOT NULL,
+    updated_at bigint DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: ul_post_episodes_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ul_post_episodes_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ul_post_episodes_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.ul_post_episodes_id_seq OWNED BY public.ul_post_episodes.id;
+
+
+--
+-- Name: ul_post_footprints; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_post_footprints (
+    id integer NOT NULL,
+    post_id integer NOT NULL,
+    place_id integer,
+    route_id integer DEFAULT 0 NOT NULL,
+    visited_at bigint DEFAULT 0 NOT NULL,
+    route_order integer DEFAULT 0 NOT NULL,
+    keywords text DEFAULT ''::text NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    created_at bigint DEFAULT 0 NOT NULL,
+    updated_at bigint DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: ul_post_footprints_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ul_post_footprints_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ul_post_footprints_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.ul_post_footprints_id_seq OWNED BY public.ul_post_footprints.id;
+
+
+--
 -- Name: ul_post_meta; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1446,6 +1839,209 @@ CREATE SEQUENCE public.ul_rss_subscriptions_id_seq
 --
 
 ALTER SEQUENCE public.ul_rss_subscriptions_id_seq OWNED BY public.ul_rss_subscriptions.id;
+
+
+--
+-- Name: ul_stats_daily; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_stats_daily (
+    date date CONSTRAINT ul_analytics_daily_date_not_null NOT NULL,
+    dimension character varying(20) CONSTRAINT ul_analytics_daily_dimension_not_null NOT NULL,
+    dim_value character varying(255) CONSTRAINT ul_analytics_daily_dim_value_not_null NOT NULL,
+    dim_extra character varying(80) DEFAULT ''::character varying CONSTRAINT ul_analytics_daily_dim_extra_not_null NOT NULL,
+    visits integer DEFAULT 0 CONSTRAINT ul_analytics_daily_visits_not_null NOT NULL,
+    unique_visitors integer DEFAULT 0 CONSTRAINT ul_analytics_daily_unique_visitors_not_null NOT NULL
+);
+
+
+--
+-- Name: ul_stats_global; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_stats_global (
+    id smallint DEFAULT 1 NOT NULL,
+    total_views bigint DEFAULT 0 NOT NULL,
+    total_uniques bigint DEFAULT 0 NOT NULL,
+    first_event_at bigint DEFAULT 0 NOT NULL,
+    updated_at bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT ul_stats_global_id_check CHECK ((id = 1))
+);
+
+
+--
+-- Name: ul_stats_post_daily; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_stats_post_daily (
+    post_id integer NOT NULL,
+    date date NOT NULL,
+    views integer DEFAULT 0 NOT NULL,
+    unique_visitors integer DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: ul_stats_visitor_dates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_stats_visitor_dates (
+    visitor_id character varying(80) CONSTRAINT ul_visitor_dates_visitor_id_not_null NOT NULL,
+    date date CONSTRAINT ul_visitor_dates_date_not_null NOT NULL
+);
+
+
+--
+-- Name: ul_stats_visitor_post_dates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_stats_visitor_post_dates (
+    visitor_id character varying(80) CONSTRAINT ul_visitor_post_dates_visitor_id_not_null NOT NULL,
+    post_id integer CONSTRAINT ul_visitor_post_dates_post_id_not_null NOT NULL,
+    date date CONSTRAINT ul_visitor_post_dates_date_not_null NOT NULL
+);
+
+
+--
+-- Name: ul_sync_batches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_sync_batches (
+    job_id character varying(64) NOT NULL,
+    resource character varying(32) NOT NULL,
+    batch_no integer NOT NULL,
+    received_at bigint NOT NULL,
+    item_count integer DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: ul_sync_id_map; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_sync_id_map (
+    job_id character varying(64) NOT NULL,
+    resource character varying(32) NOT NULL,
+    source_id bigint NOT NULL,
+    target_id integer NOT NULL
+);
+
+
+--
+-- Name: ul_sync_jobs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_sync_jobs (
+    id integer NOT NULL,
+    job_id character varying(64) NOT NULL,
+    site_uuid character varying(64) NOT NULL,
+    status character varying(20) DEFAULT 'running'::character varying NOT NULL,
+    stage character varying(40) DEFAULT 'import'::character varying NOT NULL,
+    manifest jsonb,
+    counts jsonb,
+    media_total integer DEFAULT 0 NOT NULL,
+    media_done integer DEFAULT 0 NOT NULL,
+    posts_rewritten integer DEFAULT 0 NOT NULL,
+    error_message text,
+    started_at bigint NOT NULL,
+    finished_at bigint
+);
+
+
+--
+-- Name: ul_sync_jobs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ul_sync_jobs_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ul_sync_jobs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.ul_sync_jobs_id_seq OWNED BY public.ul_sync_jobs.id;
+
+
+--
+-- Name: ul_sync_media_queue; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_sync_media_queue (
+    id integer NOT NULL,
+    job_id character varying(64) NOT NULL,
+    original_url text NOT NULL,
+    new_url text,
+    new_media_id integer,
+    status character varying(20) DEFAULT 'pending'::character varying NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    error_message text,
+    created_at bigint NOT NULL,
+    completed_at bigint
+);
+
+
+--
+-- Name: ul_sync_media_queue_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ul_sync_media_queue_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ul_sync_media_queue_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.ul_sync_media_queue_id_seq OWNED BY public.ul_sync_media_queue.id;
+
+
+--
+-- Name: ul_sync_sites; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ul_sync_sites (
+    id integer NOT NULL,
+    site_uuid character varying(64) NOT NULL,
+    label character varying(200) DEFAULT ''::character varying NOT NULL,
+    source_url character varying(500) DEFAULT ''::character varying NOT NULL,
+    token_hash character varying(100) NOT NULL,
+    disabled boolean DEFAULT false NOT NULL,
+    last_seen_at bigint DEFAULT 0 NOT NULL,
+    created_at bigint NOT NULL,
+    updated_at bigint NOT NULL,
+    platform character varying(32) DEFAULT 'wordpress'::character varying NOT NULL
+);
+
+
+--
+-- Name: ul_sync_sites_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.ul_sync_sites_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ul_sync_sites_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.ul_sync_sites_id_seq OWNED BY public.ul_sync_sites.id;
 
 
 --
@@ -1605,10 +2201,38 @@ ALTER TABLE ONLY public.ul_comments ALTER COLUMN id SET DEFAULT nextval('public.
 
 
 --
+-- Name: ul_feed_external_items id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_feed_external_items ALTER COLUMN id SET DEFAULT nextval('public.ul_feed_external_items_id_seq'::regclass);
+
+
+--
+-- Name: ul_feed_external_sources id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_feed_external_sources ALTER COLUMN id SET DEFAULT nextval('public.ul_feed_external_sources_id_seq'::regclass);
+
+
+--
 -- Name: ul_feed_items id; Type: DEFAULT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.ul_feed_items ALTER COLUMN id SET DEFAULT nextval('public.ul_feed_items_id_seq'::regclass);
+
+
+--
+-- Name: ul_footprint_places id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_footprint_places ALTER COLUMN id SET DEFAULT nextval('public.ul_footprint_places_id_seq'::regclass);
+
+
+--
+-- Name: ul_footprint_routes id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_footprint_routes ALTER COLUMN id SET DEFAULT nextval('public.ul_footprint_routes_id_seq'::regclass);
 
 
 --
@@ -1623,6 +2247,13 @@ ALTER TABLE ONLY public.ul_games ALTER COLUMN id SET DEFAULT nextval('public.ul_
 --
 
 ALTER TABLE ONLY public.ul_goods ALTER COLUMN id SET DEFAULT nextval('public.ul_goods_id_seq'::regclass);
+
+
+--
+-- Name: ul_guestbook id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_guestbook ALTER COLUMN id SET DEFAULT nextval('public.ul_guestbook_id_seq'::regclass);
 
 
 --
@@ -1644,6 +2275,13 @@ ALTER TABLE ONLY public.ul_media ALTER COLUMN id SET DEFAULT nextval('public.ul_
 --
 
 ALTER TABLE ONLY public.ul_metas ALTER COLUMN id SET DEFAULT nextval('public.ul_metas_id_seq'::regclass);
+
+
+--
+-- Name: ul_moment_comments id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_moment_comments ALTER COLUMN id SET DEFAULT nextval('public.ul_moment_comments_id_seq'::regclass);
 
 
 --
@@ -1703,6 +2341,20 @@ ALTER TABLE ONLY public.ul_playlists ALTER COLUMN id SET DEFAULT nextval('public
 
 
 --
+-- Name: ul_post_episodes id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_post_episodes ALTER COLUMN id SET DEFAULT nextval('public.ul_post_episodes_id_seq'::regclass);
+
+
+--
+-- Name: ul_post_footprints id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_post_footprints ALTER COLUMN id SET DEFAULT nextval('public.ul_post_footprints_id_seq'::regclass);
+
+
+--
 -- Name: ul_post_meta id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -1721,6 +2373,27 @@ ALTER TABLE ONLY public.ul_posts ALTER COLUMN id SET DEFAULT nextval('public.ul_
 --
 
 ALTER TABLE ONLY public.ul_rss_subscriptions ALTER COLUMN id SET DEFAULT nextval('public.ul_rss_subscriptions_id_seq'::regclass);
+
+
+--
+-- Name: ul_sync_jobs id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_sync_jobs ALTER COLUMN id SET DEFAULT nextval('public.ul_sync_jobs_id_seq'::regclass);
+
+
+--
+-- Name: ul_sync_media_queue id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_sync_media_queue ALTER COLUMN id SET DEFAULT nextval('public.ul_sync_media_queue_id_seq'::regclass);
+
+
+--
+-- Name: ul_sync_sites id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_sync_sites ALTER COLUMN id SET DEFAULT nextval('public.ul_sync_sites_id_seq'::regclass);
 
 
 --
@@ -1826,6 +2499,22 @@ ALTER TABLE ONLY public.ul_comments
 
 
 --
+-- Name: ul_feed_external_items ul_feed_external_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_feed_external_items
+    ADD CONSTRAINT ul_feed_external_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ul_feed_external_sources ul_feed_external_sources_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_feed_external_sources
+    ADD CONSTRAINT ul_feed_external_sources_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: ul_feed_items ul_feed_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1842,6 +2531,22 @@ ALTER TABLE ONLY public.ul_feed_items
 
 
 --
+-- Name: ul_footprint_places ul_footprint_places_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_footprint_places
+    ADD CONSTRAINT ul_footprint_places_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ul_footprint_routes ul_footprint_routes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_footprint_routes
+    ADD CONSTRAINT ul_footprint_routes_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: ul_games ul_games_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1855,6 +2560,14 @@ ALTER TABLE ONLY public.ul_games
 
 ALTER TABLE ONLY public.ul_goods
     ADD CONSTRAINT ul_goods_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ul_guestbook ul_guestbook_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_guestbook
+    ADD CONSTRAINT ul_guestbook_pkey PRIMARY KEY (id);
 
 
 --
@@ -1879,6 +2592,14 @@ ALTER TABLE ONLY public.ul_media
 
 ALTER TABLE ONLY public.ul_metas
     ADD CONSTRAINT ul_metas_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ul_moment_comments ul_moment_comments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_moment_comments
+    ADD CONSTRAINT ul_moment_comments_pkey PRIMARY KEY (id);
 
 
 --
@@ -1978,6 +2699,30 @@ ALTER TABLE ONLY public.ul_playlists
 
 
 --
+-- Name: ul_post_episodes ul_post_episodes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_post_episodes
+    ADD CONSTRAINT ul_post_episodes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ul_post_episodes ul_post_episodes_post_ep_uq; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_post_episodes
+    ADD CONSTRAINT ul_post_episodes_post_ep_uq UNIQUE (post_id, episode_no);
+
+
+--
+-- Name: ul_post_footprints ul_post_footprints_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_post_footprints
+    ADD CONSTRAINT ul_post_footprints_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: ul_post_meta ul_post_meta_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2023,6 +2768,110 @@ ALTER TABLE ONLY public.ul_rss_subscriptions
 
 ALTER TABLE ONLY public.ul_rss_subscriptions
     ADD CONSTRAINT ul_rss_subscriptions_user_id_feed_url_key UNIQUE (user_id, feed_url);
+
+
+--
+-- Name: ul_stats_daily ul_analytics_daily_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_stats_daily
+    ADD CONSTRAINT ul_analytics_daily_pkey PRIMARY KEY (date, dimension, dim_value, dim_extra);
+
+
+--
+-- Name: ul_stats_global ul_stats_global_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_stats_global
+    ADD CONSTRAINT ul_stats_global_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ul_stats_post_daily ul_stats_post_daily_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_stats_post_daily
+    ADD CONSTRAINT ul_stats_post_daily_pkey PRIMARY KEY (post_id, date);
+
+
+--
+-- Name: ul_stats_visitor_dates ul_visitor_dates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_stats_visitor_dates
+    ADD CONSTRAINT ul_visitor_dates_pkey PRIMARY KEY (visitor_id, date);
+
+
+--
+-- Name: ul_stats_visitor_post_dates ul_visitor_post_dates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_stats_visitor_post_dates
+    ADD CONSTRAINT ul_visitor_post_dates_pkey PRIMARY KEY (visitor_id, post_id, date);
+
+
+--
+-- Name: ul_sync_batches ul_sync_batches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_sync_batches
+    ADD CONSTRAINT ul_sync_batches_pkey PRIMARY KEY (job_id, resource, batch_no);
+
+
+--
+-- Name: ul_sync_id_map ul_sync_id_map_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_sync_id_map
+    ADD CONSTRAINT ul_sync_id_map_pkey PRIMARY KEY (job_id, resource, source_id);
+
+
+--
+-- Name: ul_sync_jobs ul_sync_jobs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_sync_jobs
+    ADD CONSTRAINT ul_sync_jobs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ul_sync_jobs ul_sync_jobs_job_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_sync_jobs
+    ADD CONSTRAINT ul_sync_jobs_job_id_key UNIQUE (job_id);
+
+
+--
+-- Name: ul_sync_media_queue ul_sync_media_queue_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_sync_media_queue
+    ADD CONSTRAINT ul_sync_media_queue_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ul_sync_media_queue ul_sync_media_queue_job_id_original_url_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_sync_media_queue
+    ADD CONSTRAINT ul_sync_media_queue_job_id_original_url_key UNIQUE (job_id, original_url);
+
+
+--
+-- Name: ul_sync_sites ul_sync_sites_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_sync_sites
+    ADD CONSTRAINT ul_sync_sites_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ul_sync_sites ul_sync_sites_site_uuid_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_sync_sites
+    ADD CONSTRAINT ul_sync_sites_site_uuid_key UNIQUE (site_uuid);
 
 
 --
@@ -2156,6 +3005,20 @@ CREATE UNIQUE INDEX idx_albums_slug ON public.ul_albums USING btree (slug) WHERE
 
 
 --
+-- Name: idx_analytics_daily_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_analytics_daily_date ON public.ul_stats_daily USING btree (date);
+
+
+--
+-- Name: idx_analytics_daily_dim; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_analytics_daily_dim ON public.ul_stats_daily USING btree (dimension, date);
+
+
+--
 -- Name: idx_books_author; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2261,6 +3124,27 @@ CREATE INDEX idx_comments_visitor_id ON public.ul_comments USING btree (visitor_
 
 
 --
+-- Name: idx_feed_external_items_guid; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_feed_external_items_guid ON public.ul_feed_external_items USING btree (source_id, guid);
+
+
+--
+-- Name: idx_feed_external_items_pub; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_feed_external_items_pub ON public.ul_feed_external_items USING btree (pub_date DESC);
+
+
+--
+-- Name: idx_feed_external_sources_url; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_feed_external_sources_url ON public.ul_feed_external_sources USING btree (api_url);
+
+
+--
 -- Name: idx_feed_items_date; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2272,6 +3156,27 @@ CREATE INDEX idx_feed_items_date ON public.ul_feed_items USING btree (pub_date D
 --
 
 CREATE INDEX idx_feed_items_sub ON public.ul_feed_items USING btree (subscription_id);
+
+
+--
+-- Name: idx_footprint_places_country_city; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_footprint_places_country_city ON public.ul_footprint_places USING btree (lower((country_code)::text), lower((city_name)::text), lower((country_name)::text));
+
+
+--
+-- Name: idx_footprint_places_visit; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_footprint_places_visit ON public.ul_footprint_places USING btree (visit_count DESC, updated_at DESC);
+
+
+--
+-- Name: idx_footprint_routes_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_footprint_routes_name ON public.ul_footprint_routes USING btree (lower((name)::text)) WHERE ((name)::text <> ''::text);
 
 
 --
@@ -2293,6 +3198,13 @@ CREATE INDEX idx_goods_category ON public.ul_goods USING btree (category);
 --
 
 CREATE INDEX idx_goods_created ON public.ul_goods USING btree (created_at DESC);
+
+
+--
+-- Name: idx_guestbook_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_guestbook_created_at ON public.ul_guestbook USING btree (created_at DESC);
 
 
 --
@@ -2398,6 +3310,13 @@ CREATE INDEX idx_metas_type ON public.ul_metas USING btree (type);
 --
 
 CREATE INDEX idx_moments_author ON public.ul_moments USING btree (author_id);
+
+
+--
+-- Name: idx_moment_comments_moment; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_moment_comments_moment ON public.ul_moment_comments USING btree (moment_id, created_at);
 
 
 --
@@ -2534,6 +3453,34 @@ CREATE INDEX idx_playlists_default ON public.ul_playlists USING btree (is_defaul
 
 
 --
+-- Name: idx_post_episodes_post; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_post_episodes_post ON public.ul_post_episodes USING btree (post_id);
+
+
+--
+-- Name: idx_post_footprints_place; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_post_footprints_place ON public.ul_post_footprints USING btree (place_id);
+
+
+--
+-- Name: idx_post_footprints_post; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_post_footprints_post ON public.ul_post_footprints USING btree (post_id);
+
+
+--
+-- Name: idx_post_footprints_route; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_post_footprints_route ON public.ul_post_footprints USING btree (route_id, route_order);
+
+
+--
 -- Name: idx_post_meta_key; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2646,6 +3593,97 @@ CREATE INDEX idx_rss_subs_user ON public.ul_rss_subscriptions USING btree (user_
 
 
 --
+-- Name: idx_stats_daily_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_stats_daily_date ON public.ul_stats_daily USING btree (date);
+
+
+--
+-- Name: idx_stats_daily_dim; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_stats_daily_dim ON public.ul_stats_daily USING btree (dimension, date);
+
+
+--
+-- Name: idx_stats_post_daily_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_stats_post_daily_date ON public.ul_stats_post_daily USING btree (date);
+
+
+--
+-- Name: idx_stats_post_daily_post; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_stats_post_daily_post ON public.ul_stats_post_daily USING btree (post_id, date);
+
+
+--
+-- Name: idx_stats_visitor_dates_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_stats_visitor_dates_date ON public.ul_stats_visitor_dates USING btree (date);
+
+
+--
+-- Name: idx_stats_visitor_post_dates_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_stats_visitor_post_dates_date ON public.ul_stats_visitor_post_dates USING btree (date);
+
+
+--
+-- Name: idx_stats_visitor_post_dates_post; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_stats_visitor_post_dates_post ON public.ul_stats_visitor_post_dates USING btree (post_id, date);
+
+
+--
+-- Name: idx_sync_batches_job; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_sync_batches_job ON public.ul_sync_batches USING btree (job_id);
+
+
+--
+-- Name: idx_sync_id_map_target; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_sync_id_map_target ON public.ul_sync_id_map USING btree (resource, target_id);
+
+
+--
+-- Name: idx_sync_jobs_site; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_sync_jobs_site ON public.ul_sync_jobs USING btree (site_uuid, started_at DESC);
+
+
+--
+-- Name: idx_sync_media_job; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_sync_media_job ON public.ul_sync_media_queue USING btree (job_id, status);
+
+
+--
+-- Name: idx_sync_media_queue_job; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_sync_media_queue_job ON public.ul_sync_media_queue USING btree (job_id, status);
+
+
+--
+-- Name: idx_ul_post_episodes_post_sort; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ul_post_episodes_post_sort ON public.ul_post_episodes USING btree (post_id, sort_order, episode_no);
+
+
+--
 -- Name: idx_users_email; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2664,6 +3702,27 @@ CREATE INDEX idx_users_role ON public.ul_users USING btree (role);
 --
 
 CREATE INDEX idx_users_status ON public.ul_users USING btree (status);
+
+
+--
+-- Name: idx_visitor_dates_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_visitor_dates_date ON public.ul_stats_visitor_dates USING btree (date);
+
+
+--
+-- Name: idx_visitor_post_dates_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_visitor_post_dates_date ON public.ul_stats_visitor_post_dates USING btree (date);
+
+
+--
+-- Name: idx_visitor_post_dates_post; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_visitor_post_dates_post ON public.ul_stats_visitor_post_dates USING btree (post_id, date);
 
 
 --
@@ -2731,6 +3790,14 @@ ALTER TABLE ONLY public.ul_comments
 
 
 --
+-- Name: ul_feed_external_items ul_feed_external_items_source_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_feed_external_items
+    ADD CONSTRAINT ul_feed_external_items_source_id_fkey FOREIGN KEY (source_id) REFERENCES public.ul_feed_external_sources(id) ON DELETE CASCADE;
+
+
+--
 -- Name: ul_feed_items ul_feed_items_subscription_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2744,6 +3811,14 @@ ALTER TABLE ONLY public.ul_feed_items
 
 ALTER TABLE ONLY public.ul_goods
     ADD CONSTRAINT ul_goods_author_id_fkey FOREIGN KEY (author_id) REFERENCES public.ul_users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ul_moment_comments ul_moment_comments_moment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_moment_comments
+    ADD CONSTRAINT ul_moment_comments_moment_id_fkey FOREIGN KEY (moment_id) REFERENCES public.ul_moments(id) ON DELETE CASCADE;
 
 
 --
@@ -2808,6 +3883,30 @@ ALTER TABLE ONLY public.ul_playlist_songs
 
 ALTER TABLE ONLY public.ul_playlists
     ADD CONSTRAINT ul_playlists_author_id_fkey FOREIGN KEY (author_id) REFERENCES public.ul_users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ul_post_episodes ul_post_episodes_post_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_post_episodes
+    ADD CONSTRAINT ul_post_episodes_post_id_fk FOREIGN KEY (post_id) REFERENCES public.ul_posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ul_post_footprints ul_post_footprints_place_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_post_footprints
+    ADD CONSTRAINT ul_post_footprints_place_id_fkey FOREIGN KEY (place_id) REFERENCES public.ul_footprint_places(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ul_post_footprints ul_post_footprints_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ul_post_footprints
+    ADD CONSTRAINT ul_post_footprints_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.ul_posts(id) ON DELETE CASCADE;
 
 
 --

@@ -129,11 +129,14 @@ REMOTE_PRELUDE="${REMOTE_PRELUDE//SERVICE_PLACEHOLDER/${SERVICE}}"
 # 所以把「慢且不依赖 app/」的 bun install 放在换代码之前：它只需要
 # package.json 和 bun.lock。等它跑完，换代码到重启之间只剩 rsync + 一次
 # 主题样式同步，窗口从几十秒压到秒级。
-"${SSH[@]}" "mkdir -p '${REMOTE_PATH}/app' '${REMOTE_PATH}/scripts'"
+"${SSH[@]}" "mkdir -p '${REMOTE_PATH}/app' '${REMOTE_PATH}/scripts' '${REMOTE_PATH}/deploy/systemd'"
 log "rsync 根依赖清单文件"
 # CHANGELOG.md 一起带上：服务器上那份以前不跟着更新，会一直落后于仓库。
 rsync -az -e "$RSYNC_SSH" package.json bun.lock bunfig.toml tsconfig.json CHANGELOG.md "${USER}@${HOST}:${REMOTE_PATH}/"
 rsync -az -e "$RSYNC_SSH" scripts/update-bun.sh "${USER}@${HOST}:${REMOTE_PATH}/scripts/"
+# systemd 单元模板也带上：后台「一键升级」靠 utterlog-update.path 监听升级请求
+# 文件，模板改了不在服务器上重渲染，单元就会和仓库对不上。
+rsync -az -e "$RSYNC_SSH" deploy/systemd/ "${USER}@${HOST}:${REMOTE_PATH}/deploy/systemd/"
 
 # workspace 成员的 package.json 也要在 install 之前就位。
 #
@@ -202,6 +205,35 @@ find app/start/dist/client/assets app/admin/dist/client/assets \\
   -type f -mtime +3 -delete 2>/dev/null || true
 EOF
 ok "源码+dist 已同步（旧 chunk 保留 3 天）"
+
+# ---- 3.5 同步后台一键升级的 systemd 单元 ----
+#
+# utterlog-update.path 监听升级请求文件；后台的「一键升级」写这个文件，
+# systemd 拉起 utterlog-update.service 去跑 scripts/update-bun.sh。
+# 单元内容跟着仓库模板走，请求文件路径取服务器 .env 里配的那个 ——
+# 路径改了要跟着改，否则按钮点了没反应。
+#
+# 只在 utterlog-update.service 已经在机器上时才装 .path：没装 .service
+# 说明这台机器没启用这条链路，硬塞一个监听反而多事。
+log "同步后台升级单元"
+if "${SSH[@]}" env REMOTE_PATH="${REMOTE_PATH}" bash -s <<'EOF'
+set -uo pipefail
+cd "$REMOTE_PATH"
+[ -f /etc/systemd/system/utterlog-update.service ] || { echo "SKIP: 没有 utterlog-update.service"; exit 0; }
+[ -f deploy/systemd/utterlog-update.path ] || { echo "SKIP: 没有单元模板"; exit 0; }
+req=$(sed -n 's/^UTTERLOG_UPDATE_REQUEST_FILE=//p' .env | tail -1 | tr -d '"' | tr -d "'" | tr -d '\r')
+[ -n "$req" ] || req="$REMOTE_PATH/.runtime/update.request"
+case "$req" in (/*) ;; (*) echo "SKIP: 请求文件路径不是绝对路径"; exit 0 ;; esac
+sed -e "s|__UPDATE_REQUEST_FILE__|$req|" deploy/systemd/utterlog-update.path > /etc/systemd/system/utterlog-update.path
+systemctl daemon-reload
+systemctl enable --now utterlog-update.path
+systemctl is-active utterlog-update.path
+EOF
+then
+  ok '后台升级单元已就绪'
+else
+  warn '后台升级单元同步失败（不影响本次部署，后台一键升级可能不可用）'
+fi
 
 # ---- 4. 重启服务 + 健康检查 ----
 log "重启 ${SERVICE}"
