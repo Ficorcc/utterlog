@@ -49,6 +49,18 @@ describe('朋友圈动态摘要截断', () => {
     expect(truncate('a\n\n  b')).toBe('a b');
     expect(source).toContain('truncateDescription(String(row.post_desc');
   });
+
+  test('摘要里的 HTML 标签先剥掉再截断（卡片是按纯文本渲染的）', async () => {
+    const source = readFileSync(
+      join(ROOT, 'src', 'backend', 'services', 'friends-feed.ts'),
+      'utf8',
+    );
+    expect(source).toContain('function stripHtml(');
+    expect(source).toContain('.replace(/<[^>]+>/g');
+    expect(source).toContain('stripHtml(text)');
+    // 实体也要还原，否则 &amp; 这类会原样显示给访客
+    expect(source).toContain('&amp;');
+  });
 });
 
 // ── 2. 订阅页不再下发没人消费的数据集 ───────────────────────────────

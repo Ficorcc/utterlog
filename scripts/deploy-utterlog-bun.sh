@@ -125,8 +125,12 @@ acquire_lock() {
   LOCK_FIFO="$(mktemp -u "${TMPDIR:-/tmp}/utterlog-lock.XXXXXX")"
   mkfifo "$LOCK_FIFO" || { err "建锁用的 FIFO 失败"; }
   LOCK_OUT="$(mktemp "${TMPDIR:-/tmp}/utterlog-lock-out.XXXXXX")"
-  # FIFO 的写端一直开着，ssh 的标准输入就不会 EOF
-  ( exec 3>"$LOCK_FIFO"; sleep 86400 ) &
+  # FIFO 的写端一直开着，ssh 的标准输入就不会 EOF。
+  # `exec sleep` 是必须的：否则 bash 会把 sleep 派生成子进程，
+  # 结束时 kill 掉的是外层 shell，sleep 变成孤儿继续跑着 —— 它还攥着
+  # 脚本的 stdout 管道，于是调用方永远等不到 EOF（脚本早就退出了，
+  # 管道却没关）。这里让它替换掉 shell 自己，并且不继承 stdout。
+  ( exec 3>"$LOCK_FIFO"; exec sleep 86400 ) >/dev/null 2>&1 &
   LOCK_FIFO_PID=$!
   "${SSH[@]}" "mkdir -p '${REMOTE_PATH}/.runtime' && exec 9>'${REMOTE_PATH}/${LOCK_REL}' && \
     flock -w 1800 9 || { echo LOCK_BUSY; exit 3; }; echo LOCK_OK; cat >/dev/null" \

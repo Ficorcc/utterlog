@@ -58,9 +58,30 @@ const POSTS_PER_FRIEND = 3;
  */
 const DESCRIPTION_LIMIT = 80;
 
+const HTML_ENTITIES: Record<string, string> = {
+  '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'",
+  '&apos;': "'", '&nbsp;': ' ', '&hellip;': '…', '&mdash;': '—', '&ndash;': '–',
+};
+
+/**
+ * 去掉 HTML 标签并还原常见实体。
+ *
+ * RSS 的 description 基本都是一段 HTML（`<p>…</p>` 之类）。而朋友圈卡片
+ * 是**按纯文本渲染**的（React 会把标签转义成字面量），所以不剥掉的话，
+ * 访客看到的是一串「<p>最近一个半月…</p>」的源码；剥掉之后既好看，
+ * 载荷也小得多（转义后的尖括号一个就要 6 个字节）。
+ */
+function stripHtml(text: string) {
+  const withoutTags = text
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&[a-z#0-9]+;/gi, (entity) => HTML_ENTITIES[entity.toLowerCase()] ?? ' ');
+  return withoutTags.replace(/\s+/g, ' ').trim();
+}
+
 /** 截断动态摘要；顺带把空白压成单空格，省下的是实打实的载荷字节。 */
 function truncateDescription(text: string) {
-  const collapsed = text.replace(/\s+/g, ' ').trim();
+  const collapsed = stripHtml(text);
   if (collapsed.length <= DESCRIPTION_LIMIT) return collapsed;
   return collapsed.slice(0, DESCRIPTION_LIMIT).trimEnd() + '…';
 }
