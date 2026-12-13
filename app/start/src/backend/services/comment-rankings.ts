@@ -20,7 +20,8 @@ import { avatarCandidates } from './avatar';
  * 算进去榜首永远是自己，榜单就失去意义了。
  */
 
-const RANKING_LIMIT = 10;
+// 年度评论排行榜只取前 20 名（用户 2026-12-13 要求：从 10 名扩到 20 名）。
+const RANKING_LIMIT = 20;
 // 精选评论榜不设条数上限：被设为精选的评论全部列出来（0 = 不限）。
 const FEATURED_LIMIT = 0;
 
