@@ -33,10 +33,7 @@ ALTER TABLE IF EXISTS ONLY public.ul_movies DROP CONSTRAINT IF EXISTS ul_movies_
 ALTER TABLE IF EXISTS ONLY public.ul_moments DROP CONSTRAINT IF EXISTS ul_moments_author_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_moment_likes DROP CONSTRAINT IF EXISTS ul_moment_likes_moment_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_goods DROP CONSTRAINT IF EXISTS ul_goods_author_id_fkey;
-ALTER TABLE IF EXISTS ONLY public.ul_followers DROP CONSTRAINT IF EXISTS ul_followers_user_id_fkey;
-ALTER TABLE IF EXISTS ONLY public.ul_followers DROP CONSTRAINT IF EXISTS ul_followers_follower_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_feed_items DROP CONSTRAINT IF EXISTS ul_feed_items_subscription_id_fkey;
-ALTER TABLE IF EXISTS ONLY public.ul_federated_users DROP CONSTRAINT IF EXISTS ul_federated_users_local_user_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_comment_likes DROP CONSTRAINT IF EXISTS ul_comment_likes_comment_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.ul_comment_likes DROP CONSTRAINT IF EXISTS ul_comment_likes_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_comments DROP CONSTRAINT IF EXISTS ul_comments_post_id_fkey;
@@ -158,14 +155,8 @@ ALTER TABLE IF EXISTS ONLY public.ul_media DROP CONSTRAINT IF EXISTS ul_media_pk
 ALTER TABLE IF EXISTS ONLY public.ul_links DROP CONSTRAINT IF EXISTS ul_links_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_goods DROP CONSTRAINT IF EXISTS ul_goods_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_games DROP CONSTRAINT IF EXISTS ul_games_pkey;
-ALTER TABLE IF EXISTS ONLY public.ul_followers DROP CONSTRAINT IF EXISTS ul_followers_user_id_follower_id_key;
-ALTER TABLE IF EXISTS ONLY public.ul_followers DROP CONSTRAINT IF EXISTS ul_followers_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_feed_items DROP CONSTRAINT IF EXISTS ul_feed_items_subscription_id_guid_key;
 ALTER TABLE IF EXISTS ONLY public.ul_feed_items DROP CONSTRAINT IF EXISTS ul_feed_items_pkey;
-ALTER TABLE IF EXISTS ONLY public.ul_federation_tokens DROP CONSTRAINT IF EXISTS ul_federation_tokens_pkey;
-ALTER TABLE IF EXISTS ONLY public.ul_federated_users DROP CONSTRAINT IF EXISTS ul_federated_users_remote_site_remote_user_id_key;
-ALTER TABLE IF EXISTS ONLY public.ul_federated_users DROP CONSTRAINT IF EXISTS ul_federated_users_pkey;
-ALTER TABLE IF EXISTS ONLY public.ul_federated_users DROP CONSTRAINT IF EXISTS ul_federated_users_local_user_id_remote_site_key;
 ALTER TABLE IF EXISTS ONLY public.ul_ai_comment_queue DROP CONSTRAINT IF EXISTS ul_ai_comment_queue_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_comments DROP CONSTRAINT IF EXISTS ul_comments_pkey;
 ALTER TABLE IF EXISTS ONLY public.ul_books DROP CONSTRAINT IF EXISTS ul_books_pkey;
@@ -196,10 +187,7 @@ ALTER TABLE IF EXISTS public.ul_media ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_links ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_goods ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_games ALTER COLUMN id DROP DEFAULT;
-ALTER TABLE IF EXISTS public.ul_followers ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_feed_items ALTER COLUMN id DROP DEFAULT;
-ALTER TABLE IF EXISTS public.ul_federation_tokens ALTER COLUMN id DROP DEFAULT;
-ALTER TABLE IF EXISTS public.ul_federated_users ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_comments ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_ai_comment_queue ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.ul_books ALTER COLUMN id DROP DEFAULT;
@@ -250,14 +238,8 @@ DROP SEQUENCE IF EXISTS public.ul_goods_id_seq;
 DROP TABLE IF EXISTS public.ul_goods;
 DROP SEQUENCE IF EXISTS public.ul_games_id_seq;
 DROP TABLE IF EXISTS public.ul_games;
-DROP SEQUENCE IF EXISTS public.ul_followers_id_seq;
-DROP TABLE IF EXISTS public.ul_followers;
 DROP SEQUENCE IF EXISTS public.ul_feed_items_id_seq;
 DROP TABLE IF EXISTS public.ul_feed_items;
-DROP SEQUENCE IF EXISTS public.ul_federation_tokens_id_seq;
-DROP TABLE IF EXISTS public.ul_federation_tokens;
-DROP SEQUENCE IF EXISTS public.ul_federated_users_id_seq;
-DROP TABLE IF EXISTS public.ul_federated_users;
 DROP SEQUENCE IF EXISTS public.ul_comments_id_seq;
 DROP TABLE IF EXISTS public.ul_comment_likes;
 DROP TABLE IF EXISTS public.ul_comments;
@@ -739,77 +721,6 @@ ALTER SEQUENCE public.ul_comments_id_seq OWNED BY public.ul_comments.id;
 
 
 --
--- Name: ul_federated_users; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ul_federated_users (
-    id integer NOT NULL,
-    local_user_id integer,
-    remote_site character varying(255) NOT NULL,
-    remote_user_id integer NOT NULL,
-    remote_username character varying(100) NOT NULL,
-    remote_avatar character varying(500),
-    remote_url character varying(500),
-    verified boolean DEFAULT false,
-    last_sync_at integer DEFAULT 0,
-    created_at integer DEFAULT 0
-);
-
-
---
--- Name: ul_federated_users_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.ul_federated_users_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: ul_federated_users_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.ul_federated_users_id_seq OWNED BY public.ul_federated_users.id;
-
-
---
--- Name: ul_federation_tokens; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ul_federation_tokens (
-    id integer NOT NULL,
-    user_id integer NOT NULL,
-    token character varying(2000) NOT NULL,
-    expires_at integer NOT NULL,
-    created_at integer DEFAULT 0
-);
-
-
---
--- Name: ul_federation_tokens_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.ul_federation_tokens_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: ul_federation_tokens_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.ul_federation_tokens_id_seq OWNED BY public.ul_federation_tokens.id;
-
-
---
 -- Name: ul_feed_items; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -844,45 +755,6 @@ CREATE SEQUENCE public.ul_feed_items_id_seq
 --
 
 ALTER SEQUENCE public.ul_feed_items_id_seq OWNED BY public.ul_feed_items.id;
-
-
---
--- Name: ul_followers; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.ul_followers (
-    id integer NOT NULL,
-    user_id integer NOT NULL,
-    follower_id integer NOT NULL,
-    following_id integer DEFAULT 0,
-    source_site character varying(255),
-    source_user_id integer,
-    status character varying(20) DEFAULT 'active'::character varying,
-    mutual boolean DEFAULT false,
-    created_at integer DEFAULT 0,
-    updated_at integer DEFAULT 0,
-    display_id integer DEFAULT 0
-);
-
-
---
--- Name: ul_followers_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public.ul_followers_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: ul_followers_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.ul_followers_id_seq OWNED BY public.ul_followers.id;
 
 
 --
@@ -1727,31 +1599,10 @@ ALTER TABLE ONLY public.ul_comments ALTER COLUMN id SET DEFAULT nextval('public.
 
 
 --
--- Name: ul_federated_users id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ul_federated_users ALTER COLUMN id SET DEFAULT nextval('public.ul_federated_users_id_seq'::regclass);
-
-
---
--- Name: ul_federation_tokens id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ul_federation_tokens ALTER COLUMN id SET DEFAULT nextval('public.ul_federation_tokens_id_seq'::regclass);
-
-
---
 -- Name: ul_feed_items id; Type: DEFAULT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.ul_feed_items ALTER COLUMN id SET DEFAULT nextval('public.ul_feed_items_id_seq'::regclass);
-
-
---
--- Name: ul_followers id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ul_followers ALTER COLUMN id SET DEFAULT nextval('public.ul_followers_id_seq'::regclass);
 
 
 --
@@ -1969,38 +1820,6 @@ ALTER TABLE ONLY public.ul_comments
 
 
 --
--- Name: ul_federated_users ul_federated_users_local_user_id_remote_site_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ul_federated_users
-    ADD CONSTRAINT ul_federated_users_local_user_id_remote_site_key UNIQUE (local_user_id, remote_site);
-
-
---
--- Name: ul_federated_users ul_federated_users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ul_federated_users
-    ADD CONSTRAINT ul_federated_users_pkey PRIMARY KEY (id);
-
-
---
--- Name: ul_federated_users ul_federated_users_remote_site_remote_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ul_federated_users
-    ADD CONSTRAINT ul_federated_users_remote_site_remote_user_id_key UNIQUE (remote_site, remote_user_id);
-
-
---
--- Name: ul_federation_tokens ul_federation_tokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ul_federation_tokens
-    ADD CONSTRAINT ul_federation_tokens_pkey PRIMARY KEY (id);
-
-
---
 -- Name: ul_feed_items ul_feed_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2014,14 +1833,6 @@ ALTER TABLE ONLY public.ul_feed_items
 
 ALTER TABLE ONLY public.ul_feed_items
     ADD CONSTRAINT ul_feed_items_subscription_id_guid_key UNIQUE (subscription_id, guid);
-
-
---
--- Name: ul_followers ul_followers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ul_followers
-    ADD CONSTRAINT ul_followers_pkey PRIMARY KEY (id);
 
 
 --
@@ -2423,27 +2234,6 @@ CREATE INDEX idx_comments_user ON public.ul_comments USING btree (user_id);
 
 
 --
--- Name: idx_fed_tokens_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_fed_tokens_user ON public.ul_federation_tokens USING btree (user_id);
-
-
---
--- Name: idx_federated_local; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_federated_local ON public.ul_federated_users USING btree (local_user_id);
-
-
---
--- Name: idx_federated_remote; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_federated_remote ON public.ul_federated_users USING btree (remote_site, remote_user_id);
-
-
---
 -- Name: idx_feed_items_date; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2455,41 +2245,6 @@ CREATE INDEX idx_feed_items_date ON public.ul_feed_items USING btree (pub_date D
 --
 
 CREATE INDEX idx_feed_items_sub ON public.ul_feed_items USING btree (subscription_id);
-
-
---
--- Name: idx_followers_follower; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_followers_follower ON public.ul_followers USING btree (follower_id);
-
-
---
--- Name: idx_followers_follower_site; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX idx_followers_follower_site ON public.ul_followers USING btree (following_id, source_site) WHERE (((source_site)::text <> ''::text) AND (user_id = 0));
-
-
---
--- Name: idx_followers_following_site; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX idx_followers_following_site ON public.ul_followers USING btree (user_id, source_site) WHERE (((source_site)::text <> ''::text) AND (following_id = 0));
-
-
---
--- Name: idx_followers_mutual; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_followers_mutual ON public.ul_followers USING btree (mutual) WHERE (mutual = true);
-
-
---
--- Name: idx_followers_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_followers_user ON public.ul_followers USING btree (user_id);
 
 
 --
@@ -2925,14 +2680,6 @@ ALTER TABLE ONLY public.ul_comment_likes
 
 ALTER TABLE ONLY public.ul_comments
     ADD CONSTRAINT ul_comments_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.ul_posts(id) ON DELETE CASCADE;
-
-
---
--- Name: ul_federated_users ul_federated_users_local_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ul_federated_users
-    ADD CONSTRAINT ul_federated_users_local_user_id_fkey FOREIGN KEY (local_user_id) REFERENCES public.ul_users(id) ON DELETE CASCADE;
 
 
 --

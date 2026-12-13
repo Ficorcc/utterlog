@@ -82,16 +82,6 @@ export async function sendCommentModerationTelegram(input: {
   });
 }
 
-export async function sendFollowTelegram(input: { name?: string; site: string }) {
-  const lines = [
-    '新关注通知',
-    '',
-    `站点: ${input.name || input.site}`,
-    `地址: ${input.site}`,
-  ];
-  await sendTelegramText(lines.join('\n'), 'tg_notify_follow');
-}
-
 export async function sendPostPublishedTelegram(input: { title: string; url: string }) {
   const lines = [
     '文章已发布',
@@ -142,7 +132,7 @@ export async function sendDailyReportTelegram(force = false) {
   }
 
   const since = nowUnix() - 24 * 60 * 60;
-  const [visits, uniqueVisitors, newPosts, newComments, pendingComments, totalPosts, totalComments, followers] = await Promise.all([
+  const [visits, uniqueVisitors, newPosts, newComments, pendingComments, totalPosts, totalComments] = await Promise.all([
     scalarCount(`select count(*)::text as count from ${table('access_logs')} where created_at >= $1`, [since]),
     scalarCount(`select count(distinct coalesce(nullif(visitor_id,''), ip))::text as count from ${table('access_logs')} where created_at >= $1`, [since]),
     scalarCount(`select count(*)::text as count from ${table('posts')} where status = 'publish' and created_at >= $1`, [since]),
@@ -150,7 +140,6 @@ export async function sendDailyReportTelegram(force = false) {
     scalarCount(`select count(*)::text as count from ${table('comments')} where status in ('pending','spam')`),
     scalarCount(`select count(*)::text as count from ${table('posts')} where status = 'publish'`),
     scalarCount(`select count(*)::text as count from ${table('comments')}`),
-    scalarCount(`select count(*)::text as count from ${table('followers')} where status = 'active'`),
   ]);
   const siteName = (await optionValue('site_title', 'Utterlog')).trim() || 'Utterlog';
   const siteUrl = (await optionValue('site_url', config.appUrl)).trim() || config.appUrl;
@@ -174,7 +163,6 @@ export async function sendDailyReportTelegram(force = false) {
     `待处理评论: ${pendingComments}`,
     `已发布文章总数: ${totalPosts}`,
     `评论总数: ${totalComments}`,
-    `联邦关注者: ${followers}`,
   ];
   if (topPosts.length) {
     lines.push('', '访问最高文章:');

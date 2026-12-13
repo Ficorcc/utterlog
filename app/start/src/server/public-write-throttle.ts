@@ -27,8 +27,6 @@ const WINDOW_MS = 10 * 60_000;
  */
 const LIMITS: Record<string, number> = {
   'links:apply': 5,
-  'federation:comment': 20,
-  'federation:follow': 20,
 };
 
 const buckets = new Map<string, Bucket>();

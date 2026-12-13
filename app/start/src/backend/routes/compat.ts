@@ -1,4 +1,3 @@
-import { jwtVerify, SignJWT } from 'jose';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { normalizeSiteHost } from '@shared/link-match';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -12,14 +11,9 @@ import { createNotification } from '../services/notifications';
 import { assignNextDisplayId, contentWordCount } from '../services/posts';
 import { findFeedIcon, refreshFeedIcons } from '../services/feed-icons';
 import { assertPublicHttpUrl, normalizePublicHttpUrl } from '../http/public-url';
-import { resolveFederatedAuth, type FederatedRequestContext } from '../federation/comment-auth';
-import { verifyFederationRequest, signFederationRequest, FEDERATION_SIGNATURE_HEADER, FEDERATION_TIMESTAMP_HEADER } from '../federation/signature';
 import { ephemeral } from '../store/ephemeral';
 import { appVersion } from '../system/metrics';
-import { secretMatches } from '../system/secret';
 import { runSyncFinishWorker } from '../sync/worker';
-import { sendFollowTelegram } from '../telegram';
-import { sendFollowWechat } from '../wechat';
 import { botSqlPattern } from '../bot-detect';
 
 function parseJsonOption<T>(value: string, fallback: T): T {
@@ -29,36 +23,6 @@ function parseJsonOption<T>(value: string, fallback: T): T {
     return fallback;
   }
 }
-
-async function signFederationToken(user: { id: number; username: string; email: string; nickname: string | null; avatar?: string | null }) {
-  const secret = new TextEncoder().encode(config.jwtSecret);
-  const exp = Math.floor(Date.now() / 1000) + 86400;
-  const token = await new SignJWT({
-    username: user.username,
-    nickname: user.nickname || user.username,
-    email: user.email,
-    avatar: user.avatar || '',
-    site: config.appUrl,
-  })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setIssuer(config.appUrl)
-    .setSubject(String(user.id))
-    .setIssuedAt()
-    .setExpirationTime(exp)
-    .sign(secret);
-  await exec(
-    `insert into ${table('federation_tokens')} (user_id, token, expires_at, created_at) values ($1,$2,$3,$4)`,
-    [user.id, token, exp, nowUnix()],
-  ).catch(() => {});
-  return token;
-}
-
-async function verifyFederationTokenLocal(token: string) {
-  const secret = new TextEncoder().encode(config.jwtSecret);
-  const verified = await jwtVerify(token, secret, { issuer: config.appUrl });
-  return verified.payload as Record<string, any>;
-}
-
 
 async function runCommand(cmd: string[]) {
   const proc = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'pipe', env: { ...process.env, PGPASSWORD: config.dbPassword } });
@@ -664,11 +628,6 @@ async function pruneOrphanLinkSubscriptions() {
          select 1 from ${table('links')} l
          where coalesce(l.rss_url, '') = rs.feed_url
             or coalesce(l.url, '') = rs.site_url
-       )
-       and not exists (
-         select 1 from ${table('followers')} f
-         where f.user_id = rs.user_id
-           and coalesce(f.source_site, '') = coalesce(rs.site_url, '')
        )`,
   ).catch(() => []);
   const ids = rows.map((row) => Number(row.id)).filter(Boolean);
@@ -988,7 +947,6 @@ async function cleanupDatabase() {
        left join ${table('post_footprints')} pf on pf.place_id = fp2.id group by fp2.id
      ) sub where fp.id = sub.id and fp.visit_count is distinct from sub.c`,
   );
-  result.expired_tokens_deleted = await execChanged(`delete from ${table('federation_tokens')} where expires_at > 0 and expires_at < $1`, [nowUnix()]);
   result.total = Object.values(result).reduce((sum, n) => sum + Number(n || 0), 0);
   return result;
 }
@@ -1303,19 +1261,8 @@ export async function siteMetadata() {
     logo_dark: logoDark,
     favicon,
     admin: admin || null,
-    protocol: 'utterlog-federation/1.0',
   };
-}
-
-function normalizedSiteUrl(value: unknown) {
-  try {
-    return normalizePublicHttpUrl(value);
-  } catch {
-    return '';
-  }
-}
-
-function normalizeDisplayName(value: unknown) {
+}function normalizeDisplayName(value: unknown) {
   return String(value || '')
     .replace(/&#0?39;|&apos;/g, "'")
     .replace(/&quot;/g, '"')
@@ -1324,16 +1271,7 @@ function normalizeDisplayName(value: unknown) {
     .replace(/&gt;/g, '>')
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-async function fetchRemoteMetadata(siteUrl: string) {
-  const safeSiteUrl = await assertPublicHttpUrl(siteUrl);
-  const url = `${safeSiteUrl}/api/v1/federation/metadata`;
-  const payload = await fetchJson<any>(url, 10000);
-  return payload?.data || payload;
-}
-
-export async function networkContentPayload(sp: URLSearchParams) {
+}export async function networkContentPayload(sp: URLSearchParams) {
   const contentType = sp.get('type') || 'post';
   const since = Number(sp.get('since') || 0);
   const { page, perPage, offset } = pageParams(sp);
@@ -2435,289 +2373,37 @@ export function startSocialFeedFetch(force: boolean) {
   return { started, ...feedFetchStatus() };
 }
 
-export class FederationServiceError extends Error {
+/**
+ * 通行密钥（utterlog passport）相关的服务错误。
+ *
+ * 原来的名字叫 FederationServiceError —— 那是联邦（federation）还在的时候
+ * 留下的。联邦功能已经整体下线，这里剩下的只有「拿着通行密钥去
+ * id.utterlog.com 换一个已验证身份」，跟联邦是两回事，名字跟着改掉，
+ * 免得以后再有人把两者搞混。
+ */
+export class PassportServiceError extends Error {
   constructor(public status: number, public code: string, message: string) {
     super(message);
   }
 }
 
-export async function acceptFederationFollow(input: Record<string, unknown>, context: FederatedRequestContext) {
-  const followerSite = normalizedSiteUrl(input.follower_site || input.site_url || input.follower_url);
-  if (!followerSite) throw new FederationServiceError(400, 'VALIDATION_ERROR', 'follower_site 不能为空');
-
-  // 同一个信任模型：只有持有共享密钥的对端才能关注。
-  //
-  // 这个入口以前完全无鉴权 —— 任何人 POST 一下就能往 followers 里插一行、
-  // 往站长通知列表里塞一条「XX 关注了你」，互关时还会往友链表里插一条
-  // **status=1 的可见友链**。
-  //
-  // 注意：出站那一侧（followSocialSite）目前还不能签名 —— 双方要能互通，
-  // 需要一份「对端知道本站密钥」的约定，而目前每个站的密钥只在自己这儿。
-  // 所以严格模式会让这个功能在对端配好密钥之前一直是关着的；这比留一个
-  // 匿名可写的入口强。
-  const secret = (await optionValue('federation_webhook_secret', '')).trim();
-  const check = verifyFederationRequest(secret, {
-    method: context.method,
-    path: context.path,
-    timestamp: context.timestamp,
-    body: context.body,
-    signature: context.signature,
-    now: nowUnix(),
-  });
-  if (!check.ok) {
-    throw new FederationServiceError(403, 'FORBIDDEN', '联邦关注请求未通过身份校验，已拒绝');
-  }
-
-  const now = nowUnix();
-  await exec(
-    `insert into ${table('followers')} (user_id, following_id, source_site, status, mutual, created_at, updated_at)
-     values (0,1,$1,'active',false,$2,$2) on conflict do nothing`, [followerSite, now],
-  ).catch(() => {});
-  await createNotification({
-    type: 'follow',
-    title: `${String(input.follower_name || followerSite)} 关注了你`,
-    content: `来自 ${followerSite}`,
-    createdAt: now,
-  }).catch(() => {});
-  const already = await one<{ count: string }>(
-    `select count(*)::text as count from ${table('followers')} where user_id = 1 and source_site = $1`, [followerSite],
-  ).catch(() => null);
-  const mutual = Number(already?.count || 0) > 0;
-  if (mutual) {
-    await exec(`update ${table('followers')} set mutual = true where source_site = $1`, [followerSite]).catch(() => {});
-    await exec(
-      `insert into ${table('links')} (name, url, description, status, order_num, created_at, updated_at)
-       values ($1,$2,'互关好友',1,0,$3,$3) on conflict do nothing`,
-      [String(input.follower_name || followerSite), followerSite, now],
-    ).catch(() => {});
-  }
-  void sendFollowTelegram({ name: String(input.follower_name || ''), site: followerSite });
-  void sendFollowWechat({ name: String(input.follower_name || ''), site: followerSite });
-  return { accepted: true, mutual };
-}
-
-export async function verifyFederationToken(input: Record<string, unknown>) {
-  const token = String(input.token || '').trim();
-  if (!token) throw new FederationServiceError(400, 'VALIDATION_ERROR', 'token 不能为空');
-  try {
-    const payload = await verifyFederationTokenLocal(token);
-    return { valid: true, user: { id: payload.sub, username: payload.username || '', nickname: payload.nickname || '',
-      email: payload.email || '', avatar: payload.avatar || '', site: payload.site || config.appUrl } };
-  } catch {
-    throw new FederationServiceError(401, 'INVALID_TOKEN', 'Token 无效或已过期');
-  }
-}
-
-/** 联邦评论的正文上限 */
-const MAX_FEDERATED_COMMENT_LENGTH = 5_000;
-
-export async function createFederatedComment(input: Record<string, unknown>, context: FederatedRequestContext) {
-  const postId = intParam(String(input.post_id || ''));
-  const content = String(input.content || '').trim();
-  if (!postId || !content) throw new FederationServiceError(400, 'VALIDATION_ERROR', 'post_id 和 content 不能为空');
-  if (content.length > MAX_FEDERATED_COMMENT_LENGTH) {
-    throw new FederationServiceError(400, 'VALIDATION_ERROR', `联邦评论不能超过 ${MAX_FEDERATED_COMMENT_LENGTH} 字`);
-  }
-
-  // 身份判定：本地验签。
-  //
-  // 以前这里是：拿 JWT 里对端**自填**的 iss，去对端自己的服务器上问一句
-  // 「这令牌有效吗」。那个服务器是攻击者自己的 —— 他回一句
-  // {"success":true,"data":{"valid":true}}，站点就认为对方验过了，把评论
-  // 直接以「已通过」放出去，昵称、邮箱、主页全是他编的。
-  //
-  // 现在只有两条路能过：①本站自己签发的令牌（管理员授权过）②对端用共享
-  // 密钥签名的请求。两条都要在本地验签，**不再去问对端自己的服务器**。
-  const auth = await resolveFederatedAuth(input, context, {
-    localJwtSecret: config.jwtSecret,
-    peerSecret: (await optionValue('federation_webhook_secret', '')).trim(),
-    appUrl: config.appUrl,
-    now: nowUnix(),
-  });
-  if (!auth.ok) {
-    throw new FederationServiceError(403, 'FORBIDDEN', '联邦评论未通过身份校验，已拒绝');
-  }
-
-  // 文章得存在，否则插入会撞外键，报出来是个看不懂的 500
-  const post = await one<{ id: number }>(
-    `select id from ${table('posts')} where id = $1 and type = 'post' limit 1`, [postId],
-  ).catch(() => null);
-  if (!post) throw new FederationServiceError(404, 'NOT_FOUND', '文章不存在');
-
-  const row = await one<{ id: number }>(
-    `insert into ${table('comments')} (post_id, author_name, author_email, author_url, content, status, source, created_at, updated_at)
-     values ($1,$2,$3,$4,$5,$6,'federated',$7,$7) returning id`,
-    [postId, auth.author, auth.email, auth.url, content, auth.status, nowUnix()],
-  );
-  // 只有本站令牌授权过的评论才算已通过，才动计数
-  if (auth.status === 'approved') {
-    await exec(`update ${table('posts')} set comment_count = comment_count + 1 where id = $1`, [postId]).catch(() => {});
-  }
-  return { id: row?.id || 0, author: auth.author, verified: true, status: auth.status };
-}
-
-export async function receiveFederationWebhook(input: Record<string, unknown>, providedSecret = '') {
-  const secret = (await optionValue('federation_webhook_secret', '')).trim();
-  // 没配密钥 = 拒绝，不是「没配就放行」。
-  //
-  // 以前是 `if (secret && providedSecret !== secret)` —— 密钥为空时整个判断
-  // 被短路跳过，于是任何人 POST 一下就能往站长的通知列表里塞东西（联邦通知
-  // 内容由对方随意构造），而且函数永远返回「已收到」。
-  if (!secret) {
-    throw new FederationServiceError(503, 'NOT_CONFIGURED', '联邦回调未配置密钥，已拒绝接收');
-  }
-  if (!secretMatches(secret, String(providedSecret || '').trim())) {
-    throw new FederationServiceError(403, 'FORBIDDEN', 'Invalid federation webhook secret');
-  }
-  await createNotification({
-    type: 'federation',
-    title: String(input.title || input.type || '联邦通知'),
-    content: JSON.stringify(input).slice(0, 1000),
-  }).catch(() => {});
-  return { received: true };
-}
-
-export async function issueFederationToken(userId: number) {
-  const user = await one<{ id: number; username: string; email: string; nickname: string | null; avatar: string | null }>(
-    `select id, username, email, nickname, avatar from ${table('users')} where id = $1`, [userId],
-  );
-  if (!user) throw new FederationServiceError(404, 'NOT_FOUND', '用户不存在');
-  return { token: await signFederationToken(user), user: { id: user.id, username: user.username,
-    nickname: user.nickname || user.username, email: user.email, avatar: user.avatar || '', site: config.appUrl } };
-}
-
 export async function identifyPassport(input: Record<string, unknown>) {
   const token = String(input.token || '').trim();
-  if (!token) throw new FederationServiceError(400, 'VALIDATION_ERROR', '缺少 token');
+  if (!token) throw new PassportServiceError(400, 'VALIDATION_ERROR', '缺少 token');
   const verify = await fetch('https://id.utterlog.com/api/v1/passport/verify', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }),
     signal: AbortSignal.timeout(5000),
   }).catch(() => null);
-  if (!verify?.ok) throw new FederationServiceError(401, 'INVALID_PASSPORT', '身份验证失败');
+  if (!verify?.ok) throw new PassportServiceError(401, 'INVALID_PASSPORT', '身份验证失败');
   const payload: any = await verify.json().catch(() => ({}));
   const data: any = payload?.data || {};
-  if (!payload.success || !data.valid) throw new FederationServiceError(401, 'INVALID_PASSPORT', '身份验证失败');
+  if (!payload.success || !data.valid) throw new PassportServiceError(401, 'INVALID_PASSPORT', '身份验证失败');
   return { identified: true, utterlog_id: data.utterlog_id || '', nickname: data.nickname || '', avatar: data.avatar || '',
-    email: data.email || '', email_hash: data.email_hash || '', site_url: data.site_url || '', follow_status: '', is_friend_link: false };
+    email: data.email || '', email_hash: data.email_hash || '', site_url: data.site_url || '' };
 }
 
 export class SocialServiceError extends Error {
   constructor(public status: number, public code: string, message: string) {
     super(message);
   }
-}
-
-export async function followSocialSite(userId: number, input: Record<string, unknown>) {
-  const siteUrl = normalizedSiteUrl(input.site_url || input.source_site);
-  if (!siteUrl) throw new SocialServiceError(400, 'VALIDATION_ERROR', 'site_url 不能为空');
-  let meta: Record<string, unknown>;
-  try { meta = await fetchRemoteMetadata(siteUrl); }
-  catch { throw new SocialServiceError(400, 'DISCOVERY_FAILED', '无法连接目标站点'); }
-  const user = await one<{ username: string; nickname: string | null; avatar: string | null }>(
-    `select username, nickname, avatar from ${table('users')} where id = $1`, [userId],
-  ).catch(() => null);
-  const ownMeta = await siteMetadata();
-  // 出站这一侧也要签名 —— 接收端现在严格验签（fail-closed），不签名的话
-  // 对端会直接拒掉这个关注请求。
-  //
-  // 签名用的是本站的 federation_webhook_secret，所以**两个站必须配同一个
-  // 密钥值**，否则对端验不过。这是「双方互信」的前提，跟接收端校验的
-  // 是同一把钥匙。
-  void (async () => {
-    const secret = (await optionValue('federation_webhook_secret', '')).trim();
-    if (!secret) {
-      console.warn('[federation] 未配置 federation_webhook_secret，跳过向对端发送关注请求');
-      return;
-    }
-    const path = '/api/v1/federation/follow';
-    const payload = JSON.stringify({
-      follower_site: config.appUrl,
-      follower_name: user?.nickname || user?.username || ownMeta.name || config.appUrl,
-      follower_avatar: user?.avatar || ownMeta.logo || '',
-      follower_url: config.appUrl,
-    });
-    const timestamp = String(nowUnix());
-    const signature = signFederationRequest(secret, { method: 'POST', path, timestamp, body: payload });
-    const safeSiteUrl = await assertPublicHttpUrl(siteUrl);
-    const response = await fetch(`${safeSiteUrl}${path}`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        [FEDERATION_TIMESTAMP_HEADER]: timestamp,
-        [FEDERATION_SIGNATURE_HEADER]: signature,
-      },
-      body: payload,
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!response.ok) {
-      console.warn(`[federation] 对端拒绝了关注请求：HTTP ${response.status}（多半是两边配的密钥不一致）`);
-    }
-  })().catch(() => {});
-  const now = nowUnix();
-  await exec(
-    `insert into ${table('followers')} (user_id, follower_id, source_site, status, mutual, created_at, updated_at)
-     values ($1,0,$2,'active',false,$3,$3)
-     on conflict (user_id, source_site) where source_site != '' and following_id = 0 do update set status='active', updated_at=$3`,
-    [userId, siteUrl, now],
-  ).catch(async () => {
-    await exec(
-      `insert into ${table('followers')} (user_id, follower_id, source_site, status, mutual, created_at, updated_at)
-       values ($1,0,$2,'active',false,$3,$3)`, [userId, siteUrl, now],
-    ).catch(() => {});
-  });
-  const siteName = normalizeDisplayName(meta.name || meta.title) || siteUrl;
-  const siteLogo = String(meta.logo || meta.favicon || '');
-  await exec(
-    `insert into ${table('rss_subscriptions')} (user_id, site_url, feed_url, site_name, site_avatar, last_fetched_at, created_at)
-     values ($1,$2,$3,$4,$5,0,$6)
-     on conflict (user_id, feed_url) do update set site_url=$2, site_name=$4, site_avatar=$5`,
-    [userId, siteUrl, `${siteUrl}/api/v1/feed`, siteName, siteLogo, now],
-  ).catch(() => {});
-  const incoming = await one<{ count: string }>(
-    `select count(*)::text as count from ${table('followers')} where following_id = $1 and source_site = $2`, [userId, siteUrl],
-  ).catch(() => null);
-  const mutual = Number(incoming?.count || 0) > 0;
-  if (mutual) {
-    await exec(`update ${table('followers')} set mutual = true, updated_at = $2 where source_site = $1 and (user_id = $3 or following_id = $3)`,
-      [siteUrl, now, userId]).catch(() => {});
-    await exec(
-      `insert into ${table('links')} (name, url, description, logo, status, order_num, created_at, updated_at)
-       values ($1,$2,'互关好友',$3,1,0,$4,$4) on conflict do nothing`, [siteName, siteUrl, siteLogo, now],
-    ).catch(() => {});
-  }
-  return { followed: true, mutual, rss_subscribed: true };
-}
-
-export async function unfollowSocialSite(userId: number, input: Record<string, unknown>) {
-  const siteUrl = normalizedSiteUrl(input.site_url || input.source_site);
-  await exec(`delete from ${table('followers')} where user_id = $1 and source_site = $2`, [userId, siteUrl]).catch(() => {});
-  await exec(`delete from ${table('rss_subscriptions')} where user_id = $1 and site_url = $2`, [userId, siteUrl]).catch(() => {});
-  return { unfollowed: true };
-}
-
-export async function socialFollowStatus(userId: number, rawSiteUrl: unknown) {
-  const siteUrl = normalizedSiteUrl(rawSiteUrl);
-  if (!siteUrl) throw new SocialServiceError(400, 'VALIDATION_ERROR', 'site_url 参数不能为空');
-  const row = await one<{ count: string; mutual: boolean }>(
-    `select count(*)::text as count, coalesce(bool_or(mutual), false) as mutual
-     from ${table('followers')} where user_id = $1 and source_site = $2`, [userId, siteUrl],
-  ).catch(() => null);
-  return { following: Number(row?.count || 0) > 0, mutual: row?.mutual === true };
-}
-
-export async function socialFollowing(userId: number) {
-  return many<Record<string, unknown>>(
-    `select f.*, rs.site_name, rs.site_url from ${table('followers')} f
-     left join ${table('rss_subscriptions')} rs on f.source_site = rs.site_url and rs.user_id = $1
-     where f.user_id = $1 and coalesce(f.source_site,'') != '' order by f.created_at desc`, [userId],
-  ).catch(() => []);
-}
-
-export async function socialManagement(userId: number) {
-  const following = await socialFollowing(userId);
-  const followers = await many<Record<string, unknown>>(
-    `select * from ${table('followers')} where following_id = $1 and coalesce(source_site,'') != '' order by created_at desc`, [userId],
-  ).catch(() => []);
-  const mutual = following.filter((row) => row.mutual === true);
-  return { following, followers, mutual, counts: { following: following.length, followers: followers.length, mutual: mutual.length } };
 }

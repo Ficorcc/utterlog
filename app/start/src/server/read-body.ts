@@ -18,7 +18,7 @@ export async function readJsonBody(request: Request, limit: number): Promise<Rec
 /**
  * 读原始请求体（限长），返回文本。
  *
- * 联邦签名要把**原始请求体**算进哈希，所以需要拿到未经解析的原文。
+ * 需要未经解析的原文时用这个（比如签名校验要把原始字节算进哈希）。
  */
 export async function readRawText(request: Request, limit: number): Promise<string> {
   // 有 content-length 时先看声明值，能在读之前就拒掉

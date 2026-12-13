@@ -201,12 +201,6 @@ export async function sendCommentModerationWechat(input: {
   await sendWechatToOwner(lines.join('\n'), 'wx_notify_comment', true);
 }
 
-/** 新关注（联邦）通知。 */
-export async function sendFollowWechat(input: { name?: string; site: string }) {
-  const lines = ['新关注通知', '', `站点: ${input.name || input.site}`, `地址: ${input.site}`].filter(Boolean);
-  await sendWechatToOwner(lines.join('\n'), 'wx_notify_follow');
-}
-
 /** 文章发布成功通知。 */
 export async function sendPostPublishedWechat(input: { title: string; url: string }) {
   const lines = ['文章已发布', '', input.title || '未命名文章', input.url].filter(Boolean);
@@ -253,7 +247,7 @@ export async function buildDailyReport(): Promise<DailyReport> {
   const timeZone = (await optionValue('site_timezone', 'Asia/Shanghai')).trim() || 'Asia/Shanghai';
   const today = await siteDateKey(timeZone);
   const since = nowUnix() - 24 * 60 * 60;
-  const [visits, uniqueVisitors, newPosts, newComments, pendingComments, totalPosts, totalComments, followers] = await Promise.all([
+  const [visits, uniqueVisitors, newPosts, newComments, pendingComments, totalPosts, totalComments] = await Promise.all([
     scalarCount(`select count(*)::text as count from ${table('access_logs')} where created_at >= $1`, [since]),
     scalarCount(`select count(distinct coalesce(nullif(visitor_id,''), ip))::text as count from ${table('access_logs')} where created_at >= $1`, [since]),
     scalarCount(`select count(*)::text as count from ${table('posts')} where status = 'publish' and created_at >= $1`, [since]),
@@ -261,7 +255,6 @@ export async function buildDailyReport(): Promise<DailyReport> {
     scalarCount(`select count(*)::text as count from ${table('comments')} where status in ('pending','spam')`),
     scalarCount(`select count(*)::text as count from ${table('posts')} where status = 'publish'`),
     scalarCount(`select count(*)::text as count from ${table('comments')}`),
-    scalarCount(`select count(*)::text as count from ${table('followers')} where status = 'active'`),
   ]);
   const siteName = (await optionValue('site_title', 'Utterlog')).trim() || 'Utterlog';
   const siteUrl = (await optionValue('site_url', config.appUrl)).trim() || config.appUrl;
@@ -285,7 +278,6 @@ export async function buildDailyReport(): Promise<DailyReport> {
     `待处理评论: ${pendingComments}`,
     `已发布文章总数: ${totalPosts}`,
     `评论总数: ${totalComments}`,
-    `联邦关注者: ${followers}`,
   ];
   if (topPosts.length) {
     lines.push('', '访问最高文章:');

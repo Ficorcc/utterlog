@@ -105,14 +105,8 @@ import { Route as ApiV1CategoriesIdRouteImport } from './routes/api/v1/categorie
 import { Route as ApiV1CommentsIndexRouteImport } from './routes/api/v1/comments/index'
 import { Route as ApiV1CommentsIdRouteImport } from './routes/api/v1/comments/$id'
 import { Route as ApiV1CommentsBatchRouteImport } from './routes/api/v1/comments/batch'
-import { Route as ApiV1CommentsFederatedRouteImport } from './routes/api/v1/comments/federated'
 import { Route as ApiV1CommentsModerateRouteImport } from './routes/api/v1/comments/moderate'
 import { Route as ApiV1CommentsPendingCountRouteImport } from './routes/api/v1/comments/pending-count'
-import { Route as ApiV1FederationFollowRouteImport } from './routes/api/v1/federation/follow'
-import { Route as ApiV1FederationMetadataRouteImport } from './routes/api/v1/federation/metadata'
-import { Route as ApiV1FederationTokenRouteImport } from './routes/api/v1/federation/token'
-import { Route as ApiV1FederationVerifyRouteImport } from './routes/api/v1/federation/verify'
-import { Route as ApiV1FederationWebhookRouteImport } from './routes/api/v1/federation/webhook'
 import { Route as ApiV1I18nLocaleRouteImport } from './routes/api/v1/i18n/$locale'
 import { Route as ApiV1I18nCurrentRouteImport } from './routes/api/v1/i18n/current'
 import { Route as ApiV1I18nLocalesRouteImport } from './routes/api/v1/i18n/locales'
@@ -160,7 +154,6 @@ import { Route as ApiV1SearchRebuildRouteImport } from './routes/api/v1/search/r
 import { Route as ApiV1SetupSaveRouteImport } from './routes/api/v1/setup/save'
 import { Route as ApiV1SetupStatusRouteImport } from './routes/api/v1/setup/status'
 import { Route as ApiV1SetupTestDbRouteImport } from './routes/api/v1/setup/test-db'
-import { Route as ApiV1SocialActionRouteImport } from './routes/api/v1/social/$action'
 import { Route as ApiV1SocialFeedStatsRouteImport } from './routes/api/v1/social/feed-stats'
 import { Route as ApiV1SocialFeedTimelineRouteImport } from './routes/api/v1/social/feed-timeline'
 import { Route as ApiV1SocialFetchFeedsRouteImport } from './routes/api/v1/social/fetch-feeds'
@@ -707,11 +700,6 @@ const ApiV1CommentsBatchRoute = ApiV1CommentsBatchRouteImport.update({
   path: '/api/v1/comments/batch',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiV1CommentsFederatedRoute = ApiV1CommentsFederatedRouteImport.update({
-  id: '/api/v1/comments/federated',
-  path: '/api/v1/comments/federated',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiV1CommentsModerateRoute = ApiV1CommentsModerateRouteImport.update({
   id: '/api/v1/comments/moderate',
   path: '/api/v1/comments/moderate',
@@ -723,31 +711,6 @@ const ApiV1CommentsPendingCountRoute =
     path: '/api/v1/comments/pending-count',
     getParentRoute: () => rootRouteImport,
   } as any)
-const ApiV1FederationFollowRoute = ApiV1FederationFollowRouteImport.update({
-  id: '/api/v1/federation/follow',
-  path: '/api/v1/federation/follow',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiV1FederationMetadataRoute = ApiV1FederationMetadataRouteImport.update({
-  id: '/api/v1/federation/metadata',
-  path: '/api/v1/federation/metadata',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiV1FederationTokenRoute = ApiV1FederationTokenRouteImport.update({
-  id: '/api/v1/federation/token',
-  path: '/api/v1/federation/token',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiV1FederationVerifyRoute = ApiV1FederationVerifyRouteImport.update({
-  id: '/api/v1/federation/verify',
-  path: '/api/v1/federation/verify',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiV1FederationWebhookRoute = ApiV1FederationWebhookRouteImport.update({
-  id: '/api/v1/federation/webhook',
-  path: '/api/v1/federation/webhook',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiV1I18nLocaleRoute = ApiV1I18nLocaleRouteImport.update({
   id: '/api/v1/i18n/$locale',
   path: '/api/v1/i18n/$locale',
@@ -987,11 +950,6 @@ const ApiV1SetupStatusRoute = ApiV1SetupStatusRouteImport.update({
 const ApiV1SetupTestDbRoute = ApiV1SetupTestDbRouteImport.update({
   id: '/api/v1/setup/test-db',
   path: '/api/v1/setup/test-db',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiV1SocialActionRoute = ApiV1SocialActionRouteImport.update({
-  id: '/api/v1/social/$action',
-  path: '/api/v1/social/$action',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiV1SocialFeedStatsRoute = ApiV1SocialFeedStatsRouteImport.update({
@@ -1437,14 +1395,8 @@ export interface FileRoutesByFullPath {
   '/api/v1/categories/$id': typeof ApiV1CategoriesIdRoute
   '/api/v1/comments/$id': typeof ApiV1CommentsIdRouteWithChildren
   '/api/v1/comments/batch': typeof ApiV1CommentsBatchRoute
-  '/api/v1/comments/federated': typeof ApiV1CommentsFederatedRoute
   '/api/v1/comments/moderate': typeof ApiV1CommentsModerateRoute
   '/api/v1/comments/pending-count': typeof ApiV1CommentsPendingCountRoute
-  '/api/v1/federation/follow': typeof ApiV1FederationFollowRoute
-  '/api/v1/federation/metadata': typeof ApiV1FederationMetadataRoute
-  '/api/v1/federation/token': typeof ApiV1FederationTokenRoute
-  '/api/v1/federation/verify': typeof ApiV1FederationVerifyRoute
-  '/api/v1/federation/webhook': typeof ApiV1FederationWebhookRoute
   '/api/v1/i18n/$locale': typeof ApiV1I18nLocaleRoute
   '/api/v1/i18n/current': typeof ApiV1I18nCurrentRoute
   '/api/v1/i18n/locales': typeof ApiV1I18nLocalesRoute
@@ -1486,7 +1438,6 @@ export interface FileRoutesByFullPath {
   '/api/v1/setup/save': typeof ApiV1SetupSaveRoute
   '/api/v1/setup/status': typeof ApiV1SetupStatusRoute
   '/api/v1/setup/test-db': typeof ApiV1SetupTestDbRoute
-  '/api/v1/social/$action': typeof ApiV1SocialActionRoute
   '/api/v1/social/feed-stats': typeof ApiV1SocialFeedStatsRoute
   '/api/v1/social/feed-timeline': typeof ApiV1SocialFeedTimelineRoute
   '/api/v1/social/fetch-feeds': typeof ApiV1SocialFetchFeedsRouteWithChildren
@@ -1656,14 +1607,8 @@ export interface FileRoutesByTo {
   '/api/v1/categories/$id': typeof ApiV1CategoriesIdRoute
   '/api/v1/comments/$id': typeof ApiV1CommentsIdRouteWithChildren
   '/api/v1/comments/batch': typeof ApiV1CommentsBatchRoute
-  '/api/v1/comments/federated': typeof ApiV1CommentsFederatedRoute
   '/api/v1/comments/moderate': typeof ApiV1CommentsModerateRoute
   '/api/v1/comments/pending-count': typeof ApiV1CommentsPendingCountRoute
-  '/api/v1/federation/follow': typeof ApiV1FederationFollowRoute
-  '/api/v1/federation/metadata': typeof ApiV1FederationMetadataRoute
-  '/api/v1/federation/token': typeof ApiV1FederationTokenRoute
-  '/api/v1/federation/verify': typeof ApiV1FederationVerifyRoute
-  '/api/v1/federation/webhook': typeof ApiV1FederationWebhookRoute
   '/api/v1/i18n/$locale': typeof ApiV1I18nLocaleRoute
   '/api/v1/i18n/current': typeof ApiV1I18nCurrentRoute
   '/api/v1/i18n/locales': typeof ApiV1I18nLocalesRoute
@@ -1705,7 +1650,6 @@ export interface FileRoutesByTo {
   '/api/v1/setup/save': typeof ApiV1SetupSaveRoute
   '/api/v1/setup/status': typeof ApiV1SetupStatusRoute
   '/api/v1/setup/test-db': typeof ApiV1SetupTestDbRoute
-  '/api/v1/social/$action': typeof ApiV1SocialActionRoute
   '/api/v1/social/feed-stats': typeof ApiV1SocialFeedStatsRoute
   '/api/v1/social/feed-timeline': typeof ApiV1SocialFeedTimelineRoute
   '/api/v1/social/fetch-feeds': typeof ApiV1SocialFetchFeedsRouteWithChildren
@@ -1876,14 +1820,8 @@ export interface FileRoutesById {
   '/api/v1/categories/$id': typeof ApiV1CategoriesIdRoute
   '/api/v1/comments/$id': typeof ApiV1CommentsIdRouteWithChildren
   '/api/v1/comments/batch': typeof ApiV1CommentsBatchRoute
-  '/api/v1/comments/federated': typeof ApiV1CommentsFederatedRoute
   '/api/v1/comments/moderate': typeof ApiV1CommentsModerateRoute
   '/api/v1/comments/pending-count': typeof ApiV1CommentsPendingCountRoute
-  '/api/v1/federation/follow': typeof ApiV1FederationFollowRoute
-  '/api/v1/federation/metadata': typeof ApiV1FederationMetadataRoute
-  '/api/v1/federation/token': typeof ApiV1FederationTokenRoute
-  '/api/v1/federation/verify': typeof ApiV1FederationVerifyRoute
-  '/api/v1/federation/webhook': typeof ApiV1FederationWebhookRoute
   '/api/v1/i18n/$locale': typeof ApiV1I18nLocaleRoute
   '/api/v1/i18n/current': typeof ApiV1I18nCurrentRoute
   '/api/v1/i18n/locales': typeof ApiV1I18nLocalesRoute
@@ -1925,7 +1863,6 @@ export interface FileRoutesById {
   '/api/v1/setup/save': typeof ApiV1SetupSaveRoute
   '/api/v1/setup/status': typeof ApiV1SetupStatusRoute
   '/api/v1/setup/test-db': typeof ApiV1SetupTestDbRoute
-  '/api/v1/social/$action': typeof ApiV1SocialActionRoute
   '/api/v1/social/feed-stats': typeof ApiV1SocialFeedStatsRoute
   '/api/v1/social/feed-timeline': typeof ApiV1SocialFeedTimelineRoute
   '/api/v1/social/fetch-feeds': typeof ApiV1SocialFetchFeedsRouteWithChildren
@@ -2097,14 +2034,8 @@ export interface FileRouteTypes {
     | '/api/v1/categories/$id'
     | '/api/v1/comments/$id'
     | '/api/v1/comments/batch'
-    | '/api/v1/comments/federated'
     | '/api/v1/comments/moderate'
     | '/api/v1/comments/pending-count'
-    | '/api/v1/federation/follow'
-    | '/api/v1/federation/metadata'
-    | '/api/v1/federation/token'
-    | '/api/v1/federation/verify'
-    | '/api/v1/federation/webhook'
     | '/api/v1/i18n/$locale'
     | '/api/v1/i18n/current'
     | '/api/v1/i18n/locales'
@@ -2146,7 +2077,6 @@ export interface FileRouteTypes {
     | '/api/v1/setup/save'
     | '/api/v1/setup/status'
     | '/api/v1/setup/test-db'
-    | '/api/v1/social/$action'
     | '/api/v1/social/feed-stats'
     | '/api/v1/social/feed-timeline'
     | '/api/v1/social/fetch-feeds'
@@ -2316,14 +2246,8 @@ export interface FileRouteTypes {
     | '/api/v1/categories/$id'
     | '/api/v1/comments/$id'
     | '/api/v1/comments/batch'
-    | '/api/v1/comments/federated'
     | '/api/v1/comments/moderate'
     | '/api/v1/comments/pending-count'
-    | '/api/v1/federation/follow'
-    | '/api/v1/federation/metadata'
-    | '/api/v1/federation/token'
-    | '/api/v1/federation/verify'
-    | '/api/v1/federation/webhook'
     | '/api/v1/i18n/$locale'
     | '/api/v1/i18n/current'
     | '/api/v1/i18n/locales'
@@ -2365,7 +2289,6 @@ export interface FileRouteTypes {
     | '/api/v1/setup/save'
     | '/api/v1/setup/status'
     | '/api/v1/setup/test-db'
-    | '/api/v1/social/$action'
     | '/api/v1/social/feed-stats'
     | '/api/v1/social/feed-timeline'
     | '/api/v1/social/fetch-feeds'
@@ -2535,14 +2458,8 @@ export interface FileRouteTypes {
     | '/api/v1/categories/$id'
     | '/api/v1/comments/$id'
     | '/api/v1/comments/batch'
-    | '/api/v1/comments/federated'
     | '/api/v1/comments/moderate'
     | '/api/v1/comments/pending-count'
-    | '/api/v1/federation/follow'
-    | '/api/v1/federation/metadata'
-    | '/api/v1/federation/token'
-    | '/api/v1/federation/verify'
-    | '/api/v1/federation/webhook'
     | '/api/v1/i18n/$locale'
     | '/api/v1/i18n/current'
     | '/api/v1/i18n/locales'
@@ -2584,7 +2501,6 @@ export interface FileRouteTypes {
     | '/api/v1/setup/save'
     | '/api/v1/setup/status'
     | '/api/v1/setup/test-db'
-    | '/api/v1/social/$action'
     | '/api/v1/social/feed-stats'
     | '/api/v1/social/feed-timeline'
     | '/api/v1/social/fetch-feeds'
@@ -2751,14 +2667,8 @@ export interface RootRouteChildren {
   ApiV1CaptchaImageRoute: typeof ApiV1CaptchaImageRoute
   ApiV1CommentsIdRoute: typeof ApiV1CommentsIdRouteWithChildren
   ApiV1CommentsBatchRoute: typeof ApiV1CommentsBatchRoute
-  ApiV1CommentsFederatedRoute: typeof ApiV1CommentsFederatedRoute
   ApiV1CommentsModerateRoute: typeof ApiV1CommentsModerateRoute
   ApiV1CommentsPendingCountRoute: typeof ApiV1CommentsPendingCountRoute
-  ApiV1FederationFollowRoute: typeof ApiV1FederationFollowRoute
-  ApiV1FederationMetadataRoute: typeof ApiV1FederationMetadataRoute
-  ApiV1FederationTokenRoute: typeof ApiV1FederationTokenRoute
-  ApiV1FederationVerifyRoute: typeof ApiV1FederationVerifyRoute
-  ApiV1FederationWebhookRoute: typeof ApiV1FederationWebhookRoute
   ApiV1I18nLocaleRoute: typeof ApiV1I18nLocaleRoute
   ApiV1I18nCurrentRoute: typeof ApiV1I18nCurrentRoute
   ApiV1I18nLocalesRoute: typeof ApiV1I18nLocalesRoute
@@ -2795,7 +2705,6 @@ export interface RootRouteChildren {
   ApiV1SetupSaveRoute: typeof ApiV1SetupSaveRoute
   ApiV1SetupStatusRoute: typeof ApiV1SetupStatusRoute
   ApiV1SetupTestDbRoute: typeof ApiV1SetupTestDbRoute
-  ApiV1SocialActionRoute: typeof ApiV1SocialActionRoute
   ApiV1SocialFeedStatsRoute: typeof ApiV1SocialFeedStatsRoute
   ApiV1SocialFeedTimelineRoute: typeof ApiV1SocialFeedTimelineRoute
   ApiV1SocialFetchFeedsRoute: typeof ApiV1SocialFetchFeedsRouteWithChildren
@@ -3520,13 +3429,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1CommentsBatchRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/v1/comments/federated': {
-      id: '/api/v1/comments/federated'
-      path: '/api/v1/comments/federated'
-      fullPath: '/api/v1/comments/federated'
-      preLoaderRoute: typeof ApiV1CommentsFederatedRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/v1/comments/moderate': {
       id: '/api/v1/comments/moderate'
       path: '/api/v1/comments/moderate'
@@ -3539,41 +3441,6 @@ declare module '@tanstack/react-router' {
       path: '/api/v1/comments/pending-count'
       fullPath: '/api/v1/comments/pending-count'
       preLoaderRoute: typeof ApiV1CommentsPendingCountRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/v1/federation/follow': {
-      id: '/api/v1/federation/follow'
-      path: '/api/v1/federation/follow'
-      fullPath: '/api/v1/federation/follow'
-      preLoaderRoute: typeof ApiV1FederationFollowRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/v1/federation/metadata': {
-      id: '/api/v1/federation/metadata'
-      path: '/api/v1/federation/metadata'
-      fullPath: '/api/v1/federation/metadata'
-      preLoaderRoute: typeof ApiV1FederationMetadataRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/v1/federation/token': {
-      id: '/api/v1/federation/token'
-      path: '/api/v1/federation/token'
-      fullPath: '/api/v1/federation/token'
-      preLoaderRoute: typeof ApiV1FederationTokenRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/v1/federation/verify': {
-      id: '/api/v1/federation/verify'
-      path: '/api/v1/federation/verify'
-      fullPath: '/api/v1/federation/verify'
-      preLoaderRoute: typeof ApiV1FederationVerifyRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/v1/federation/webhook': {
-      id: '/api/v1/federation/webhook'
-      path: '/api/v1/federation/webhook'
-      fullPath: '/api/v1/federation/webhook'
-      preLoaderRoute: typeof ApiV1FederationWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/v1/i18n/$locale': {
@@ -3903,13 +3770,6 @@ declare module '@tanstack/react-router' {
       path: '/api/v1/setup/test-db'
       fullPath: '/api/v1/setup/test-db'
       preLoaderRoute: typeof ApiV1SetupTestDbRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/v1/social/$action': {
-      id: '/api/v1/social/$action'
-      path: '/api/v1/social/$action'
-      fullPath: '/api/v1/social/$action'
-      preLoaderRoute: typeof ApiV1SocialActionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/v1/social/feed-stats': {
@@ -4758,14 +4618,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiV1CaptchaImageRoute: ApiV1CaptchaImageRoute,
   ApiV1CommentsIdRoute: ApiV1CommentsIdRouteWithChildren,
   ApiV1CommentsBatchRoute: ApiV1CommentsBatchRoute,
-  ApiV1CommentsFederatedRoute: ApiV1CommentsFederatedRoute,
   ApiV1CommentsModerateRoute: ApiV1CommentsModerateRoute,
   ApiV1CommentsPendingCountRoute: ApiV1CommentsPendingCountRoute,
-  ApiV1FederationFollowRoute: ApiV1FederationFollowRoute,
-  ApiV1FederationMetadataRoute: ApiV1FederationMetadataRoute,
-  ApiV1FederationTokenRoute: ApiV1FederationTokenRoute,
-  ApiV1FederationVerifyRoute: ApiV1FederationVerifyRoute,
-  ApiV1FederationWebhookRoute: ApiV1FederationWebhookRoute,
   ApiV1I18nLocaleRoute: ApiV1I18nLocaleRoute,
   ApiV1I18nCurrentRoute: ApiV1I18nCurrentRoute,
   ApiV1I18nLocalesRoute: ApiV1I18nLocalesRoute,
@@ -4802,7 +4656,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiV1SetupSaveRoute: ApiV1SetupSaveRoute,
   ApiV1SetupStatusRoute: ApiV1SetupStatusRoute,
   ApiV1SetupTestDbRoute: ApiV1SetupTestDbRoute,
-  ApiV1SocialActionRoute: ApiV1SocialActionRoute,
   ApiV1SocialFeedStatsRoute: ApiV1SocialFeedStatsRoute,
   ApiV1SocialFeedTimelineRoute: ApiV1SocialFeedTimelineRoute,
   ApiV1SocialFetchFeedsRoute: ApiV1SocialFetchFeedsRouteWithChildren,

@@ -109,7 +109,6 @@ check GET /api/v1/footprints
 check GET /api/v1/online
 check GET /api/v1/visitor/geo
 check GET /api/v1/visitor/weather
-check GET /api/v1/federation/metadata
 check GET /api/v1/public/albums
 check GET /api/v1/moments/recent-tags
 check GET /api/v1/captcha/challenge
@@ -143,9 +142,6 @@ check GET "/api/v1/music/search?q=test" 200,400
 check GET /api/v1/auth/passkey/available
 check GET /api/v1/rss/parse?url=https://example.com/feed 200,400,502
 check POST /api/v1/passport/identify 200,400
-check POST /api/v1/comments/federated 400,401,403,422
-check POST /api/v1/federation/follow 400,422
-check POST /api/v1/federation/verify 400,422
 check POST /api/v1/links/apply 400,422
 
 log ""

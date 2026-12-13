@@ -225,7 +225,6 @@ async function runCoreMigrations(sql: TransactionSql, fresh: boolean) {
   await sql.unsafe(`create unique index if not exists idx_metas_sync_provenance on ${table('metas')} (source_site_uuid, source_type, source_id) where source_site_uuid != ''`);
   await sql.unsafe(`create unique index if not exists idx_links_sync_provenance on ${table('links')} (source_site_uuid, source_type, source_id) where source_site_uuid != ''`);
   await dropLegacyIndex(sql, 'idx_media_sync_provenance', table('media'));
-  await sql.unsafe(`alter table ${table('followers')} add column if not exists following_id integer default 0`);
   await sql.unsafe(`alter table ${table('users')} add column if not exists reset_token varchar(64) default ''`);
   await sql.unsafe(`alter table ${table('users')} add column if not exists reset_token_expires_at bigint default 0`);
   await sql.unsafe(`alter table ${table('users')} add column if not exists totp_secret varchar(64) default ''`);
@@ -530,6 +529,12 @@ async function runCoreMigrations(sql: TransactionSql, fresh: boolean) {
   // 段落点评（读者对文章某段落做批注）整体下线，schema.sql 里已不再建这张表；
   // 老库升上来还留着，在这里清掉。
   await sql.unsafe(`drop table if exists ${table('annotations')}`);
+  // 联邦（federation）功能整体下线：跟随关系、联邦令牌、对端用户映射三张表
+  // 一并删掉。表里没有在用的数据（跟随只服务联邦，联邦评论回调已经删干净），
+  // 留着只会让每个查询都得记得避开它们。drop table if exists 是幂等的。
+  await sql.unsafe(`drop table if exists ${table('followers')}`);
+  await sql.unsafe(`drop table if exists ${table('federation_tokens')}`);
+  await sql.unsafe(`drop table if exists ${table('federated_users')}`);
   // 上游 v3.0.0 把 Coding 页整站下线，并在这里清掉 coding_* 配置与菜单条目。
   // 本站保留 Coding 页（页脚菜单挂着 /coding，且已配好 GitHub 仓库），
   // 所以这段清理必须去掉 —— 否则每次启动都会把 coding_* 配置和菜单条目删掉。
@@ -552,7 +557,9 @@ async function runCoreMigrations(sql: TransactionSql, fresh: boolean) {
     -- 走 services/auth-security.ts，跟这两个同名 option 无关。
     'two_factor_enabled', 'two_factor_code',
     -- 早已迁到 SEO 标签页的 seo_default_keywords，旧键空着没人用。
-    'site_keywords'
+    'site_keywords',
+    -- 联邦回调的共享密钥。联邦功能整体下线，后台表单与后端读取方都已删除。
+    'federation_webhook_secret'
   )`);
 }
 

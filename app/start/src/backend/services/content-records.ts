@@ -206,8 +206,7 @@ async function deleteUnusedLinkRssSubscription(feedUrl: unknown) {
   if (!rssUrl) return { rss_subscription_deleted: 0, feed_items_deleted: 0 };
   const rows = await many<{ id: number }>(
     `select rs.id from ${table('rss_subscriptions')} rs where rs.user_id = 1 and rs.feed_url = $1
-     and not exists (select 1 from ${table('links')} l where coalesce(l.rss_url, '') = $1)
-     and not exists (select 1 from ${table('followers')} f where f.user_id = rs.user_id and coalesce(f.source_site, '') = coalesce(rs.site_url, ''))`,
+     and not exists (select 1 from ${table('links')} l where coalesce(l.rss_url, '') = $1)`,
     [rssUrl],
   ).catch(() => []);
   const ids = rows.map((row) => Number(row.id)).filter(Boolean);

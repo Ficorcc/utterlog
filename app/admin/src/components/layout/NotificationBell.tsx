@@ -93,7 +93,7 @@ export default function NotificationBell() {
       try { data = JSON.parse(notification.data); } catch { data = {}; }
     }
     const fallbackTitles: Record<string, string> = {
-      comment: '新评论', feed: '关注动态更新', follow: '新的关注', federation: '联邦通知',
+      comment: '新评论', feed: '关注动态更新',
     };
     const title = String(notification?.title || data.title || fallbackTitles[String(notification?.type || '')] || '系统通知');
     const content = String(notification?.content || data.content || '');
@@ -101,8 +101,6 @@ export default function NotificationBell() {
     const targets: Record<string, string> = {
       comment: '/comments',
       feed: '/feeds',
-      follow: '/',
-      federation: '/',
     };
     return {
       title,
