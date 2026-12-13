@@ -12,6 +12,7 @@ import api from '@/lib/api';
 import toast from 'react-hot-toast';
 import PageTitle from '@/components/blog/PageTitle';
 import { siteFaviconUrl } from '@/lib/site-favicon';
+import { safeHttpUrl, safeImageUrl } from '@shared/safe-url';
 import { applyImageFallback } from '@/lib/image-fallback';
 import { datePartsInTimeZone } from '@/lib/timezone';
 import { useThemeContext } from '@/lib/theme-context';
@@ -274,42 +275,58 @@ export default function LegacyLinksView({ initialLinks, initialOptions }: { init
               )}
 
               <div className="friend-link-row-list">
-                {groupLinks.map(link => (
-                  <a
-                    key={link.id}
-                    href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="friend-link-row"
-                  >
-                    {link.avatar || link.logo || link.icon_url ? (
-                      <img
-                        src={link.avatar || link.logo || link.icon_url}
-                        alt=""
-                        className="friend-link-logo"
-                        // 不加 lazy 的话 React 19 会把这些 eager 图片提升成 head 里的
-                        // <link rel="preload">，36 条友链就是 36 条 —— 首屏只看得到
-                        // 七八条，其余全在抢带宽。
-                        loading="lazy"
-                        decoding="async"
-                        // 对方站点挂了（403/删图）就换成本地缓存的图标；没有本地
-                        // 图标就直接隐藏。绝不拿 favicon.la 无限重试。
-                        onError={(e) => { applyImageFallback(e.currentTarget, link.icon_url || ''); }}
-                      />
-                    ) : (
-                      <span className="friend-link-logo" aria-hidden="true" />
-                    )}
-                    <span className="friend-link-row-name">{link.name}</span>
-                    {/* 描述超长就省略号，完整内容挂 title */}
-                    <span className="friend-link-row-desc" title={link.description || undefined}>
-                      {link.description}
+                {groupLinks.map(link => {
+                  // 库里可能有历史脏数据（老版本没限制协议）。非 http/https 的
+                  // 地址不渲染成可点链接 —— javascript: 的 href 会在访客的
+                  // 浏览器里执行，而访客正站在这个站上。
+                  const href = safeHttpUrl(link.url);
+                  const avatar = safeImageUrl(link.avatar || link.logo || link.icon_url);
+                  const content = (
+                    <>
+                      {avatar ? (
+                        <img
+                          src={avatar}
+                          alt=""
+                          className="friend-link-logo"
+                          // 不加 lazy 的话 React 19 会把这些 eager 图片提升成 head 里的
+                          // <link rel="preload">，36 条友链就是 36 条 —— 首屏只看得到
+                          // 七八条，其余全在抢带宽。
+                          loading="lazy"
+                          decoding="async"
+                          // 对方站点挂了（403/删图）就换成本地缓存的图标；没有本地
+                          // 图标就直接隐藏。绝不拿 favicon.la 无限重试。
+                          onError={(e) => { applyImageFallback(e.currentTarget, link.icon_url || ''); }}
+                        />
+                      ) : (
+                        <span className="friend-link-logo" aria-hidden="true" />
+                      )}
+                      <span className="friend-link-row-name">{link.name}</span>
+                      {/* 描述超长就省略号，完整内容挂 title */}
+                      <span className="friend-link-row-desc" title={link.description || undefined}>
+                        {link.description}
+                      </span>
+                      {/* 没填 RSS 或还没抓到条目的，这里留空 —— 显示「未知」会让人以为站挂了 */}
+                      <span className="friend-link-row-time">
+                        {formatLastPost(link.last_post_at, timeZone)}
+                      </span>
+                    </>
+                  );
+                  return href ? (
+                    <a
+                      key={link.id}
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="friend-link-row"
+                    >
+                      {content}
+                    </a>
+                  ) : (
+                    <span key={link.id} className="friend-link-row">
+                      {content}
                     </span>
-                    {/* 没填 RSS 或还没抓到条目的，这里留空 —— 显示「未知」会让人以为站挂了 */}
-                    <span className="friend-link-row-time">
-                      {formatLastPost(link.last_post_at, timeZone)}
-                    </span>
-                  </a>
-                ))}
+                  );
+                })}
               </div>
             </div>
             );

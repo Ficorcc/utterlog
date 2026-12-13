@@ -1,20 +1,44 @@
 import { z } from 'zod';
 import { table } from '../config';
 import { exec, many, nowUnix, one } from '../db/helpers';
+import { isSafeHttpUrl } from '@shared/safe-url';
 
 export class PublicWriteError extends Error {
-  constructor(public readonly status: 400 | 403 | 404, public readonly code: string, message: string) {
+  constructor(public readonly status: 400 | 403 | 404 | 413, public readonly code: string, message: string) {
     super(message);
   }
 }
 
+/**
+ * 必填的 http/https 链接。
+ *
+ * 以前这里是 z.string().url() —— zod 的 .url() 只校验「是不是一个合法 URL」，
+ * **不校验协议**，所以 `javascript:alert(1)`、`data:text/html,<script>…`、
+ * `vbscript:…` 全都会被放行。这些值会原样进库，再被后台与前台渲染成
+ * `<a href>`：后台在待审列表里点一下，就是在后台自己的 origin 上执行脚本，
+ * 而后台的 access token 就明文躺在 localStorage 里。
+ *
+ * 现在换成协议白名单，只收 http/https。
+ */
+const requiredHttpUrl = (max: number) =>
+  z.string().trim().max(max).refine(isSafeHttpUrl, '只允许 http/https 链接');
+
+/** 可选的 http/https 链接：允许留空（'' 或不填），填了就必须是 http/https。 */
+const optionalHttpUrl = (max: number) =>
+  z.union([
+    z.literal(''),
+    z.string().trim().max(max).refine(isSafeHttpUrl, '只允许 http/https 链接'),
+  ]).optional();
+
 const linkApplicationSchema = z.object({
   name: z.string().trim().min(1).max(150),
-  url: z.string().trim().url().max(500),
+  url: requiredHttpUrl(500),
   description: z.string().trim().max(500).optional(),
-  logo: z.string().trim().max(500).optional(),
-  avatar: z.string().trim().max(500).optional(),
-  rss_url: z.string().trim().url().max(500).optional().or(z.literal('')),
+  // logo 与 avatar 以前连 URL 格式都不要求（只有 .max(500)），任何字符串都能
+  // 进来，现在和 url 用同一套协议白名单。
+  logo: optionalHttpUrl(500),
+  avatar: optionalHttpUrl(500),
+  rss_url: optionalHttpUrl(500),
   email: z.string().trim().email().max(150).optional().or(z.literal('')),
 });
 

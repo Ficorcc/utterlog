@@ -2,6 +2,7 @@
 
 import api from '@/lib/api';
 import { siteFaviconUrl } from '@/lib/site-favicon';
+import { safeHttpUrl, safeImageUrl } from '@shared/safe-url';
 import { applyImageFallback } from '@/lib/image-fallback';
 import { useThemeContext } from '@/lib/theme-context';
 import { useEffect, useMemo, useState } from 'react';
@@ -217,31 +218,47 @@ export default function ShanYingLinksView({
             <span>{section.items.length} 个邻居</span>
           </header>
           <div className="sy-links-grid">
-            {section.items.map((link) => (
-              <a
-                className="sy-link-chip"
-                href={link.url}
-                key={link.id}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={link.description || link.name}
-              >
-                <span className="sy-link-avatar">
-                  <span className="sy-link-avatar-initial" aria-hidden="true">{initialOf(link.name)}</span>
-                  {avatarOf(link) ? (
-                    <img
-                      src={avatarOf(link)}
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                      onError={(event) => { applyImageFallback(event.currentTarget, link.icon_url || ''); }}
-                    />
-                  ) : null}
+            {section.items.map((link) => {
+              // 库里可能有历史脏数据（老版本没限制协议）。非 http/https 的地址
+              // 不渲染成可点链接 —— 一个 javascript: 的 href 会在访客的浏览器
+              // 里执行，而访客正站在这个站上。
+              const href = safeHttpUrl(link.url);
+              const avatar = safeImageUrl(avatarOf(link));
+              const content = (
+                <>
+                  <span className="sy-link-avatar">
+                    <span className="sy-link-avatar-initial" aria-hidden="true">{initialOf(link.name)}</span>
+                    {avatar ? (
+                      <img
+                        src={avatar}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        onError={(event) => { applyImageFallback(event.currentTarget, link.icon_url || ''); }}
+                      />
+                    ) : null}
+                  </span>
+                  <strong>{link.name}</strong>
+                  {link.rss_url && <i className="sy-link-status" aria-label="已订阅 RSS" />}
+                </>
+              );
+              return href ? (
+                <a
+                  className="sy-link-chip"
+                  href={href}
+                  key={link.id}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={link.description || link.name}
+                >
+                  {content}
+                </a>
+              ) : (
+                <span className="sy-link-chip" key={link.id} title={link.description || link.name}>
+                  {content}
                 </span>
-                <strong>{link.name}</strong>
-                {link.rss_url && <i className="sy-link-status" aria-label="已订阅 RSS" />}
-              </a>
-            ))}
+              );
+            })}
           </div>
         </section>
       ))}

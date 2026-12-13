@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n';
 import { usePageBadge } from '@/layouts/DashboardLayout';
 import { siteFaviconUrl } from '@/lib/site-favicon';
+import { safeHttpUrl, safeImageUrl } from '../../../shared/safe-url';
 import LinkEmailMatchDialog from '@/components/links/LinkEmailMatchDialog';
 import { useSearchParams } from '@/lib/router';
 
@@ -708,7 +709,19 @@ export default function LinksPage() {
               </TableRow>
             ) : filteredLinks.map((link: any, i: number) => {
               // avatar 是服务端按 logo → Gravatar → 本地图标 算好的；都没有才回落 favicon 服务
-              const baseFavicon = link.avatar || link.logo || siteFaviconUrl(link.url);
+              //
+              // 库里可能有历史脏数据（老版本没限制协议，javascript: / data: 也能进来）。
+              // 渲染期再兜一层：非 http/https 的地址一律不渲染成可点链接，
+              // 头像也只认 http/https 与站内路径 —— 点一下就在后台 origin 上执行
+              // 脚本这种事，不能靠「入库时应该挡住了」来兜底。
+              //
+              // 头像用 safeImageUrl 而不是 safeHttpUrl：服务端抓回来的友链图标
+              // 存在 logo 列里，值是 /uploads/link-icons/xxx.webp 这种站内路径，
+              // 按纯 http(s) 判定会把它们的头像全弄丢。
+              const linkHref = safeHttpUrl(link.url);
+              const rssHref = safeHttpUrl(link.rss_url);
+              const avatarSrc = safeImageUrl(link.avatar) || safeImageUrl(link.logo);
+              const baseFavicon = avatarSrc || (linkHref ? siteFaviconUrl(link.url) : '');
               const favicon = baseFavicon ? `${baseFavicon}${baseFavicon.includes('?') ? '&' : '?'}v=${iconBust}` : '';
               return (
                 <TableRow key={link.id}>
@@ -723,13 +736,23 @@ export default function LinksPage() {
                     <span className="block truncate font-medium">{link.name}</span>
                     {Number(link.status) === 0 && <span className="text-2xs font-medium text-primary">待审核</span>}
                   </TableCell>
-                  <TableCell><a href={link.url} target="_blank" rel="noopener noreferrer" className="block truncate text-xs text-primary hover:underline">{link.url}</a></TableCell>
+                  <TableCell>
+                    {linkHref ? (
+                      <a href={linkHref} target="_blank" rel="noopener noreferrer" className="block truncate text-xs text-primary hover:underline">{link.url}</a>
+                    ) : (
+                      <span className="block truncate text-xs text-muted-foreground" title="不是 http/https 地址，不可点击">{link.url}</span>
+                    )}
+                  </TableCell>
                   <TableCell><span className="block truncate text-xs text-muted-foreground">{link.description || '—'}</span></TableCell>
                   <TableCell>
                     {link.rss_url ? (
                       <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
                         <Rss className="size-3 shrink-0 text-orange-500" />
-                        <a href={link.rss_url} target="_blank" rel="noopener noreferrer" className="block min-w-0 truncate text-xs text-muted-foreground hover:underline">{link.rss_url}</a>
+                        {rssHref ? (
+                          <a href={rssHref} target="_blank" rel="noopener noreferrer" className="block min-w-0 truncate text-xs text-muted-foreground hover:underline">{link.rss_url}</a>
+                        ) : (
+                          <span className="block min-w-0 truncate text-xs text-muted-foreground" title="不是 http/https 地址，不可点击">{link.rss_url}</span>
+                        )}
                       </span>
                     ) : <span className="text-muted-foreground">—</span>}
                   </TableCell>

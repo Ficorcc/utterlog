@@ -12,6 +12,7 @@ import api from '@/lib/api';
 import toast from 'react-hot-toast';
 import PageTitle from '@/components/blog/PageTitle';
 import { siteFaviconUrl } from '@/lib/site-favicon';
+import { safeHttpUrl, safeImageUrl } from '@shared/safe-url';
 import { applyImageFallback } from '@/lib/image-fallback';
 
 type ViewMode = 'card' | 'compact';
@@ -342,39 +343,56 @@ export default function NebulaLinksView({ initialLinks, initialOptions }: { init
               )}
 
               <div className={groupStyle(groupName) === 'compact' ? 'friend-link-compact-grid' : 'friend-link-card-grid'}>
-                {groupLinks.map(link => (
-                  <a
-                    key={link.id}
-                    href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={groupStyle(groupName) === 'compact' ? 'friend-link-compact-item' : 'friend-link-card-item'}
-                  >
-                    {link.avatar || link.logo || link.icon_url ? (
-                      <img
-                        src={link.avatar || link.logo || link.icon_url}
-                        alt=""
-                        className="friend-link-logo"
-                        onError={(e) => { applyImageFallback(e.currentTarget, link.icon_url || ''); }}
-                      />
-                    ) : (
-                      <span className="friend-link-logo" aria-hidden="true" />
-                    )}
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="friend-link-name">
-                        {link.name}
-                      </div>
-                      {groupStyle(groupName) !== 'compact' && link.description && (
-                        <div className="friend-link-description">
-                          {link.description}
-                        </div>
+                {groupLinks.map(link => {
+                  // 库里可能有历史脏数据（老版本没限制协议）。非 http/https 的
+                  // 地址不渲染成可点链接 —— javascript: 的 href 会在访客的
+                  // 浏览器里执行，而访客正站在这个站上。
+                  const href = safeHttpUrl(link.url);
+                  const avatar = safeImageUrl(link.avatar || link.logo || link.icon_url);
+                  const content = (
+                    <>
+                      {avatar ? (
+                        <img
+                          src={avatar}
+                          alt=""
+                          className="friend-link-logo"
+                          onError={(e) => { applyImageFallback(e.currentTarget, link.icon_url || ''); }}
+                        />
+                      ) : (
+                        <span className="friend-link-logo" aria-hidden="true" />
                       )}
-                    </div>
-                    {groupStyle(groupName) !== 'compact' && (
-                      <i className="fa-regular fa-arrow-up-right-from-square friend-link-external" />
-                    )}
-                  </a>
-                ))}
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="friend-link-name">
+                          {link.name}
+                        </div>
+                        {groupStyle(groupName) !== 'compact' && link.description && (
+                          <div className="friend-link-description">
+                            {link.description}
+                          </div>
+                        )}
+                      </div>
+                      {groupStyle(groupName) !== 'compact' && (
+                        <i className="fa-regular fa-arrow-up-right-from-square friend-link-external" />
+                      )}
+                    </>
+                  );
+                  const className = groupStyle(groupName) === 'compact' ? 'friend-link-compact-item' : 'friend-link-card-item';
+                  return href ? (
+                    <a
+                      key={link.id}
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={className}
+                    >
+                      {content}
+                    </a>
+                  ) : (
+                    <span key={link.id} className={className}>
+                      {content}
+                    </span>
+                  );
+                })}
               </div>
             </div>
             );
