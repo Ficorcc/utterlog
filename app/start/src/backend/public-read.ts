@@ -7,6 +7,7 @@ import { parsePermalinkPath } from './services/permalink';
 import { readOptionMap } from './services/options';
 import { siteTotalViews } from './services/analytics';
 import { friendLinkAvatar, friendLinkIndex, lastPostAtByFeed, matchFriendBadge } from './services/friend-links';
+import { emailIdentityHashSql } from './services/comment-rankings';
 import { avatarCandidates, siteAvatarUrl } from './services/avatar';
 import { bumpPostViewOnRead, type ReadVisitor } from './services/tracking';
 import { naiveWallClockString } from './wall-clock';
@@ -149,6 +150,11 @@ async function commentCountsByAuthor(rows: Array<Record<string, unknown>>) {
  * UA 不在保留名单里：前台要显示的是「系统 · 浏览器」两个短名，服务端解析好
  * 下发 os_name / browser_name 即可，UA 全串（精确到系统版本与设备型号）不该
  * 跟着每一条评论发给每个访客。
+ *
+ * 同步来源那几列（source_site_uuid / source_type / source_id）是内部溯源信息：
+ * 它们标出「这条数据是从哪个源站同步来的」，对外没有任何意义，只会让访客
+ * 拿到一份可反查本站同步拓扑的清单。脱敏只对匿名访客生效，登录后（后台评论
+ * 管理）原样保留。
  */
 const ANONYMOUS_COMMENT_REDACTIONS = {
   author_email: '',
@@ -157,6 +163,9 @@ const ANONYMOUS_COMMENT_REDACTIONS = {
   ip: '',
   client_hints: '',
   visitor_id: '',
+  source_site_uuid: '',
+  source_type: '',
+  source_id: '',
 } as const;
 
 /**
@@ -1079,10 +1088,14 @@ export async function listComments(params: {
   // A visitor may comment from another browser, so an authenticated account or
   // email takes precedence over the browser-local visitor id. Comments without
   // a stable identity must remain separate rather than being merged by name.
+  //
+  // 邮箱那一支是哈希不是明文，而且必须和评论排行榜用同一个表达式：
+  // 这把键是「同一个人」的判定依据，两边口径不一致时同一个人在评论列表和
+  // 排行榜里就是两个人（榜单会裂成两行，累计评论数也对不上）。
   const visitorIdentity = (alias: string) => `case
     when ${alias}.user_id > 0 then 'user:' || ${alias}.user_id::text
     when nullif(lower(trim(coalesce(${alias}.author_email, ''))), '') is not null
-      then 'email:' || lower(trim(${alias}.author_email))
+      then 'email:' || ${emailIdentityHashSql(alias)}
     when nullif(${alias}.visitor_id, '') is not null then 'visitor:' || ${alias}.visitor_id
     else 'comment:' || ${alias}.id::text
   end`;

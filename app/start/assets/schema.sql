@@ -1265,7 +1265,7 @@ CREATE TABLE public.ul_moment_comments (
     author_email character varying(200) DEFAULT ''::character varying NOT NULL,
     author_url character varying(500) DEFAULT ''::character varying NOT NULL,
     content text NOT NULL,
-    status character varying(20) DEFAULT 'approved'::character varying NOT NULL,
+    status character varying(20) DEFAULT 'pending'::character varying NOT NULL,
     visitor_id character varying(64) DEFAULT ''::character varying NOT NULL,
     created_at bigint NOT NULL,
     is_admin boolean DEFAULT false NOT NULL

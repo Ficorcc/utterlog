@@ -44,6 +44,15 @@ const LIMITS: Record<string, number> = {
   'comments:like': 60,
   'moments:like': 60,
   'location:reverse': 20,
+  // 搜索是纯读的，但每次都打一次全表 ilike（无全文索引），成本比写还高：
+  // 给 20 次 / 10 分钟，够人翻页翻几十页，脚本灌不动。
+  'search:query': 20,
+  // 匿名评论一次要跑一遍付费 AI 审核 + 三条通知，是全站最贵的公开写路径：
+  // 给 5 次 / 10 分钟，正常人连着写五条也就到顶了。
+  'comments:create': 5,
+  // CSP 违规上报端点：浏览器可能一次风暴式上报（页面里有几个被拦的源就会
+  // 连着报几条），给 120 次 / 10 分钟，够真实上报用，也不会被当放大器。
+  'csp:report': 120,
 };
 
 const buckets = new Map<string, Bucket>();

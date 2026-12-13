@@ -10,7 +10,8 @@ import { optionValue } from '../db/options';
 import { createNotification } from '../services/notifications';
 import { assignNextDisplayId, contentWordCount } from '../services/posts';
 import { findFeedIcon, refreshFeedIcons } from '../services/feed-icons';
-import { assertPublicHttpUrl, normalizePublicHttpUrl } from '../http/public-url';
+import { normalizePublicHttpUrl } from '../http/public-url';
+import { fetchPublicUrl, PublicFetchError, type FetchPublicResult } from '../http/fetch-public';
 import { ephemeral } from '../store/ephemeral';
 import { appVersion } from '../system/metrics';
 import { runSyncFinishWorker } from '../sync/worker';
@@ -486,27 +487,36 @@ function parseFeedDate(value: string, fallback = 0) {
 const feedBrowserUa =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
 
+/** RSS 响应上限。超了就是有人在塞大文件，或者对方站点坏了。 */
+const MAX_FEED_BYTES = 5 * 1024 * 1024;
+
 async function fetchFeedXml(url: string, timeoutMs = 15000) {
-  const safeUrl = await assertPublicHttpUrl(url);
-  let res = await fetch(safeUrl, {
-    headers: {
-      'user-agent': 'Mozilla/5.0 (compatible; Utterlog RSS Fetcher/1.0)',
-      accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
-    },
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  // 反爬拦截：部分 WAF 只放行浏览器 UA，改用浏览器 UA 再试一次
-  if (res.status === 401 || res.status === 403 || res.status === 429) {
-    res = await fetch(safeUrl, {
-      headers: { 'user-agent': feedBrowserUa, accept: '*/*' },
-      signal: AbortSignal.timeout(timeoutMs),
-    }).catch(() => res);
+  const safeUrl = normalizePublicHttpUrl(url);
+  const attempt = async (userAgent: string, accept: string) => {
+    try {
+      return await fetchPublicUrl(safeUrl, { timeoutMs, userAgent, accept, maxBytes: MAX_FEED_BYTES });
+    } catch (err) {
+      if (err instanceof PublicFetchError && err.code === 'TOO_LARGE') throw new Error('RSS 响应过大');
+      throw err;
+    }
+  };
+  let result: FetchPublicResult;
+  try {
+    result = await attempt(
+      'Mozilla/5.0 (compatible; Utterlog RSS Fetcher/1.0)',
+      'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
+    );
+  } catch (err) {
+    // 反爬拦截：部分 WAF 只放行浏览器 UA，改用浏览器 UA 再试一次
+    const status = err instanceof PublicFetchError ? err.status : undefined;
+    if (err instanceof PublicFetchError && err.code === 'HTTP_ERROR' && (status === 401 || status === 403 || status === 429)) {
+      result = await attempt(feedBrowserUa, '*/*').catch(() => { throw err; });
+    } else {
+      throw err;
+    }
   }
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const contentLength = Number(res.headers.get('content-length') || 0);
-  if (contentLength > 5 * 1024 * 1024) throw new Error('RSS 响应过大');
-  const xml = await res.text();
-  if (xml.length > 5 * 1024 * 1024) throw new Error('RSS 响应过大');
+  const xml = await result.response.text();
+  if (xml.length > MAX_FEED_BYTES) throw new Error('RSS 响应过大');
   return xml;
 }
 
@@ -979,13 +989,12 @@ function parseOgpHtml(html: string) {
 }
 
 async function parseOgp(url: string) {
-  const safeUrl = await assertPublicHttpUrl(url);
-  const res = await fetch(safeUrl, {
-    signal: AbortSignal.timeout(15000),
-    headers: { 'user-agent': 'Mozilla/5.0 (compatible; Utterlog/1.0)' },
+  const safeUrl = normalizePublicHttpUrl(url);
+  const { response } = await fetchPublicUrl(safeUrl, {
+    timeoutMs: 15000,
+    userAgent: 'Mozilla/5.0 (compatible; Utterlog/1.0)',
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const html = (await res.text()).slice(0, 400 * 1024);
+  const html = (await response.text()).slice(0, 400 * 1024);
   return { result: parseOgpHtml(html), html };
 }
 
@@ -1041,19 +1050,18 @@ async function fetchDoubanMovieSubject(subjectId: string) {
 }
 
 async function fetchDoubanHtml(url: string, userAgent: string) {
-  const safeUrl = await assertPublicHttpUrl(url);
-  const res = await fetch(safeUrl, {
-    signal: AbortSignal.timeout(15000),
+  const safeUrl = normalizePublicHttpUrl(url);
+  const { response, finalUrl } = await fetchPublicUrl(safeUrl, {
+    timeoutMs: 15000,
+    userAgent,
     headers: {
-      'user-agent': userAgent,
       accept: 'text/html,application/xhtml+xml',
       'accept-language': 'zh-CN,zh;q=0.9',
     },
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const html = (await res.text()).slice(0, 400 * 1024);
-  // 风控页没有正文，不算解析成功
-  if (/sec\.douban\.com/i.test(res.url) || /<title[^>]*>\s*豆瓣\s*<\/title>/i.test(html)) {
+  const html = (await response.text()).slice(0, 400 * 1024);
+  // 风控页没有正文，不算解析成功（跳到 sec.douban.com 的地址也算）
+  if (/sec\.douban\.com/i.test(finalUrl) || /<title[^>]*>\s*豆瓣\s*<\/title>/i.test(html)) {
     throw new Error('豆瓣风控拦截');
   }
   return html;

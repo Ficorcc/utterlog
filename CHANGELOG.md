@@ -7,11 +7,17 @@
 
 ## 未发布
 
-- **全站有了 CSP 响应头**：此前整个站点一条 `Content-Security-Policy` 都没有 —— 反代层只配了 HSTS / X-Frame-Options / nosniff / Referrer-Policy，CSP 一直是空的。现在在**应用层**给每条 HTML 响应加上：新建 `src/server/csp.ts` 统一生成策略文本，`Bun.serve` 的 fetch 最外层对最终响应补头 —— 不动反代配置（避免跟另一套实例的运维撞车，也避免「仓库改了线上没改」的漂移）。策略内容：`default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'`；`script-src 'self' 'unsafe-inline'` 加一串明确列出的外部域名（litezoom / jieqi / twitter / jsdelivr / googletagmanager / unpkg）；`script-src-attr 'none'` 独立生效，堵掉 HTML 内联事件属性；`style-src / img-src / font-src / connect-src / media-src / worker-src / frame-src / manifest-src` 各自按站点实际用到的外链放行。**为什么不用 nonce**：TanStack Start 服务端没有 nonce 的写入口（`router.options.ssr.nonce` 只在客户端读 `<meta property="csp-nonce">`，服务端无处写这个 meta），框架自己生成的三段内联脚本（滚动恢复 / 流式注水 / 边界脚本）硬套 nonce 等于白屏；改用「不用 nonce、但把来源域名列死 + 禁止内联事件属性」的组合。另外留了 `UTTERLOG_CSP_MODE` 开关（enforce / report / off，默认 enforce），线上要回退随时改环境变量；每条 HTML 响应另带探针头 `x-utterlog-csp`，便于确认当前模式。新增 `app/start/test/csp.test.ts`（12 条断言）。
+- **全站有了 CSP 响应头**：此前整个站点一条 `Content-Security-Policy` 都没有 —— 反代层只配了 HSTS / X-Frame-Options / nosniff / Referrer-Policy，CSP 一直是空的。现在在**应用层**给每条 HTML 响应加上：新建 `src/server/csp.ts` 统一生成策略文本，`Bun.serve` 的 fetch 最外层对最终响应补头 —— 不动反代配置（避免跟另一套实例的运维撞车，也避免「仓库改了线上没改」的漂移）。策略内容：`default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'`；`script-src 'self' 'unsafe-inline'` 加一串明确列出的外部域名（litezoom / jieqi / twitter / jsdelivr / googletagmanager / unpkg / 自建统计）；`script-src-attr 'none'` 独立生效，堵掉 HTML 内联事件属性；`style-src / img-src / font-src / connect-src / media-src / worker-src / frame-src / manifest-src` 各自按站点实际用到的外链放行。**为什么不用 nonce**：TanStack Start 服务端没有 nonce 的写入口（`router.options.ssr.nonce` 只在客户端读 `<meta property="csp-nonce">`，服务端无处写这个 meta），框架自己生成的三段内联脚本（滚动恢复 / 流式注水 / 边界脚本）硬套 nonce 等于白屏；改用「不用 nonce、但把来源域名列死 + 禁止内联事件属性」的组合。另外留了 `UTTERLOG_CSP_MODE` 开关（enforce / report / off，默认 enforce），线上要回退随时改环境变量；每条 HTML 响应另带探针头 `x-utterlog-csp`，便于确认当前模式。新增 `app/start/test/csp.test.ts`（20 条断言）。
 
 - **后台「一键升级」在生产上真正能用了**：仓库里一直有 `utterlog-update.path` / `.service` 两个 systemd 单元模板和 `scripts/update-bun.sh`（独立 worktree 构建 → 跑 `bun run verify` → 切产物 → 健康检查不过自动回退），但生产机只装了 `.service`、`.path` 一直缺 —— 后台的探测逻辑要求 `systemctl is-active utterlog-update.path` 通过，探测不过就一直提示「当前 Bun/systemd 部署未启用后台升级」，按钮点了没反应。现在按模板渲染装上 `.path`（监听 `.runtime/update.request`），`daemon-reload` + `enable --now`，服务器 `.env` 补齐 `UTTERLOG_INSTALL_DIR` / `UTTERLOG_SERVICE` / `UTTERLOG_SERVICE_USER` / `UTTERLOG_UPDATE_PATH_UNIT` / `UTTERLOG_UPDATE_REQUEST_FILE` 五项，探测的三个条件（path 单元 active、请求文件目录可写、升级脚本可执行）实测全部通过。为免仓库与线上漂移，部署脚本新增一步：按服务器 `.env` 里的请求文件路径重渲染 `.path` 并重新 enable（只在 `.service` 已存在时装，失败只告警不阻断部署）。
 
 ### 新增
+
+- **CSP 违规有了服务端上报端点**：策略里加 `report-uri /api/v1/csp-report`，浏览器遇到被 CSP 拦下的资源会自动 POST 一条过来（`application/csp-report`），服务端把「哪条指令拦的、拦的是哪个域名、来自哪个页面」写进 journald，并接了频控（120 次/10 分钟）防止上报端点本身被当放大器。有了它，灰度期间不需要人盯着浏览器控制台 —— 漏一个域名的后果是「某个脚本静默不执行，页面看着完全正常」，而这种事件不会自己跳出来。
+
+- **后台「一键升级」的 systemd 单元会同时渲染 `.path` 与 `.service`**：以前部署脚本只渲染 `.path`，`deploy/systemd/utterlog-update.service` 模板的任何变更永远到不了线上（当前线上与模板恰好一致，但那是巧合）。现在两个单元一起渲染、一起校验、一起装。
+
+- **第五轮全站审计报告 `AUDIT-2026-12-13-R5.md`**：产出全项目 + 全站复扫报告（约 66 KB，48 个小节），本轮修复即按其 §10「落地顺序（前 10）」逐条执行。
 
 - **全站 SEO 头一次补齐：og / twitter / canonical / JSON-LD / 非空 description**：此前全站 13 个页面的 `og:*`、`twitter:*`、`canonical`、`JSON-LD` **一个都没有**，`<meta name="description">` 13 个页面**全是空串** —— 后台「设置 → SEO」里的四个字段（默认描述 / 关键词 / 分享图 / twitter 账号）写进库也没人读。现在在唯一的 head 出口（`lib/public-route.ts` 的 `publicPageHead`）一次补齐：每页都有 `og:site_name / og:type / og:title / og:description / og:url / og:image`、`twitter:card / twitter:title / twitter:description`（有站点 logo 时补 `og:image` 与 `twitter:image`）、`<link rel="canonical">`，以及一段 `application/ld+json`（文章页是 `BlogPosting`，其余是 `WebPage` 并挂到 `WebSite`）。canonical 用**真实路径**而不是猜的：文章的规范地址按后台的永久链接结构（本站是 `/archives/%display_id%`）与站点时区算出来，日期归档页是 `/日期/年/月/日`，分类标签是 `/categories/<别名>`。description 也不再是空串：文章用自己写的 SEO 描述或摘要，其余页面用「页面名 · 站点名 · 副标题」。实测线上 `/archives`：description 从空串变成「归档 · 荒野菲克 · 在路上的思绪与脚印」，canonical 指向 `https://ficor.net/archives`，JSON-LD 已进 HTML。
 
@@ -57,6 +63,12 @@
 - **/about 与 /dashboard 的图片补上尺寸，页面不再跳版**：这两个页面共 49 张 `<img>` 全都没有 `width` / `height`（友链页 87 张、首页 17 张上一轮已补）。`/dashboard` 那 37 张里 35 张是评论头像，全部来自同一个共享组件 `CommentAvatar` —— 改一处即全覆盖；`/about` 的头像是固定 112×112 的圆形容器、好物封面是 4:3 的网格容器、唱臂与唱片是固定尺寸，都按容器实际渲染尺寸标注，不编造固有比例；页脚场景图与站标同理。带 markdown 的部分统一 `loading="lazy" decoding="async"`。新增 `app/start/test/image-dimensions.test.tsx`（5 条断言）。
 
 ### 优化
+
+- **CSP 白名单不再靠人肉维护：后台「代码注入」里出现的域名自动并入策略**。以前白名单是写死在代码里的常量 —— 站长往后台加一个统计脚本，脚本被 CSP 静默拦下，页面看着完全正常，只是统计再也不涨（上线当天就踩过一次：统计从 13:44:53 起逐分钟断档）。现在策略每分钟重读一次 `custom_head_code`，把里面的 origin 抽出来并进 `script-src` / `connect-src` / `style-src` / `font-src`，第三方脚本变成开箱即用，而不是每次都要改代码重新部署。
+
+- **出网抓取统一成一个函数，5 处 SSRF 只校验首跳的问题一次性解决**：新增 `backend/http/fetch-public.ts`，`redirect: 'manual'` 逐跳手动跟随，每一跳的地址（相对地址基于上一跳解析）都重新过一遍内网校验 —— 一个公网地址 302 到 `127.0.0.1` 是最常见的绕过写法。原先只在校验入口时查一次的 5 处调用点（RSS 抓取 / OGP 元数据 / 豆瓣页面 / 同步媒体下载 / 后台媒体下载）全部改用它，并保留了各自的行为差异（RSS 的反爬重试、豆瓣的风控页判定、媒体的大小上限与扩展名推断）。错误分型（地址不被允许 / HTTP 状态码 / 超时 / 响应过大 / 跳转过多 / 网络失败），对外消息不出现解析出来的内网地址。
+
+- **备份有了异地副本**：接入 Cloudflare R2，备份包除了留在本机还会在云端存一份。实测一次真实备份：142,435,085 字节的 zip 从服务器上传到 `utterlog-backup` 桶，桶内对象字节数与本地完全一致。
 
 - **每个页面不再白下载用不上的 JS：归档页首屏 JS+CSS 从 1,138,330 字节降到 877,519 字节（brotli 传输 322,785 → 248,874）**：站点的「空闲预取」原先会把**全部 9 个页面 chunk** 拉一遍 —— 归档页一个都用不上，实测白下 514,856 字节（brotli 141,222），其中包括 153,911 字节的整条 markdown 解析管线、145,381 字节的音乐播放器单例、41,796 字节的足迹地图样式表。现在改成两段机制：①**空闲预取只留白名单**（说说 / 友链 / 订阅 / 关于 —— 按生产访问日志挑的，都是导航里点得到且真有人点的）；②**悬停即取**：鼠标划过链接、键盘聚焦、手指按下时，才去拉那个页面的 chunk（足迹、音乐、Coding 这些又大又少有人逛的页面都走这条，零浪费）。同时把「关于」页那两个重依赖改成按需加载 —— 它的 markdown 渲染器与内嵌播放器各自独立成 chunk，只有真渲染到才下载，关于页 chunk 因此从 16,947 降到 9,470 字节。**实测对比（线上回源，brotli 传输口径）**：
 
@@ -107,6 +119,22 @@
 - **生产库国家维度的历史脏数据订正**：统计日表的 country 维度里，同一国家在不同日期被写成了大小写不同的两套代码 —— 466 行是小写（cn / us / sg / uz / jp…，最后一次出现是 2026-07-05，正是写入侧统一口径生效之前留下的）。主键含 `dim_extra`，两行不会互相覆盖，但按国家聚合的统计被割裂：2026-07-04 的「中国」被拆成 `中国|cn`（3 访客）与 `中国|CN`（52 访客）两行。订正脚本把同日同名、仅代码大小写不同的行合并（visits 与 unique_visitors 求和），并把 country 维度的代码统一成大写。**实测：1,793 → 1,791 行，visits 22,913 与 unique_visitors 12,528 前后完全守恒，小写代码 466 → 0，代码取值 133 → 94，空行（76 行 / 817 / 646）原样保留，非 country 的 2,689 行一个字节没动；重复执行 DELETE 0、快照完全一致（幂等）**。执行前已把 country 维度整份导出备份到服务器的备份目录，回滚 SQL 留在取证报告里。
 
 ### 修复
+
+- **CSP 把站点自有的统计脚本拦掉了（上线当天引入的线上回归）**：白名单里没有自建统计域名，注入的 `script.js` 被静默拦下不执行 —— 浏览器实测 `securitypolicyviolation` 报 `blockedURI: https://stats.ficor.net/script.js`、`effectiveDirective: script-src-elem`，`window.litestats` 与 `window.plost` 都是 `undefined`；统计库里的事件在应用重启那一刻起归零，而页面看起来完全正常，只是统计不涨。现在补上该域名（`script-src` + `connect-src`），并加了断言测试钉住 —— 漏一个域名等于每过一分钟就永久丢一段 PV。
+
+- **公开页 `/dashboard` 的注水载荷里带着 20 个真实访客邮箱明文**：评论排行榜把 `email:` + 规范化邮箱当身份键，原样进 `entries[].key`，而 `/dashboard` 每页页脚都有链接，谁 curl 一次就能把最近访客的邮箱清单拖走。现在身份键改成**邮箱哈希**（Postgres 侧 `md5(lower(trim(...)))`，数据库这一侧不再产出明文键），归一化口径与原来完全一致（`A@x.com` 与 `a@x.com` 仍是同一个人）。文章评论、说说评论与评论列表的访客统计三处必须用同一个表达式 —— 那是「同一个人」的合并键，口径差一点榜单就会裂成两行，所以抽成一个函数由三处共用。前端零改动（只把 `item.key` 当 React key 用，从不渲染）。
+
+- **搜索接口不再把整篇文章的每一个字段都发出去**：原先关键词分支是 `select * from posts`，单次响应 282,000 字节全文字段。现在改成显式字段白名单（id / title / slug / excerpt / cover_url / 三个时间戳），另给一段截断到 300 字符的正文片段 `content_snippet`；`source_site_uuid` 这类内部同步来源列不在白名单里。同时给 `GET /api/v1/search` 接上限流（20 次/10 分钟）—— 那条路径每次都打一次全表 `ilike`，还会顺带打一次付费的 embedding API。
+
+- **评论接口不再下发内部溯源字段**：500 条评论里 487 条带着 `source_site_uuid`（形如 `acc0bee8-…`），那是「这条数据从哪个源站同步来」的内部标识，对访客没有意义，却是一份可反查本站同步拓扑的清单。匿名访客拿到的评论现在一并抹掉 `source_site_uuid` / `source_type` / `source_id`（管理员视图原样保留）。
+
+- **`POST /api/v1/comments` 接上限流**：这个接口完全匿名（没有登录、没有验证码），此前完全没有频控，而每提交一条匿名评论要跑一次付费 AI 审核加三条通知，是全站最贵的公开写路径。现在按 IP 限流 5 次/10 分钟，限流排在最前面（任何数据库写入与 AI 调用之前）。
+
+- **部署脚本同步后台升级单元的那一步不再有静默失败**：单元名以前写死 `utterlog-update.*`（用同一脚本部署第二套实例时会把主站的单元覆盖掉），请求文件路径用 `sed` 拼（`&` 会被展开成匹配文本、`|` 会把替换表达式拆断、空格会让 systemd 按空白切分 `PathExists` 的值、`%` 会触发 systemd 说明符展开），而且重定向到目标文件会**先创建并截断它** —— 渲染失败就把已装好的单元清空，部署还照样报「成功」。现在：单元名从服务器 `.env` 取（可被部署环境变量覆盖）并做字符白名单校验；路径用字面量替换（不走 `sed`）；渲染到临时文件 → `systemd-analyze verify` 通过 → 才落盘；单元同步失败时整个脚本以非零退出，不再只有一行 warn。
+
+- **SSH 不再允许 root 用口令登录**：生产机 `PermitRootLogin yes` + `PasswordAuthentication yes` 暴露在公网 22 端口上，等于要在线扛爆破。现在改用 drop-in 配置关掉口令认证（`PermitRootLogin prohibit-password` + `PasswordAuthentication no`），root 的密钥授权保持不变 —— 这台机器上有 shell 的账号只有 root 一个，其余都是锁定或 nologin，所以关掉口令不影响任何服务与自动化。实测：新开的密钥连接正常，口令认证探测被拒（`Permission denied (publickey)`）。
+
+- **说说评论的默认状态从「approved」改成「pending」**：生产库那列的默认值还是 `approved` —— 任何一处忘了显式写 `status` 的插入都会「发出去就公开」，绕过审核。生产库已改（历史 7 条 approved 数据不变，只是以后新插入默认 pending），`schema.sql` 与建表语句同步。
 
 - **匿名可取的东西收紧了一轮**：①`GET /api/v1/options` 原先对任何访客返回 201 个键，实测吐出**微信 OpenID、Telegram 会话 id 与标题、站长与发信邮箱、SMTP 主机与账号、AI 系统提示词与数据权限、站点 UUID** —— 现在改成白名单（前台真正会读的那几十个键 + 社交与插件两个前缀族），实测这些键一个都不再出现；②**前台站点与后台 SPA 不再共用同一个 localStorage 键** —— 后台的 persist 键改成独立的 `utterlog-admin-auth`，公开站点上的任意脚本（自定义 head 代码、插件 hook、未净化 SVG）再也读不到后台那个 30 天有效的 refresh token；③**「登录即管理员」改掉** —— 原来只看有没有令牌、不看角色，任何一个普通账号登录后就能读全部草稿、待审评论、评论者的邮箱与原始 IP；现在一律按 `role === 'admin'` 判定。
 
@@ -167,6 +195,10 @@
 ### 移除
 
 - **695 行死代码删除**：全仓按 import specifier 扫过（含动态 `import()` 与字符串路径引用）、确认零引用的 6 个文件一并删掉 —— `web/components/blog/classic/PostNavigation.tsx`(324 行)、`classic/TableOfContents.tsx`(147)、`blog/Avatar.tsx`(76)、`blog/useReaderScrollReveal.ts`(59)、`lib/use-mini-music.ts`(59)、`lib/blog-api.ts`(30)。删前扫一遍、删后再扫一遍。
+
+- **访客邮箱明文不再出现在公开载荷里**：评论排行榜与评论列表的身份键原来是 `email:` + 规范化邮箱，现在统一换成哈希（见「修复」段）。这是本轮唯一一处「从前端可见变成不可见」的移除 —— 前端本来也只用它当 React key，不渲染内容，所以页面表现不变。
+
+
 
 - **联邦（federation）功能整体下线**：站点之间的联邦互相关注、联邦评论回调、联邦通知回调这一整套功能不再保留，相关代码、接口与数据表一并删除。删掉的东西：6 个接口文件（联邦关注 / 元数据 / 令牌 / 校验 / 通知回调 / 联邦评论）与后端约 290 行联邦实现（签发与校验联邦令牌、接收联邦评论、接收联邦通知、发起与取消对端关注、读取对端站点信息等），后台「设置 → 第三方服务 → 联邦」里的密钥配置项、通知中心里的联邦通知类型、Telegram 与微信的「新关注通知」推送及每日报告里的「联邦关注者」一行，新建站点时也不再自动生成联邦密钥。数据库里三张联邦专用的表（关注关系、联邦令牌、对端用户映射）随迁移删除，删前已整表备份到服务器的备份目录。**站点评论功能不受影响**：另有一套「通行密钥」（utterlog passport）机制仍在使用 —— 它是向 id.utterlog.com 换取已验证身份的那套单点登录，访客用它发评论可以直接通过待审，与联邦回调不是同一件事，因此原样保留（原先混用的错误类名也一并改成了 PassportServiceError）。
 

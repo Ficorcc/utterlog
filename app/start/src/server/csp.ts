@@ -52,6 +52,10 @@ const SCRIPT_HOSTS = [
   'https://cdn.jsdelivr.net',
   'https://www.googletagmanager.com',
   'https://unpkg.com',
+  // 自建统计（plost）：后台「代码注入」里挂的 script.js，beacon 走同域的
+  // /api/send。曾经漏在这里 → 脚本被 CSP 拦下不执行，统计从上线那一刻起
+  // 每分钟丢一段 PV，而页面看起来完全正常（只是统计不涨）。
+  'https://stats.ficor.net',
 ];
 
 /**
@@ -102,6 +106,8 @@ const CONNECT_HOSTS = [
   'https://events.mapbox.com',
   'https://api.github.com',
   'https://id.utterlog.com',
+  // 统计脚本的 beacon 上报端点（与 script-src 同源，见 SCRIPT_HOSTS 注释）。
+  'https://stats.ficor.net',
 ];
 
 /** 内嵌播放器：YouTube / B 站 / Twitter 挂件。 */
@@ -111,7 +117,60 @@ const FRAME_HOSTS = [
   'https://platform.twitter.com',
 ];
 
-export function buildContentSecurityPolicy(): string {
+/**
+ * 从后台「代码注入」的内容里抽出第三方域名，并入 CSP 白名单。
+ *
+ * 为什么要做这一步：后台那个输入框允许站长挂任意第三方的 script / link / pixel。
+ * CSP 一旦是「写死的域名列表」，站长往里加一个统计脚本，页面看起来正常但那个
+ * 脚本静默不执行 —— 这就是统计断档那次事故的根因。把「人肉维护白名单」换成
+ * 「从注入内容里自动并入」，第三方脚本就变成开箱即用，而不是每次都要改代码
+ * 重新部署。
+ *
+ * 只取 origin（scheme + host + port），不含路径：`script-src` / `connect-src`
+ * 的源表达式本来就是按 origin 匹配的。
+ *
+ * 逐个 URL 解析而不是裸正则截字符串，避免把 `https://a.com/x` 截成
+ * `https://a.com/x` 之外的东西；解析失败（相对路径、协议相对等）就跳过。
+ */
+export function extractInjectedOrigins(html: string): string[] {
+  const source = String(html || '');
+  if (!source) return [];
+  const found = new Set<string>();
+  // 匹配绝对 URL 与协议相对 URL。终止符覆盖了 HTML 属性里的引号、空格、
+  // 尖括号，以及 JS 字符串里的引号。
+  const pattern = /https?:\/\/[^\s"'<>\\)]+|\/\/[^\s"'<>\\)]+/g;
+  for (const match of source.matchAll(pattern)) {
+    const raw = match[0];
+    try {
+      const url = new URL(raw.startsWith('//') ? `https:${raw}` : raw);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
+      if (!url.hostname) continue;
+      // 同源的不必再加一遍（'self' 已经覆盖），省得策略文本变长。
+      found.add(url.origin);
+    } catch {
+      // 不是合法 URL（相对路径、模板占位符等）→ 忽略。
+    }
+  }
+  return [...found];
+}
+
+/**
+ * 把额外 origin 并进白名单，去重并排除已经在静态列表里的。
+ */
+function mergeOrigins(extraOrigins: string[]): string[] {
+  const known = new Set([...SCRIPT_HOSTS, ...STYLE_HOSTS, ...CONNECT_HOSTS, ...FONT_HOSTS]);
+  const merged: string[] = [];
+  for (const raw of extraOrigins || []) {
+    const origin = String(raw || '').trim().replace(/\/+$/, '');
+    if (!origin || known.has(origin)) continue;
+    known.add(origin);
+    merged.push(origin);
+  }
+  return merged;
+}
+
+export function buildContentSecurityPolicy(extraOrigins: string[] = []): string {
+  const injected = mergeOrigins(extraOrigins);
   const directives: Array<[string, string[]]> = [
     ['default-src', ["'self'"]],
     ['base-uri', ["'self'"]],
@@ -119,19 +178,21 @@ export function buildContentSecurityPolicy(): string {
     ['frame-ancestors', ["'none'"]],
     ['form-action', ["'self'"]],
     // 'unsafe-inline' 是刚需：框架内联脚本 + 后台代码注入的内联脚本。
-    ['script-src', ["'self'", "'unsafe-inline'", ...SCRIPT_HOSTS]],
+    ['script-src', ["'self'", "'unsafe-inline'", ...SCRIPT_HOSTS, ...injected]],
     // 独立于 script-src 生效：HTML 内联事件属性（onclick=…）一律不跑。
     ['script-src-attr', ["'none'"]],
-    ['style-src', ["'self'", "'unsafe-inline'", ...STYLE_HOSTS]],
+    ['style-src', ["'self'", "'unsafe-inline'", ...STYLE_HOSTS, ...injected]],
     ['img-src', ["'self'", 'data:', 'blob:', ...IMG_HOSTS, 'https:']],
-    ['font-src', ["'self'", 'data:', ...FONT_HOSTS]],
-    ['connect-src', ["'self'", ...CONNECT_HOSTS]],
+    ['font-src', ["'self'", 'data:', ...FONT_HOSTS, ...injected]],
+    ['connect-src', ["'self'", ...CONNECT_HOSTS, ...injected]],
     // 影视页的 video_url 可能指向任意外部 CDN，所以这里放开 https:。
     ['media-src', ["'self'", 'blob:', 'data:', 'https:']],
     // mapbox-gl 用 blob: worker。
     ['worker-src', ["'self'", 'blob:']],
     ['frame-src', ["'self'", ...FRAME_HOSTS]],
     ['manifest-src', ["'self'"]],
+    // 违规上报端点（前端浏览器自动 POST 过来）。
+    ['report-uri', ['/api/v1/csp-report']],
     ['upgrade-insecure-requests', []],
   ];
 

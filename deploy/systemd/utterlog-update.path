@@ -3,7 +3,7 @@ Description=Watch for Utterlog update requests
 
 [Path]
 PathExists=__UPDATE_REQUEST_FILE__
-Unit=utterlog-update.service
+Unit=__UPDATE_SERVICE_UNIT__
 
 [Install]
 WantedBy=multi-user.target

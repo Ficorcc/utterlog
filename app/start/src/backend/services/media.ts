@@ -3,7 +3,8 @@ import { resolve } from 'node:path';
 import { config, table } from '../config';
 import { exec, many, nowUnix, one } from '../db/helpers';
 import { optionValue } from '../db/options';
-import { assertPublicHttpUrl } from '../http/public-url';
+import { normalizePublicHttpUrl } from '../http/public-url';
+import { fetchPublicUrl, PublicFetchError } from '../http/fetch-public';
 import {
   allowedMediaExts,
   detectMediaCategory,
@@ -191,27 +192,41 @@ export async function downloadMediaUrl(body: Record<string, unknown>) {
   if (!rawUrl) throw new MediaServiceError(400, 'VALIDATION_ERROR', 'url 不能为空');
   let safeUrl: string;
   try {
-    safeUrl = await assertPublicHttpUrl(rawUrl);
+    safeUrl = normalizePublicHttpUrl(rawUrl);
   } catch (error) {
     throw new MediaServiceError(400, 'VALIDATION_ERROR', error instanceof Error ? error.message : 'URL 无效');
   }
-  const response = await fetch(safeUrl, { signal: AbortSignal.timeout(30000) });
-  if (!response.ok) throw new MediaServiceError(400, 'DOWNLOAD_FAILED', '下载失败');
-  let ext = mediaExt(new URL(safeUrl).pathname);
+  const limit = await maxUploadBytes(2);
+  const limitText = `文件大小超过 ${Math.floor(limit / 1024 / 1024)}MB 限制`;
+  let response: Response;
+  let finalUrl = safeUrl;
+  try {
+    const result = await fetchPublicUrl(safeUrl, { timeoutMs: 30000, maxBytes: limit });
+    response = result.response;
+    finalUrl = result.finalUrl;
+  } catch (error) {
+    if (error instanceof PublicFetchError && error.code === 'TOO_LARGE') {
+      throw new MediaServiceError(400, 'VALIDATION_ERROR', limitText);
+    }
+    if (error instanceof PublicFetchError && error.code === 'HTTP_ERROR') {
+      throw new MediaServiceError(400, 'DOWNLOAD_FAILED', '下载失败');
+    }
+    if (error instanceof PublicFetchError) {
+      throw new MediaServiceError(400, 'VALIDATION_ERROR', error.message);
+    }
+    throw error;
+  }
+  let ext = mediaExt(new URL(finalUrl).pathname);
   const contentType = response.headers.get('content-type') || mediaMimeType(ext);
   const contentTypeExt = Object.entries(mediaMimeByExt).find(([, mime]) => mime === contentType.split(';')[0])?.[0];
   if (ext === 'bin' && contentTypeExt) ext = contentTypeExt;
   if (!(await allowedUploadExts()).has(ext)) throw new MediaServiceError(400, 'VALIDATION_ERROR', `不支持的文件类型: ${ext}`);
   const cleanFolder = String(body.folder || '').replace(/[^a-zA-Z0-9_-]/g, '');
   const folder = validUploadFolders.has(cleanFolder) ? cleanFolder : '';
-  const limit = await maxUploadBytes(2);
-  const contentLength = Number(response.headers.get('content-length') || 0);
-  if (contentLength > limit) throw new MediaServiceError(400, 'VALIDATION_ERROR', `文件大小超过 ${Math.floor(limit / 1024 / 1024)}MB 限制`);
   const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > limit) throw new MediaServiceError(400, 'VALIDATION_ERROR', `文件大小超过 ${Math.floor(limit / 1024 / 1024)}MB 限制`);
   await assertStorageBudget(bytes.length);
   const stored = await storeUploadedBytes(bytes, ext, contentType, folder);
-  const name = String(body.name || '').trim() || new URL(safeUrl).pathname.split('/').pop() || stored.filename;
+  const name = String(body.name || '').trim() || new URL(finalUrl).pathname.split('/').pop() || stored.filename;
   const category = detectMediaCategory(contentType, ext);
   const id = await insertMediaRecord({ name, filename: stored.relativePath, url: stored.url, mimeType: contentType,
     size: bytes.length, driver: stored.driver, category });

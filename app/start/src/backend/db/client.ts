@@ -291,10 +291,13 @@ async function runCoreMigrations(sql: TransactionSql, fresh: boolean) {
     author_email varchar(200) not null default '',
     author_url varchar(500) not null default '',
     content text not null,
-    status varchar(20) not null default 'approved',
+    status varchar(20) not null default 'pending',
     visitor_id varchar(64) not null default '',
     created_at bigint not null
   )`);
+  // 列的默认值必须是 pending：默认值是 approved 时，任何一处忘了显式写
+  // status 的插入都会「发出去就公开」，绕过审核。已有表要单独改默认值。
+  await sql.unsafe(`alter table ${table('moment_comments')} alter column status set default 'pending'`);
   await sql.unsafe(`create index if not exists idx_moment_comments_moment on ${table('moment_comments')} (moment_id, created_at asc)`);
   // 博主凭邮箱识别（免登录）：说说评论的发布者若是站长本人则带徽标
   await sql.unsafe(`alter table ${table('moment_comments')} add column if not exists is_admin boolean not null default false`);

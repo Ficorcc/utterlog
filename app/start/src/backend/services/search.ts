@@ -52,6 +52,24 @@ async function searchEmbedding(text: string) {
   return values.length ? `[${values.join(',')}]` : null;
 }
 
+/**
+ * 搜索结果回哪些列。
+ *
+ * 之前关键词分支是 `select *`，posts 表每一列都跟着出去（实测单次 282,000 字节），
+ * 其中 content 是整篇正文 —— 搜索结果没有任何一处读它，却把载荷撑爆。
+ * 这里改成显式白名单：源站标识那一组内部同步来源列，连同 SEO、密码、
+ * embedding 之类的内部列，一律不进结果。
+ */
+export const POST_SEARCH_COLUMNS = 'id, title, slug, excerpt, cover_url, published_at, created_at, updated_at';
+
+/**
+ * 正文片段长度。
+ *
+ * 搜索页只需要一段命中上下文，不需要整篇正文：片段单独命名成 content_snippet，
+ * 前端能显示，但拿不到全篇。
+ */
+export const POST_SEARCH_SNIPPET_LENGTH = 300;
+
 export async function searchPosts(rawQuery: string, rawLimit = 10) {
   const query = rawQuery.trim();
   const limit = Math.min(50, Math.max(1, Math.trunc(rawLimit) || 10));
@@ -60,7 +78,8 @@ export async function searchPosts(rawQuery: string, rawLimit = 10) {
   const vector = await searchEmbedding(query).catch(() => null);
   if (vector) {
     const semanticRows = await many<Record<string, unknown>>(
-      `select id, title, slug, excerpt, content, cover_url, published_at, created_at, updated_at,
+      `select ${POST_SEARCH_COLUMNS},
+              left(coalesce(content, ''), ${POST_SEARCH_SNIPPET_LENGTH}) as content_snippet,
               1 - (embedding <=> $1::vector) as score
        from ${table('posts')}
        where status = 'publish' and type = 'post' and embedding is not null
@@ -72,7 +91,9 @@ export async function searchPosts(rawQuery: string, rawLimit = 10) {
   }
 
   const rows = await many<Record<string, unknown>>(
-    `select * from ${table('posts')}
+    `select ${POST_SEARCH_COLUMNS},
+            left(coalesce(content, ''), ${POST_SEARCH_SNIPPET_LENGTH}) as content_snippet
+     from ${table('posts')}
      where status = 'publish' and type = 'post' and (title ilike $1 or coalesce(excerpt,'') ilike $1 or coalesce(content,'') ilike $1)
      order by published_at desc nulls last, id desc
      limit $2`,

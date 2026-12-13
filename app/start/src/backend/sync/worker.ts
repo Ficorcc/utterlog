@@ -6,7 +6,8 @@ import { exec, many, nowUnix, one } from '../db/helpers';
 import { optionValue } from '../db/options';
 import { contentWordCount } from '../services/posts';
 import { lookupGeoIp, normalizeGeoProvider } from '../geoip';
-import { assertPublicHttpUrl } from '../http/public-url';
+import { normalizePublicHttpUrl } from '../http/public-url';
+import { fetchPublicUrl, PublicFetchError } from '../http/fetch-public';
 
 const mediaUrlRegex = /(https?:\/\/[^\s"'<>()]+\/wp-content\/uploads\/[^\s"'<>()]+?\.(?:jpg|jpeg|png|gif|webp|svg|mp4|webm|mp3|wav|ogg|pdf|zip|doc|docx|xls|xlsx))/gi;
 const thumbnailSuffixRegex = /-\d+x\d+(\.[a-z0-9]+)$/i;
@@ -85,16 +86,27 @@ async function scanPostsForMedia(jobId: string, siteUuid: string) {
   return urls;
 }
 
+/** 单个媒体文件的下载上限。 */
+const MAX_MEDIA_BYTES = 100 * 1024 * 1024;
+
 async function pullOneMedia(jobId: string, siteUuid: string, originalUrl: string): Promise<MediaItem> {
-  const safeUrl = await assertPublicHttpUrl(originalUrl);
-  const res = await fetch(safeUrl, {
-    headers: { 'user-agent': 'Utterlog-Sync/1.0' },
-    signal: AbortSignal.timeout(30000),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const body = Buffer.from(await res.arrayBuffer());
+  const safeUrl = normalizePublicHttpUrl(originalUrl);
+  let response: Response;
+  let finalUrl = safeUrl;
+  try {
+    const result = await fetchPublicUrl(safeUrl, {
+      timeoutMs: 30000,
+      userAgent: 'Utterlog-Sync/1.0',
+      maxBytes: MAX_MEDIA_BYTES,
+    });
+    response = result.response;
+    finalUrl = result.finalUrl;
+  } catch (err) {
+    if (err instanceof PublicFetchError && err.code === 'TOO_LARGE') throw new Error('文件超过 100MB');
+    throw err;
+  }
+  const body = Buffer.from(await response.arrayBuffer());
   if (!body.length) throw new Error('空文件');
-  if (body.length > 100 * 1024 * 1024) throw new Error('文件超过 100MB');
 
   const hash = createHash('sha256').update(body).digest('hex');
   const existing = await one<{ id: number; url: string }>(
@@ -103,16 +115,16 @@ async function pullOneMedia(jobId: string, siteUuid: string, originalUrl: string
   ).catch(() => null);
   if (existing?.url) return { originalUrl, newUrl: existing.url, mediaId: existing.id };
 
-  const parsed = new URL(safeUrl);
+  const parsed = new URL(finalUrl);
   const ext = extname(parsed.pathname).replace(/^\./, '').toLowerCase() || 'bin';
   const originalName = decodeURIComponent(basename(parsed.pathname) || `file.${ext}`).replace(/[^\w.\-]+/g, '_');
-  const { year, month } = yearMonthFromUrl(safeUrl);
+  const { year, month } = yearMonthFromUrl(finalUrl);
   const relativePath = `sync/${siteUuid}/${year}/${month}/${randomUUID().replaceAll('-', '').slice(0, 16)}.${ext}`;
   const fullPath = join(config.uploadDir, relativePath);
   await mkdir(join(config.uploadDir, `sync/${siteUuid}/${year}/${month}`), { recursive: true });
   await Bun.write(fullPath, body);
 
-  const mime = res.headers.get('content-type')?.split(';')[0] || mimeFromExt(ext);
+  const mime = response.headers.get('content-type')?.split(';')[0] || mimeFromExt(ext);
   const url = `/uploads/${relativePath}`;
   const exif = JSON.stringify({ sha256: hash, original_url: originalUrl });
   const row = await one<{ id: number }>(

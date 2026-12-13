@@ -5,6 +5,7 @@ import { createPublicComment } from '@backend/services/public-comments';
 import { COMMENT_LIKE_COOKIE, readCommentLikeToken } from '@backend/services/comment-likes';
 import { requestIp } from '@backend/request-ip';
 import { apiOk, apiPaginated, withPublicWrite } from '../../../../server/http';
+import { checkPublicWriteThrottle } from '../../../../server/public-write-throttle';
 
 function positive(value: string | null, fallback: number) {
   const number = Number(value || fallback);
@@ -42,6 +43,11 @@ export const Route = createFileRoute('/api/v1/comments/')({
       return response;
     },
     POST: ({ request }) => withPublicWrite(async () => {
+      // 完全匿名的写接口：按 IP 限流（10 分钟 5 次）。
+      // 限流要排在最前面 —— 一条匿名评论要走一次付费 AI 审核加三条通知，
+      // 放行之前先确认这个 IP 没有在刷。
+      const throttled = checkPublicWriteThrottle('comments:create', requestIp(request));
+      if (throttled) return throttled;
       const body = await request.json().catch(() => ({}));
       const session = await authenticateRequest(request).catch(() => null);
       return apiOk(await createPublicComment(body, {

@@ -14,7 +14,8 @@ import { avatarCandidates } from './avatar';
  * 「今年」才是同一个 —— 边界全部交给 SQL 里的 at time zone 处理。
  *
  * 身份归并沿用评论列表那一套口径（user_id → 邮箱 → visitor_id → 评论自身），
- * 这样榜上的名字跟评论里显示的「累计评论数」是同一个人。
+ * 这样榜上的名字跟评论里显示的「累计评论数」是同一个人。邮箱那一支算的是
+ * 哈希而不是明文 —— 榜单是公开的，明文邮箱等于把访客邮箱清单挂到公网。
  *
  * 博主本人的评论不进排行榜：站长自己一年要回几百条留言，
  * 算进去榜首永远是自己，榜单就失去意义了。
@@ -91,6 +92,25 @@ type SiteAvatarRow = {
   avatar: string;
 };
 
+/**
+ * 邮箱身份 → 稳定哈希的 SQL 表达式。
+ *
+ * 为什么不能是明文：identity_key 会作为 entries[].key 下发给浏览器，而控制面板
+ * 是公开页 —— 明文邮箱等于把最近访客的邮箱清单挂在公网，任何人 curl 一次就能
+ * 拖走。哈希放在 Postgres 侧算（md5 是 PostgreSQL 自带函数，不需要额外扩展），
+ * 数据库这一侧就不会产出明文 key。
+ *
+ * 归一化口径（lower + trim）和改成哈希之前的明文键完全一致：
+ * 少任何一步，A@x.com 与 a@x.com 就会被算成两个人。
+ *
+ * 所有按邮箱归并身份的地方都必须调用这一个函数：identity_key 是文章评论、
+ * 说说评论和评论列表访客统计之间合并身份的键，算法或归一化口径差一点，
+ * 同一个人的两条评论就合并不上，排行榜会裂成两行。
+ */
+export function emailIdentityHashSql(alias: string) {
+  return `md5(lower(trim(coalesce(${alias}.author_email, ''))))`;
+}
+
 /** 当年 1 月 1 日零点与次年 1 月 1 日零点的 epoch 边界（按站点时区）。 */
 const YEAR_BOUNDS = `
   select
@@ -144,7 +164,7 @@ export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RAN
                case
                  when c.user_id > 0 then 'user:' || c.user_id::text
                  when nullif(lower(trim(coalesce(c.author_email, ''))), '') is not null
-                   then 'email:' || lower(trim(c.author_email))
+                   then 'email:' || ${emailIdentityHashSql('c')}
                  when nullif(c.visitor_id, '') is not null then 'visitor:' || c.visitor_id
                  else 'comment:' || c.id::text
                end as identity_key,
@@ -184,7 +204,7 @@ export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RAN
                case
                  when mu.id > 0 then 'user:' || mu.id::text
                  when nullif(lower(trim(coalesce(mc.author_email, ''))), '') is not null
-                   then 'email:' || lower(trim(mc.author_email))
+                   then 'email:' || ${emailIdentityHashSql('mc')}
                  when nullif(mc.visitor_id, '') is not null then 'visitor:' || mc.visitor_id
                  else 'moment:' || mc.id::text
                end as identity_key,

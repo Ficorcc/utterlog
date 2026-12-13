@@ -67,6 +67,7 @@ import { Route as UploadsSplatRouteImport } from './routes/uploads/$'
 import { Route as ApiV1ResourceRouteImport } from './routes/api/v1/$resource'
 import { Route as ApiV1CategoriesRouteImport } from './routes/api/v1/categories'
 import { Route as ApiV1CodingRouteImport } from './routes/api/v1/coding'
+import { Route as ApiV1CspReportRouteImport } from './routes/api/v1/csp-report'
 import { Route as ApiV1FeedRouteImport } from './routes/api/v1/feed'
 import { Route as ApiV1FootprintsRouteImport } from './routes/api/v1/footprints'
 import { Route as ApiV1HealthRouteImport } from './routes/api/v1/health'
@@ -509,6 +510,11 @@ const ApiV1CategoriesRoute = ApiV1CategoriesRouteImport.update({
 const ApiV1CodingRoute = ApiV1CodingRouteImport.update({
   id: '/api/v1/coding',
   path: '/api/v1/coding',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1CspReportRoute = ApiV1CspReportRouteImport.update({
+  id: '/api/v1/csp-report',
+  path: '/api/v1/csp-report',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiV1FeedRoute = ApiV1FeedRouteImport.update({
@@ -1365,6 +1371,7 @@ export interface FileRoutesByFullPath {
   '/api/v1/$resource': typeof ApiV1ResourceRouteWithChildren
   '/api/v1/categories': typeof ApiV1CategoriesRouteWithChildren
   '/api/v1/coding': typeof ApiV1CodingRoute
+  '/api/v1/csp-report': typeof ApiV1CspReportRoute
   '/api/v1/feed': typeof ApiV1FeedRoute
   '/api/v1/footprints': typeof ApiV1FootprintsRoute
   '/api/v1/health': typeof ApiV1HealthRoute
@@ -1578,6 +1585,7 @@ export interface FileRoutesByTo {
   '/api/v1/$resource': typeof ApiV1ResourceRouteWithChildren
   '/api/v1/categories': typeof ApiV1CategoriesRouteWithChildren
   '/api/v1/coding': typeof ApiV1CodingRoute
+  '/api/v1/csp-report': typeof ApiV1CspReportRoute
   '/api/v1/feed': typeof ApiV1FeedRoute
   '/api/v1/footprints': typeof ApiV1FootprintsRoute
   '/api/v1/health': typeof ApiV1HealthRoute
@@ -1792,6 +1800,7 @@ export interface FileRoutesById {
   '/api/v1/$resource': typeof ApiV1ResourceRouteWithChildren
   '/api/v1/categories': typeof ApiV1CategoriesRouteWithChildren
   '/api/v1/coding': typeof ApiV1CodingRoute
+  '/api/v1/csp-report': typeof ApiV1CspReportRoute
   '/api/v1/feed': typeof ApiV1FeedRoute
   '/api/v1/footprints': typeof ApiV1FootprintsRoute
   '/api/v1/health': typeof ApiV1HealthRoute
@@ -2007,6 +2016,7 @@ export interface FileRouteTypes {
     | '/api/v1/$resource'
     | '/api/v1/categories'
     | '/api/v1/coding'
+    | '/api/v1/csp-report'
     | '/api/v1/feed'
     | '/api/v1/footprints'
     | '/api/v1/health'
@@ -2220,6 +2230,7 @@ export interface FileRouteTypes {
     | '/api/v1/$resource'
     | '/api/v1/categories'
     | '/api/v1/coding'
+    | '/api/v1/csp-report'
     | '/api/v1/feed'
     | '/api/v1/footprints'
     | '/api/v1/health'
@@ -2433,6 +2444,7 @@ export interface FileRouteTypes {
     | '/api/v1/$resource'
     | '/api/v1/categories'
     | '/api/v1/coding'
+    | '/api/v1/csp-report'
     | '/api/v1/feed'
     | '/api/v1/footprints'
     | '/api/v1/health'
@@ -2646,6 +2658,7 @@ export interface RootRouteChildren {
   ApiV1ResourceRoute: typeof ApiV1ResourceRouteWithChildren
   ApiV1CategoriesRoute: typeof ApiV1CategoriesRouteWithChildren
   ApiV1CodingRoute: typeof ApiV1CodingRoute
+  ApiV1CspReportRoute: typeof ApiV1CspReportRoute
   ApiV1FeedRoute: typeof ApiV1FeedRoute
   ApiV1FootprintsRoute: typeof ApiV1FootprintsRoute
   ApiV1HealthRoute: typeof ApiV1HealthRoute
@@ -3174,6 +3187,13 @@ declare module '@tanstack/react-router' {
       path: '/api/v1/coding'
       fullPath: '/api/v1/coding'
       preLoaderRoute: typeof ApiV1CodingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/csp-report': {
+      id: '/api/v1/csp-report'
+      path: '/api/v1/csp-report'
+      fullPath: '/api/v1/csp-report'
+      preLoaderRoute: typeof ApiV1CspReportRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/v1/feed': {
@@ -4605,6 +4625,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiV1ResourceRoute: ApiV1ResourceRouteWithChildren,
   ApiV1CategoriesRoute: ApiV1CategoriesRouteWithChildren,
   ApiV1CodingRoute: ApiV1CodingRoute,
+  ApiV1CspReportRoute: ApiV1CspReportRoute,
   ApiV1FeedRoute: ApiV1FeedRoute,
   ApiV1FootprintsRoute: ApiV1FootprintsRoute,
   ApiV1HealthRoute: ApiV1HealthRoute,

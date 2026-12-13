@@ -3,6 +3,7 @@ import {
   applyContentSecurityPolicy,
   buildContentSecurityPolicy,
   cspHeaderName,
+  extractInjectedOrigins,
   normalizeCspMode,
   type CspMode,
 } from '../src/server/csp';
@@ -122,4 +123,62 @@ test('非 HTML 响应不加 CSP（静态资源与 API 不浪费字节）', () =>
 test('CspMode 类型只认这三个值', () => {
   const modes: CspMode[] = ['enforce', 'report', 'off'];
   expect(modes).toHaveLength(3);
+});
+
+// ---- 自建统计域名（上线当天踩过的坑：漏一个域名 = 每分钟丢一段 PV）----
+//
+// 事故经过：CSP 上线时白名单里没有 stats.ficor.net，统计脚本被静默拦下，
+// 页面看起来完全正常，只是统计再也不涨。回归测试必须钉住这个域名。
+
+test('script-src / connect-src 都放行自建统计域名', () => {
+  const scriptSrc = directive(policy, 'script-src');
+  const connectSrc = directive(policy, 'connect-src');
+  expect(scriptSrc).toContain('https://stats.ficor.net');
+  expect(connectSrc).toContain('https://stats.ficor.net');
+});
+
+test('extractInjectedOrigins 从后台注入内容里取出第三方 origin', () => {
+  const html = '<script defer src="https://stats.ficor.net/script.js" data-domain="ficor.net"></script>';
+  expect(extractInjectedOrigins(html)).toContain('https://stats.ficor.net');
+});
+
+test('extractInjectedOrigins 取 origin（不含路径），并去重', () => {
+  const html = [
+    '<script src="https://cdn.example.com/a.js"></script>',
+    '<script src="https://cdn.example.com/b.js"></script>',
+    '<link href="https://cdn.example.com/c.css" rel="stylesheet">',
+  ].join('\n');
+  const origins = extractInjectedOrigins(html);
+  expect(origins).toEqual(['https://cdn.example.com']);
+});
+
+test('extractInjectedOrigins 支持协议相对 URL 与内联脚本里的 URL', () => {
+  expect(extractInjectedOrigins('<script src="//stats.ficor.net/script.js"></script>'))
+    .toContain('https://stats.ficor.net');
+  expect(extractInjectedOrigins('<script>fetch("https://api.pixel.test/collect")</script>'))
+    .toContain('https://api.pixel.test');
+});
+
+test('extractInjectedOrigins 忽略相对路径与非 http(s) 协议', () => {
+  expect(extractInjectedOrigins('<script src="/local.js"></script>')).toEqual([]);
+  expect(extractInjectedOrigins('<a href="mailto:a@b.test">x</a>')).toEqual([]);
+  expect(extractInjectedOrigins('')).toEqual([]);
+  expect(extractInjectedOrigins('   ')).toEqual([]);
+});
+
+test('注入的第三方 origin 会自动并进 script-src 与 connect-src', () => {
+  const injected = buildContentSecurityPolicy(['https://pixel.example.com']);
+  expect(directive(injected, 'script-src')).toContain('https://pixel.example.com');
+  expect(directive(injected, 'connect-src')).toContain('https://pixel.example.com');
+});
+
+test('注入 origin 不重复出现在策略里（与静态白名单重叠时去重）', () => {
+  const injected = buildContentSecurityPolicy(['https://stats.ficor.net', 'https://litezoom.dev']);
+  const scriptSrc = directive(injected, 'script-src');
+  expect(scriptSrc.split('https://stats.ficor.net').length - 1).toBe(1);
+  expect(scriptSrc.split('https://litezoom.dev').length - 1).toBe(1);
+});
+
+test('策略带 report-uri，浏览器能自动上报违规', () => {
+  expect(directive(policy, 'report-uri')).toBe('/api/v1/csp-report');
 });

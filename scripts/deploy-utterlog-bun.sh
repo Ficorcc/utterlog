@@ -209,30 +209,150 @@ ok "源码+dist 已同步（旧 chunk 保留 3 天）"
 # ---- 3.5 同步后台一键升级的 systemd 单元 ----
 #
 # utterlog-update.path 监听升级请求文件；后台的「一键升级」写这个文件，
-# systemd 拉起 utterlog-update.service 去跑 scripts/update-bun.sh。
+# systemd 拉起对应的 .service 去跑 scripts/update-bun.sh。
 # 单元内容跟着仓库模板走，请求文件路径取服务器 .env 里配的那个 ——
 # 路径改了要跟着改，否则按钮点了没反应。
 #
-# 只在 utterlog-update.service 已经在机器上时才装 .path：没装 .service
-# 说明这台机器没启用这条链路，硬塞一个监听反而多事。
+# 这一步的写法有三个硬要求（都是踩过的坑）：
+#
+#   1. 单元名不能写死。同一台机器上可能跑着多套实例（主站 + blog），
+#      写死 utterlog-update.* 会把另一套实例的单元覆盖掉 —— 主站的
+#      一键升级会静默失效。单元名从服务器 .env 取（可被部署时的环境
+#      变量覆盖），取不到才按 $SERVICE 推导。
+#   2. 路径必须做字符白名单校验。sed 拼路径有注入与转义缺陷（`&` 会被
+#      展开成匹配文本、`|` 会把替换表达式拆断），空格会让 systemd 按
+#      空白切分 PathExists 的值、`%` 会触发 systemd 说明符展开。
+#   3. 先渲染到临时文件 → systemd-analyze verify 通过 → 才 install 覆盖。
+#      直接重定向到 /etc/systemd/system/xxx 会**先创建并截断目标文件**，
+#      渲染失败的话已装好的单元被清空，而部署照样报「成功」。
+#
+# 渲染 .path 的同时也渲染 .service —— 模板改了不到线上的话，模板就是摆设。
+#
+# 单元同步失败不打断部署（代码已经换上去了，这时候中断只会让服务停在
+# 新旧不一致的状态），但整个脚本最后会以非零退出，把失败暴露给调用方。
 log "同步后台升级单元"
-if "${SSH[@]}" env REMOTE_PATH="${REMOTE_PATH}" bash -s <<'EOF'
-set -uo pipefail
+UNIT_SYNC_FAILED=0
+if "${SSH[@]}" env \
+      REMOTE_PATH="${REMOTE_PATH}" \
+      REMOTE_BUN="${REMOTE_BUN}" \
+      APP_SERVICE="${SERVICE}" \
+      DEPLOY_PATH_UNIT="${UTTERLOG_UPDATE_PATH_UNIT:-}" \
+      DEPLOY_SERVICE_UNIT="${UTTERLOG_UPDATE_SERVICE_UNIT:-}" \
+      bash -s <<'EOF'
+set -euo pipefail
 cd "$REMOTE_PATH"
-[ -f /etc/systemd/system/utterlog-update.service ] || { echo "SKIP: 没有 utterlog-update.service"; exit 0; }
-[ -f deploy/systemd/utterlog-update.path ] || { echo "SKIP: 没有单元模板"; exit 0; }
-req=$(sed -n 's/^UTTERLOG_UPDATE_REQUEST_FILE=//p' .env | tail -1 | tr -d '"' | tr -d "'" | tr -d '\r')
-[ -n "$req" ] || req="$REMOTE_PATH/.runtime/update.request"
-case "$req" in (/*) ;; (*) echo "SKIP: 请求文件路径不是绝对路径"; exit 0 ;; esac
-sed -e "s|__UPDATE_REQUEST_FILE__|$req|" deploy/systemd/utterlog-update.path > /etc/systemd/system/utterlog-update.path
+
+fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+
+# 读 .env 里的一个键（去掉行尾空白与常见引号）。
+env_value() {
+  sed -n "s/^$1=//p" .env 2>/dev/null | tail -1 | tr -d '\r' \
+    | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
+}
+
+# systemd 单元名：字母数字 . _ @ -
+valid_unit() {
+  case "$1" in
+    ''|*[!a-zA-Z0-9_.@-]*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+# 绝对路径，且只含字母数字 . _ / -（拒绝空格、% 说明符、& | 等）
+valid_path() {
+  case "$1" in
+    /*) ;;
+    *) return 1 ;;
+  esac
+  case "$1" in
+    *[!a-zA-Z0-9._/-]*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+# 单元名：部署时显式传入 > 服务器 .env > 按 $SERVICE 推导
+path_unit="${DEPLOY_PATH_UNIT:-}"
+[ -n "$path_unit" ] || path_unit="$(env_value UTTERLOG_UPDATE_PATH_UNIT)"
+[ -n "$path_unit" ] || path_unit="${APP_SERVICE}-update.path"
+service_unit="${DEPLOY_SERVICE_UNIT:-}"
+[ -n "$service_unit" ] || service_unit="$(env_value UTTERLOG_UPDATE_SERVICE_UNIT)"
+if [ -z "$service_unit" ]; then
+  case "$path_unit" in
+    *.path) service_unit="${path_unit%.path}.service" ;;
+    *) service_unit="${APP_SERVICE}-update.service" ;;
+  esac
+fi
+valid_unit "$path_unit" || fail "路径单元名含非法字符: $path_unit"
+valid_unit "$service_unit" || fail "服务单元名含非法字符: $service_unit"
+
+# 单元的其它取值
+req="$(env_value UTTERLOG_UPDATE_REQUEST_FILE)"
+[ -n "$req" ] || req="${REMOTE_PATH}/.runtime/update.request"
+install_dir="$(env_value UTTERLOG_INSTALL_DIR)"
+[ -n "$install_dir" ] || install_dir="$REMOTE_PATH"
+app_service="$(env_value UTTERLOG_SERVICE)"
+[ -n "$app_service" ] || app_service="$APP_SERVICE"
+app_user="$(env_value UTTERLOG_SERVICE_USER)"
+[ -n "$app_user" ] || app_user=root
+bun_bin="$(env_value UTTERLOG_BUN_BIN)"
+[ -n "$bun_bin" ] || bun_bin="$REMOTE_BUN"
+valid_path "$req" || fail "升级请求文件路径不合法: $req"
+valid_path "$install_dir" || fail "安装目录不合法: $install_dir"
+valid_unit "$app_service" || fail "服务名含非法字符: $app_service"
+case "$app_user" in (''|*[!a-zA-Z0-9_-]*) fail "服务用户含非法字符: $app_user" ;; esac
+valid_path "$bun_bin" || fail "Bun 路径不合法: $bun_bin"
+
+# 模板不在就别硬塞：说明这台机器没启用这条链路。
+[ -f deploy/systemd/utterlog-update.path ] || { echo "SKIP: 没有 .path 模板"; exit 0; }
+[ -f deploy/systemd/utterlog-update.service ] || { echo "SKIP: 没有 .service 模板"; exit 0; }
+# 只同步「这套单元本来就装了」的机器 —— 别给没启用一键升级的机器凭空装一套。
+[ -f "/etc/systemd/system/${service_unit}" ] || { echo "SKIP: ${service_unit} 未安装"; exit 0; }
+
+tmpdir="$(mktemp -d)"
+trap 'find "$tmpdir" -depth -delete 2>/dev/null || true' EXIT
+
+# 渲染到临时文件。用 python 做字面量替换 —— sed 的 & | \ 语义会咬人。
+python3 -c 'import os, sys
+outdir, path_unit, service_unit = sys.argv[1:4]
+subs = {}
+for pair in sys.argv[4:]:
+    key, _, value = pair.partition("=")
+    subs[key] = value
+src = os.path.join(os.environ["REMOTE_PATH"], "deploy", "systemd")
+for tpl, outname in (("utterlog-update.path", path_unit), ("utterlog-update.service", service_unit)):
+    with open(os.path.join(src, tpl), "r", encoding="utf-8") as fh:
+        text = fh.read()
+    for key in sorted(subs, key=len, reverse=True):
+        text = text.replace(key, subs[key])
+    with open(os.path.join(outdir, outname), "w", encoding="utf-8") as fh:
+        fh.write(text)
+' "$tmpdir" "$path_unit" "$service_unit" \
+  "__UPDATE_REQUEST_FILE__=$req" \
+  "__UPDATE_SERVICE_UNIT__=$service_unit" \
+  "__INSTALL_DIR__=$install_dir" \
+  "__SERVICE__=$app_service" \
+  "__APP_USER__=$app_user" \
+  "__BUN_BIN__=$bun_bin"
+
+# 校验通过才覆盖线上单元：verify 不过就保留旧单元不动。
+systemd-analyze verify "$tmpdir/$path_unit" "$tmpdir/$service_unit" \
+  || fail "单元校验未通过，保留原有单元不动"
+
+# 先落到同目录的临时名再改名：直接 install 覆盖会在中途失败时留下半个文件。
+install -m 644 "$tmpdir/$path_unit" "/etc/systemd/system/.$path_unit.new"
+install -m 644 "$tmpdir/$service_unit" "/etc/systemd/system/.$service_unit.new"
+mv -f "/etc/systemd/system/.$path_unit.new" "/etc/systemd/system/$path_unit"
+mv -f "/etc/systemd/system/.$service_unit.new" "/etc/systemd/system/$service_unit"
+
 systemctl daemon-reload
-systemctl enable --now utterlog-update.path
-systemctl is-active utterlog-update.path
+systemctl enable --now "$path_unit"
+systemctl is-active --quiet "$path_unit" || fail "$path_unit 没有起来"
+echo "OK: $path_unit / $service_unit 已同步"
 EOF
 then
   ok '后台升级单元已就绪'
 else
-  warn '后台升级单元同步失败（不影响本次部署，后台一键升级可能不可用）'
+  UNIT_SYNC_FAILED=1
+  warn '后台升级单元同步失败（不影响本次部署，但后台一键升级可能不可用）'
 fi
 
 # ---- 4. 重启服务 + 健康检查 ----
@@ -298,3 +418,9 @@ else
   ok "部署完成"
 fi
 printf "  站点: %s/\n  日志: ssh -i %s %s@%s 'journalctl -u %s -f'\n" "$APP_URL" "$SSH_KEY" "$USER" "$HOST" "$SERVICE"
+
+# 单元同步失败要显式反映在退出码上：调用方（CI / 另一个会话）只看得到
+# 退出码，"部署成功"和"一键升级链路已断"混在一起就没人知道出事了。
+if [ "$UNIT_SYNC_FAILED" -ne 0 ]; then
+  err "部署完成，但后台一键升级单元同步失败（线上服务本身是新的，一键升级链路不可用）"
+fi
