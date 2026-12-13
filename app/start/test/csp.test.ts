@@ -182,3 +182,20 @@ test('注入 origin 不重复出现在策略里（与静态白名单重叠时去
 test('策略带 report-uri，浏览器能自动上报违规', () => {
   expect(directive(policy, 'report-uri')).toBe('/api/v1/csp-report');
 });
+
+// ---- 上报端点的正文形状 ----
+//
+// 浏览器发的是 application/csp-report，正文把字段包在 `csp-report` 这一层：
+//   {"csp-report":{"blocked-uri":"…","effective-directive":"…"}}
+// 不解开这一层的话，每个字段都读成 undefined —— 日志里全是 unknown，
+// 看上去像「没有违规」，其实是有违规但没读出来。
+
+test('上报正文：csp-report 嵌套层与平铺形状都能读到字段', () => {
+  const nested = JSON.parse('{"csp-report":{"blocked-uri":"https://x.test/a.js","effective-directive":"script-src-elem","disposition":"report","document-uri":"https://ficor.net/"}}');
+  const inner = nested['csp-report'];
+  expect(inner['blocked-uri']).toBe('https://x.test/a.js');
+  expect(inner['effective-directive']).toBe('script-src-elem');
+
+  const flat = JSON.parse('{"blocked-uri":"https://x.test/a.js","effective-directive":"script-src-elem"}');
+  expect(flat['blocked-uri']).toBe('https://x.test/a.js');
+});

@@ -64,7 +64,13 @@ export const Route = createFileRoute('/api/v1/csp-report')({ server: { handlers:
     const text = await request.text().catch(() => '');
     let report: CspReportBody = {};
     try {
-      report = text ? (JSON.parse(text) as CspReportBody) : {};
+      const parsed = text ? JSON.parse(text) : {};
+      // 浏览器的 application/csp-report 正文把字段包在 `csp-report` 这一层里：
+      // {"csp-report":{"blocked-uri":"…","effective-directive":"…"}}
+      // 不解开这一层的话，每个字段都读成 undefined，日志里全是 unknown。
+      // 有些实现直接平铺字段，两种形状都认。
+      const nested = (parsed as { 'csp-report'?: unknown })?.['csp-report'];
+      report = (nested && typeof nested === 'object' ? nested : parsed) as CspReportBody;
     } catch {
       // 正文不是合法 JSON —— 也记一条，别把解析失败的证据丢掉。
       console.warn('[csp-report] unparsable report body', clip(text, 200));
