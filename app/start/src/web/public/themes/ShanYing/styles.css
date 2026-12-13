@@ -6741,18 +6741,21 @@ html[data-theme='ShanYing'] .sy-dash-rank-total {
   font-variant-numeric: tabular-nums;
 }
 
+/* 精选评论榜：一条评论占一整行的横条（圆角矩形），不再两列并排。
+   宽条放得下全文，左列是「作者 + 精选日期」，右列是正文与文章标题。 */
 html[data-theme='ShanYing'] .sy-dash-featured {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
 }
 
 html[data-theme='ShanYing'] .sy-dash-featured-item {
   display: flex;
-  gap: 11px;
-  padding: 14px;
+  align-items: flex-start;
+  gap: 13px;
+  padding: 15px 18px;
   border: 1px solid var(--sy-line);
-  border-radius: 16px;
+  border-radius: 18px;
   background: var(--sy-surface);
   color: var(--sy-text);
   text-decoration: none;
@@ -6766,16 +6769,21 @@ html[data-theme='ShanYing'] .sy-dash-featured-item:hover {
 }
 
 html[data-theme='ShanYing'] .sy-dash-featured-body {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(104px, 156px) minmax(0, 1fr);
+  gap: 2px 18px;
+  align-items: start;
   min-width: 0;
 }
 
 html[data-theme='ShanYing'] .sy-dash-featured-byline {
+  grid-column: 1;
+  grid-row: 1 / span 2;
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
 }
 
 html[data-theme='ShanYing'] .sy-dash-featured-byline strong {
@@ -6788,6 +6796,7 @@ html[data-theme='ShanYing'] .sy-dash-featured-byline time {
 }
 
 html[data-theme='ShanYing'] .sy-dash-featured-excerpt {
+  grid-column: 2;
   display: block;
   overflow-wrap: anywhere;
   color: var(--sy-muted);
@@ -6798,6 +6807,7 @@ html[data-theme='ShanYing'] .sy-dash-featured-excerpt {
 /* 精选评论下的文章标题：整张卡片本身就是链接，标题不能再套 <a>，
    用蓝色 + 《》 表现「这是一篇文章的标题」，点卡片照常跳到那篇文章。 */
 html[data-theme='ShanYing'] .sy-dash-featured-post {
+  grid-column: 2;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -7072,6 +7082,25 @@ html[data-theme='ShanYing'] .sy-dash-toggle.is-active {
 
   html[data-theme='ShanYing'] .sy-dash-featured {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 窄屏放不下「作者 | 正文」两列，横条退回单列：作者一行，正文一行。 */
+  html[data-theme='ShanYing'] .sy-dash-featured-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  html[data-theme='ShanYing'] .sy-dash-featured-byline {
+    grid-column: 1;
+    grid-row: auto;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  html[data-theme='ShanYing'] .sy-dash-featured-excerpt,
+  html[data-theme='ShanYing'] .sy-dash-featured-post {
+    grid-column: 1;
   }
 
   html[data-theme='ShanYing'] .sy-dash-sidebar {
