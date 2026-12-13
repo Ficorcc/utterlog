@@ -348,7 +348,7 @@ export default function DashboardPage({
                           {formatMonthDayInTimeZone(item.featured_at, tz)} 精选
                         </time>
                       </span>
-                      <span className="sy-dash-featured-excerpt">{plainText(item.content).slice(0, 110)}</span>
+                      <span className="sy-dash-featured-excerpt">{plainText(item.content)}</span>
                       <span className="sy-dash-featured-post">——《{item.post_title || '站内评论'}》</span>
                     </span>
                   </Link>

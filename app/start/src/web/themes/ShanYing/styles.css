@@ -6116,10 +6116,8 @@ html[data-theme='ShanYing'] .sy-dash-featured-byline time {
 }
 
 html[data-theme='ShanYing'] .sy-dash-featured-excerpt {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  display: block;
+  overflow-wrap: anywhere;
   color: var(--sy-muted);
   font-size: 13px;
   line-height: 1.55;
