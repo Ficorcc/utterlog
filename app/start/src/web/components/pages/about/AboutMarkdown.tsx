@@ -23,6 +23,12 @@ export default function AboutMarkdown({ content }: { content: string }) {
             rel={props.href?.startsWith('http') ? 'noopener noreferrer' : undefined}
           />
         ),
+        /* markdown 里的图片尺寸是作者写死在正文里的，构建期读不到，
+           所以不编造 width/height；但统一挂上 lazy/async，
+           别让正文图抢首屏带宽。 */
+        img: ({ node: _node, ...props }) => (
+          <img {...props} loading="lazy" decoding="async" />
+        ),
       }}
     >
       {content}

@@ -124,7 +124,10 @@ function GoodsSection({ items }: { items?: AboutGoodsItem[] }) {
             <div key={item.id || item.title} style={{ border: '1px solid var(--color-border)', background: 'var(--color-bg-card, var(--color-bg))', overflow: 'hidden' }}>
               <div style={{ width: '100%', aspectRatio: '4/3', background: 'var(--color-bg-soft)', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 {item.cover_url ? (
-                  <img src={item.cover_url} alt={item.title || ''} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  /* 容器已经用 aspect-ratio:4/3 预留了位置（见上一行），这里的
+                     width/height 是同一个 4:3 比例的最小列宽（140px 网格列），
+                     只作为属性层的兜底；style 里的 100%/100% 才是最终尺寸。 */
+                  <img src={item.cover_url} alt={item.title || ''} loading="lazy" decoding="async" width={140} height={105} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                 ) : (
                   <i className="fa-sharp fa-light fa-bag-shopping" style={{ fontSize: 32, color: 'var(--color-text-dim)' }} />
                 )}
@@ -189,7 +192,10 @@ export default function AboutContent({ goodsItems, musicItems }: { goodsItems?: 
         <section className="about-hero">
           <div className="about-avatar-box">
             {avatar ? (
-              <img src={avatar} alt={name} className="about-avatar" />
+              /* .about-avatar 在主题样式里固定 112×112（object-fit:cover），
+                 这里把同样的尺寸写进属性，头像没加载完也不会推动 hero 排版。
+                 保持 eager：它在首屏顶部，不能 lazy。 */
+              <img src={avatar} alt={name} className="about-avatar" width={112} height={112} loading="eager" decoding="async" />
             ) : (
               <i className="fa-sharp fa-light fa-user" aria-hidden="true" />
             )}

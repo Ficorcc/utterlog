@@ -20,7 +20,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useThemeContext } from '@/lib/theme-context';
 import { resolveSiteTimeZone } from '@/lib/timezone';
-import { resolveScene, sceneImageUrl, sceneImageSmallUrl } from './shanying-scene';
+import { resolveScene, sceneImageUrl, sceneImageSmallUrl, sceneImageAvifUrl, sceneImageAvifSmallUrl } from './shanying-scene';
 import { hourInTimeZone } from './shanying-shared';
 import HomeAuthDock from './HomeAuthDock';
 
@@ -168,7 +168,8 @@ function FooterPresence() {
               return (
                 <div className="sy-footer-online-visitor" key={visitor.visitor_id || `${name}-${index}`}>
                   {visitor.avatar ? (
-                    <img src={visitor.avatar} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                    /* 在线访客面板里固定 30×30 的圆形小图 */
+                    <img src={visitor.avatar} alt="" width={30} height={30} loading="lazy" decoding="async" referrerPolicy="no-referrer" />
                   ) : (
                     <span className="sy-footer-online-avatar" aria-hidden="true"><i className="fa-solid fa-user" /></span>
                   )}
@@ -235,7 +236,12 @@ export default function Footer() {
   return (
     <footer ref={footerRef} className="sy-footer">
       <div className="sy-footer-landscape" aria-hidden="true">
-        <img src={sceneImageUrl(scene)} srcSet={`${sceneImageSmallUrl(scene)} 1280w, ${sceneImageUrl(scene)} 1774w`} sizes="(min-width: 1048px) 1000px, calc(100vw - 48px)" alt="" loading="lazy" decoding="async" />
+        <picture>
+          <source type="image/avif" srcSet={`${sceneImageAvifSmallUrl(scene)} 1280w, ${sceneImageAvifUrl(scene)} 1774w`} sizes="(min-width: 1048px) 1000px, calc(100vw - 48px)" />
+          {/* 场景图固有尺寸 1774×887（1280 变体同为 2:1），属性里标出来，
+              背景图没加载完时页脚高度也不会变。 */}
+          <img src={sceneImageUrl(scene)} srcSet={`${sceneImageSmallUrl(scene)} 1280w, ${sceneImageUrl(scene)} 1774w`} sizes="(min-width: 1048px) 1000px, calc(100vw - 48px)" alt="" width={1774} height={887} loading="lazy" decoding="async" />
+        </picture>
         <span className="sy-footer-veil" />
       </div>
 

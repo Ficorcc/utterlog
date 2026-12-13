@@ -249,7 +249,10 @@ export default function Header() {
         <Link href="/" className="sy-brand" aria-label={siteName}>
           <span className="sy-brand-avatar" aria-hidden="true">
             {site.logo || site.darkLogo ? (
-              <img src={site.logo || site.darkLogo} alt="" />
+              /* 站标是站长后台上传的文件，构建期拿不到固有尺寸；它渲染在
+                 固定的 30×30 圆盒里（.sy-brand-avatar），所以按容器尺寸标注，
+                 盒子本身已占位，不会抖动。首屏元素，不 lazy。 */
+              <img src={site.logo || site.darkLogo} alt="" width={30} height={30} loading="eager" decoding="async" />
             ) : site.title ? (
               site.title.slice(0, 1)
             ) : (

@@ -37,7 +37,7 @@ import {
   ShanYingRecentHeatmap,
   useReveal,
 } from './shanying-shared';
-import { resolveScene, sceneImageUrl, sceneImageSmallUrl } from './shanying-scene';
+import { resolveScene, sceneImageUrl, sceneImageSmallUrl, sceneImageAvifUrl, sceneImageAvifSmallUrl } from './shanying-scene';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -257,7 +257,10 @@ export default function HomePage({
       {/* ── 个人档案 Hero ── */}
       <section className="sy-hero" data-scene={scene} aria-labelledby="sy-hero-title">
         <div className="sy-hero-scene" aria-hidden="true">
-          <img src={sceneImageUrl(scene)} srcSet={`${sceneImageSmallUrl(scene)} 1280w, ${sceneImageUrl(scene)} 1774w`} sizes="(min-width: 1048px) 1000px, calc(100vw - 48px)" width={1774} height={887} alt="" loading="eager" fetchPriority="high" decoding="async" />
+          <picture>
+            <source type="image/avif" srcSet={`${sceneImageAvifSmallUrl(scene)} 1280w, ${sceneImageAvifUrl(scene)} 1774w`} sizes="(min-width: 1048px) 1000px, calc(100vw - 48px)" />
+            <img src={sceneImageUrl(scene)} srcSet={`${sceneImageSmallUrl(scene)} 1280w, ${sceneImageUrl(scene)} 1774w`} sizes="(min-width: 1048px) 1000px, calc(100vw - 48px)" width={1774} height={887} alt="" loading="eager" fetchPriority="high" decoding="async" />
+          </picture>
           <span className="sy-hero-veil" />
         </div>
 
@@ -396,7 +399,10 @@ export default function HomePage({
         <nav className="sy-hub-tabs" aria-label="文章分类">
           <button type="button" data-active={activeCategory === 'all' ? '1' : undefined} aria-pressed={activeCategory === 'all'} onClick={() => selectCategory('all')}>
             <span className="sy-hub-tab-image" aria-hidden="true">
-              <img src={sceneImageSmallUrl(scene)} alt="" loading="lazy" decoding="async" />
+              <picture>
+                <source type="image/avif" srcSet={sceneImageAvifSmallUrl(scene)} />
+                <img src={sceneImageSmallUrl(scene)} alt="" loading="lazy" decoding="async" />
+              </picture>
             </span>
             <span className="sy-hub-tab-label">
               <Icon name="grid" />

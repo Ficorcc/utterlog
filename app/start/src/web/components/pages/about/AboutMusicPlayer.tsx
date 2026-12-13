@@ -144,7 +144,8 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
             transformOrigin: '78% 12%',
           }}
         >
-          <img src="/images/music/tonearm.png" alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+          {/* 唱臂素材固有尺寸 305×555（public/images/music/tonearm.png） */}
+          <img src="/images/music/tonearm.png" alt="" width={305} height={555} loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
         </motion.div>
 
         {/* 盘面：外圈 16px 红环固定不转，环内是黑胶/封面一起转
@@ -165,8 +166,12 @@ export default function AboutMusicPlayer({ items }: { items?: any[] }) {
             }}
           >
             {cover ? (
+              /* 唱片盘内圈是 232−16×2 = 200 的正方形，封面按 cover 裁成正方形，
+                 属性里写同一个盒子尺寸，避免封面到达时唱片跳动。 */
               <img
                 src={cover} alt={song?.title || ''}
+                width={200} height={200}
+                loading="lazy" decoding="async"
                 style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                 onError={(e) => { e.currentTarget.style.display = 'none'; }}
               />

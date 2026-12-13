@@ -9,16 +9,46 @@ interface TocItem {
   level: number;
 }
 
-interface TableOfContentsProps {
+/**
+ * 移动端抽屉目录的「契约」。
+ *
+ * 抽屉要跟主题的 Header 联动：Header 派一个事件来开合抽屉，目录组件把
+ * 「这篇文章有没有目录」回报给 Header，Header 据此决定底栏的目录按钮要不要
+ * 显示。这套约定是主题私有的（类名、事件名、dataset 键各不相同），所以由
+ * 主题把它声明出来，共享组件照着渲染 —— 共享组件本身不认识任何具体主题。
+ */
+export interface MobileTocContract {
+  /** 抽屉各元素的类名前缀，如 'azure-mobile-toc' → '-layer' / '-panel' / '-list' / '-item' */
+  classPrefix: string;
+  /** 抽屉打开时挂到 <html> 上的类名 */
+  rootOpenClass: string;
+  /** 「有没有目录」的标记键，写在 <html> 的 dataset 上 */
+  availabilityDatasetKey: string;
+  /** 回报目录可用性的事件名 */
+  availabilityEvent: string;
+  /** 开合抽屉的事件名 */
+  toggleEvent: string;
+  /** 关闭抽屉的事件名 */
+  closeEvent: string;
+}
+
+export interface TableOfContentsProps {
   content: string;
+  /** 'mobile' 渲染抽屉版目录，需要同时给出 mobileDrawer 契约 */
+  variant?: 'desktop' | 'mobile';
+  /** 移动端抽屉契约 —— 只有 variant='mobile' 时才用得上 */
+  mobileDrawer?: MobileTocContract;
 }
 
 const CONTAINER_SCROLL_OFFSET = 24;
 const WINDOW_SCROLL_OFFSET = 88;
 
-export default function TableOfContents({ content }: TableOfContentsProps) {
+export default function TableOfContents({ content, variant = 'desktop', mobileDrawer }: TableOfContentsProps) {
   const [headings, setHeadings] = useState<TocItem[]>([]);
   const [activeId, setActiveId] = useState('');
+  const [mobileOpen, setMobileOpen] = useState(false);
+  // 契约对象由主题在模块级定义（引用稳定），effect 依赖它不会每次渲染都重跑。
+  const contract = variant === 'mobile' ? mobileDrawer : undefined;
 
   // Read headings from rendered DOM — guarantees id match with rehype-slug
   useEffect(() => {
@@ -109,6 +139,44 @@ export default function TableOfContents({ content }: TableOfContentsProps) {
     }
   }, [getScrollContainer, getScrollOffset]);
 
+  // 抽屉版目录：把「这篇文章有没有目录」回报给主题 Header，
+  // Header 据此决定底栏的目录按钮显不显示。
+  useEffect(() => {
+    if (!contract) return;
+    const available = headings.length >= 2;
+    document.documentElement.dataset[contract.availabilityDatasetKey] = available ? 'true' : 'false';
+    window.dispatchEvent(new CustomEvent(contract.availabilityEvent, { detail: { available } }));
+    return () => {
+      delete document.documentElement.dataset[contract.availabilityDatasetKey];
+      window.dispatchEvent(new CustomEvent(contract.availabilityEvent, { detail: { available: false } }));
+    };
+  }, [headings.length, contract]);
+
+  // 抽屉版目录：接主题的开合事件。
+  useEffect(() => {
+    if (!contract) return;
+    const toggle = () => setMobileOpen(open => !open);
+    const close = () => setMobileOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener(contract.toggleEvent, toggle);
+    window.addEventListener(contract.closeEvent, close);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener(contract.toggleEvent, toggle);
+      window.removeEventListener(contract.closeEvent, close);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [contract]);
+
+  // 抽屉版目录：打开时给 <html> 挂一个类，主题靠它把正文推开。
+  useEffect(() => {
+    if (!contract) return;
+    document.documentElement.classList.toggle(contract.rootOpenClass, mobileOpen);
+    return () => document.documentElement.classList.remove(contract.rootOpenClass);
+  }, [mobileOpen, contract]);
+
   // 滚动 20% 显示，滚到评论区消失
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -138,6 +206,47 @@ export default function TableOfContents({ content }: TableOfContentsProps) {
   }, [getScrollContainer]);
 
   if (headings.length < 2) return null;
+
+  // 抽屉版目录 —— 结构按契约里的类名渲染，主题自己决定长什么样。
+  if (variant === 'mobile') {
+    if (!contract) return null;
+    const p = contract.classPrefix;
+    return (
+      <div className={`${p}-layer${mobileOpen ? ' open' : ''}`} aria-hidden={!mobileOpen}>
+        <button type="button" className={`${p}-backdrop`} aria-label="关闭目录" onClick={() => setMobileOpen(false)} />
+        <nav className={`${p}-panel`} aria-label="文章目录">
+          <div className={`${p}-header`}>
+            <span>
+              <i className="fa-sharp fa-light fa-list-tree" aria-hidden="true" />
+              目录
+            </span>
+            <button type="button" aria-label="关闭目录" onClick={() => setMobileOpen(false)}>
+              <i className="fa-regular fa-xmark" aria-hidden="true" />
+            </button>
+          </div>
+          <ul className={`${p}-list`}>
+            {headings.map((item) => (
+              <li key={item.id}>
+                <a
+                  href={`#${item.id}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    scrollTo(item.id);
+                    setMobileOpen(false);
+                  }}
+                  className={`${p}-item${activeId === item.id ? ' active' : ''}`}
+                  title={item.text}
+                  style={{ paddingLeft: `${10 + (item.level - 1) * 14}px` }}
+                >
+                  {item.text}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </div>
+    );
+  }
 
   return (
     <nav className="blog-toc" style={{ position: 'sticky', top: '2.5rem', opacity: visible ? 1 : 0, pointerEvents: visible ? 'auto' : 'none', transition: 'opacity 0.3s' }}>

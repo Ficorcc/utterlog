@@ -33,6 +33,27 @@ export function sceneImageSmallUrl(scene: ShanYingScene | string) {
   return `/themes/ShanYing/scenes/${safe}-1280.webp`;
 }
 
+/**
+ * AVIF 版本（给 `<picture>` 的 `<source type="image/avif">` 用）。
+ *
+ * 同一张图另存了一份 AVIF：同尺寸下比 WebP 小 31%~52%（见 scenes/ 目录），
+ * 支持 AVIF 的浏览器（Chrome 85+ / Firefox 93+ / Safari 16.4+）会自动
+ * 取更小的那份，其余浏览器落到 `<picture>` 里的 WebP 兜底。
+ *
+ * 尺寸必须与 WebP 完全一致（1774×887 / 1280×640），否则 `srcset` 里的
+ * `1774w` / `1280w` 宽度描述会和实际文件对不上，浏览器会挑错图。
+ */
+export function sceneImageAvifUrl(scene: ShanYingScene | string) {
+  const safe = (SHANYING_SCENES as readonly string[]).includes(scene) ? scene : 'day';
+  return `/themes/ShanYing/scenes/${safe}.avif`;
+}
+
+/** 1280px 宽的 AVIF 版本，供 `srcset` 使用（与 sceneImageSmallUrl 对应）。 */
+export function sceneImageAvifSmallUrl(scene: ShanYingScene | string) {
+  const safe = (SHANYING_SCENES as readonly string[]).includes(scene) ? scene : 'day';
+  return `/themes/ShanYing/scenes/${safe}-1280.avif`;
+}
+
 /** 按访客本地时间选场景，和原主题 `hour<6 || hour>=18` 的判定保持一致。 */
 export function sceneByHour(hour: number): ShanYingScene {
   if (hour < 5) return 'night';

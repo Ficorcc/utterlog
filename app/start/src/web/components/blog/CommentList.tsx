@@ -11,6 +11,7 @@ import { getVisitorId } from '@/lib/fingerprint';
 import { useThemeContext } from '@/lib/theme-context';
 import { formatDateTimeInTimeZone } from '@/lib/timezone';
 import { formatRelativeTime } from '@/lib/relative-time';
+import { useScrollReveal } from '@/lib/use-scroll-reveal';
 import toast from 'react-hot-toast';
 
 // 表情 slug → 文件名映射
@@ -102,6 +103,8 @@ interface Comment {
   browser_name?: string;
   browser_version?: string;
   is_mobile?: boolean;
+  /** AI 自动生成的回复 —— 标出来，别让它冒充真人。 */
+  is_ai_reply?: boolean;
   created_at: number;
   children?: Comment[];
 }
@@ -152,7 +155,7 @@ function MetaTooltip({ children, label, detail, icon }: { children: React.ReactN
   );
 }
 
-function ReplyMention({ parent, compact = false }: { parent: Comment; compact?: boolean }) {
+function ReplyMention({ parent, compact = false, shape = 'circle' }: { parent: Comment; compact?: boolean; shape?: 'circle' | 'square' }) {
   return (
     <span className={`reply-mention${compact ? ' comment-reply-to' : ''}`} style={{ position: 'relative', display: 'inline-flex' }}>
       <span style={compact
@@ -168,7 +171,7 @@ function ReplyMention({ parent, compact = false }: { parent: Comment; compact?: 
         display: 'none', fontSize: '12px', lineHeight: 1.6, color: 'var(--color-text-sub, #666)',
       }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-          <CommentAvatar name={parent.author} candidates={parent.avatar_candidates} src={parent.avatar_url} size={20} alt="" />
+          <CommentAvatar name={parent.author} candidates={parent.avatar_candidates} src={parent.avatar_url} size={20} alt="" shape={shape} />
           <span style={{ fontWeight: 600, color: 'var(--color-text-main, #333)' }}>{parent.author}</span>
         </span>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical' as const }}>
@@ -198,7 +201,7 @@ function useEditCountdown(createdAt: number, editable: boolean) {
 }
 
 /* 单条评论行（不含卡片边框） */
-function CommentRow({ comment, postId, depth, floor, parentComment, onReplySuccess, editableIds }: {
+function CommentRow({ comment, postId, depth, floor, parentComment, onReplySuccess, editableIds, avatarShape = 'circle', floorStyle = 'floor' }: {
   comment: Comment;
   postId: number;
   depth: number;
@@ -206,6 +209,10 @@ function CommentRow({ comment, postId, depth, floor, parentComment, onReplySucce
   parentComment?: Comment;
   onReplySuccess: (commentId?: number) => void;
   editableIds: Set<number>;
+  /** 头像形状 —— 主题各自的偏好（圆形 / 方形） */
+  avatarShape?: 'circle' | 'square';
+  /** 楼层号写法 —— '3 楼' 或 '#3' */
+  floorStyle?: 'floor' | 'hash';
 }) {
   const [showReply, setShowReply] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -276,6 +283,7 @@ function CommentRow({ comment, postId, depth, floor, parentComment, onReplySucce
               size={40}
               alt=""
               className="comment-avatar"
+              shape={avatarShape}
               style={{ transition: 'transform 0.4s cubic-bezier(0.4, 0, 0.2, 1)', transform: hovered ? 'scale(1.15)' : 'scale(1)' }}
             />
             {comment.is_admin && isShanYing && (
@@ -296,6 +304,7 @@ function CommentRow({ comment, postId, depth, floor, parentComment, onReplySucce
                   size={24}
                   alt=""
                   className="comment-avatar comment-avatar--reply"
+                  shape={avatarShape}
                 />
                 {comment.is_admin && isShanYing && (
                   <span className="comment-avatar-check comment-avatar-check--reply" title="博主" aria-label="博主"><i className="fa-solid fa-check" /></span>
@@ -324,6 +333,21 @@ function CommentRow({ comment, postId, depth, floor, parentComment, onReplySucce
                 display: 'inline-flex', alignItems: 'center', gap: '2px',
               }}>
                 <i className="fa-solid fa-crown" style={{ fontSize: '8px' }} /> 博主
+              </span>
+            )}
+
+            {/* AI 自动生成的回复要标出来 —— 别让它冒充真人。 */}
+            {comment.is_ai_reply && (
+              <span
+                className="comment-ai-badge"
+                style={{
+                  fontSize: '10px', padding: '1px 5px',
+                  background: '#a855f7', color: '#fff', fontWeight: 500,
+                  display: 'inline-flex', alignItems: 'center', gap: '3px',
+                }}
+                title="由 AI 自动生成的回复"
+              >
+                <i className="fa-solid fa-robot" style={{ fontSize: '8px' }} /> AI 辅助
               </span>
             )}
 
@@ -393,7 +417,7 @@ function CommentRow({ comment, postId, depth, floor, parentComment, onReplySucce
             )}
 
             {isReply && parentComment && isShanYing && (
-              <ReplyMention parent={parentComment} compact />
+              <ReplyMention parent={parentComment} compact shape={avatarShape} />
             )}
 
             <span className="comment-meta-separator" style={{ color: '#bbb' }}>&middot;</span>
@@ -487,7 +511,7 @@ function CommentRow({ comment, postId, depth, floor, parentComment, onReplySucce
               fontSize: '14px', lineHeight: 1.8, color: 'var(--color-text-main, #333)',
               wordBreak: 'break-word', margin: 0,
             }}>
-{parentComment && !isShanYing && <ReplyMention parent={parentComment} />}
+{parentComment && !isShanYing && <ReplyMention parent={parentComment} shape={avatarShape} />}
               <CommentContent content={comment.content} inline={!!parentComment && !isShanYing} />
             </div>
           )}
@@ -539,7 +563,7 @@ function CommentRow({ comment, postId, depth, floor, parentComment, onReplySucce
             </div>
           ) : (
             floor !== undefined && !isReply && (
-              <span className="comment-floor" style={{ fontSize: '12px', color: '#ddd', fontWeight: 500 }}>{floor} 楼</span>
+              <span className="comment-floor" style={{ fontSize: '12px', color: '#ddd', fontWeight: 500 }}>{floorStyle === 'hash' ? `#${floor}` : `${floor} 楼`}</span>
             )
           )}
         </div>
@@ -549,7 +573,7 @@ function CommentRow({ comment, postId, depth, floor, parentComment, onReplySucce
       {depth === 0 && comment.children && comment.children.length > 0 && (
         <div className="comment-thread-replies" style={{ paddingBottom: '12px' }}>
           {flattenReplies(comment).map(({ child, parent }) => (
-            <CommentRow key={child.id} comment={child} postId={postId} depth={1} parentComment={parent} onReplySuccess={onReplySuccess} editableIds={editableIds} />
+            <CommentRow key={child.id} comment={child} postId={postId} depth={1} parentComment={parent} onReplySuccess={onReplySuccess} editableIds={editableIds} avatarShape={avatarShape} floorStyle={floorStyle} />
           ))}
         </div>
       )}
@@ -573,21 +597,38 @@ function flattenReplies(comment: Comment): { child: Comment; parent: Comment }[]
 }
 
 /* 一条顶层评论 + 所有回复 = 一个卡片 */
-function CommentCard({ comment, postId, floor, onReplySuccess, editableIds }: {
+function CommentCard({ comment, postId, floor, onReplySuccess, editableIds, avatarShape, floorStyle, revealOnScroll }: {
   comment: Comment;
   postId: number;
   floor: number;
   onReplySuccess: (commentId?: number) => void;
   editableIds: Set<number>;
+  avatarShape: 'circle' | 'square';
+  floorStyle: 'floor' | 'hash';
+  /** 评论卡片是否随滚动逐条显现 */
+  revealOnScroll: boolean;
 }) {
   return (
-    <div className="comment-thread" style={{ marginTop: '16px', border: '1px solid var(--color-border, #eee)', scrollMarginTop: '100px' }}>
-      <CommentRow comment={comment} postId={postId} depth={0} floor={floor} onReplySuccess={onReplySuccess} editableIds={editableIds} />
+    <div className="comment-thread" {...(revealOnScroll ? { 'data-reveal': '' } : {})} style={{ marginTop: '16px', border: '1px solid var(--color-border, #eee)', scrollMarginTop: '100px' }}>
+      <CommentRow comment={comment} postId={postId} depth={0} floor={floor} onReplySuccess={onReplySuccess} editableIds={editableIds} avatarShape={avatarShape} floorStyle={floorStyle} />
     </div>
   );
 }
 
-export default function CommentList({ postId, title, onCommentCountChange, formPlacement = 'top' }: { postId: number; title?: string; onCommentCountChange?: (count: number) => void; formPlacement?: 'top' | 'bottom' }) {
+export interface CommentListProps {
+  postId: number;
+  title?: string;
+  onCommentCountChange?: (count: number) => void;
+  formPlacement?: 'top' | 'bottom';
+  /** 头像形状 —— 主题各自的偏好（圆形 / 方形） */
+  avatarShape?: 'circle' | 'square';
+  /** 评论卡片是否随滚动逐条显现 */
+  revealOnScroll?: boolean;
+  /** 楼层号写法 —— '3 楼' 或 '#3' */
+  floorStyle?: 'floor' | 'hash';
+}
+
+export default function CommentList({ postId, title, onCommentCountChange, formPlacement = 'top', avatarShape = 'circle', revealOnScroll = false, floorStyle = 'floor' }: CommentListProps) {
   const { options, theme } = useThemeContext();
   const [comments, setComments] = useState<Comment[]>([]);
   const [loading, setLoading] = useState(false);
@@ -609,6 +650,10 @@ export default function CommentList({ postId, title, onCommentCountChange, formP
     return 'oldest';
   });
   const listRef = useRef<HTMLDivElement>(null);
+  // 评论逐条显现（部分主题要）。评论是异步拉的，把条数当 revision 传进去，
+  // 数据到了 hook 才能观察到那些新节点。没开启时容器里没有 [data-reveal]，
+  // hook 直接返回，不会给 <html> 打上 data-reveal-ready 标记。
+  const listRevealRef = useScrollReveal<HTMLDivElement>('[data-reveal]', 40, undefined, comments.length);
   const requestVersion = useRef(0);
   // Track comment IDs posted by this visitor in this session (for 60s edit)
   const [editableIds, setEditableIds] = useState<Set<number>>(new Set());
@@ -731,14 +776,14 @@ export default function CommentList({ postId, title, onCommentCountChange, formP
       {formPlacement === 'top' && <CommentForm postId={postId} onSuccess={handleCommentSuccess} />}
 
       {!loading && tree.length > 0 && (
-        <div style={{ position: 'relative' }}>
+        <div ref={listRevealRef} style={{ position: 'relative' }}>
           {switching && (
             <div style={{ position: 'absolute', inset: 0, background: 'rgba(255,255,255,0.7)', zIndex: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <LoadingSpinner size={20} color="currentColor" />
             </div>
           )}
           {paged.floors.map(({ comment, floor }) => {
-            return <CommentCard key={comment.id} comment={comment} postId={postId} floor={floor} onReplySuccess={(id) => { if (id) addEditableId(id); fetchComments('silent'); }} editableIds={editableIds} />;
+            return <CommentCard key={comment.id} comment={comment} postId={postId} floor={floor} onReplySuccess={(id) => { if (id) addEditableId(id); fetchComments('silent'); }} editableIds={editableIds} avatarShape={avatarShape} floorStyle={floorStyle} revealOnScroll={revealOnScroll} />;
           })}
         </div>
       )}

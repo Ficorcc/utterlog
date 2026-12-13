@@ -103,6 +103,10 @@ export default function CommentAvatar({
       title={alt || undefined}
       loading="lazy"
       decoding="async"
+      /* size 就是渲染方尺寸（style 里也是同一个值），把尺寸写进属性：
+         浏览器在图还没解码时就能按这个盒子占位，避免头像逐个落位时的抖动。 */
+      width={size}
+      height={size}
       onError={() => setStep((s) => s + 1)}
       className={className}
       style={{

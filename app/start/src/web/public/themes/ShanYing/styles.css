@@ -1440,6 +1440,15 @@ html[data-theme='ShanYing'] .sy-hero-scene {
   z-index: -1;
 }
 
+html[data-theme='ShanYing'] .sy-hero-scene picture {
+  /* AVIF 版用 <picture> 包裹（<source type="image/avif"> + WebP 兜底的 <img>）。
+     <picture> 本身是行内元素、不生成盒子，必须显式撑满，否则里面 <img> 的
+     height: 100% 会失去确定的包含块高度而退回固有高度，Hero 底图就塌了。 */
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 html[data-theme='ShanYing'] .sy-hero-scene img {
   width: 100%;
   height: 100%;
@@ -2018,6 +2027,12 @@ html[data-theme='ShanYing'] .sy-hub-tab-image {
   background: var(--sy-soft);
   color: var(--sy-muted);
   font-size: 22px;
+}
+
+html[data-theme='ShanYing'] .sy-hub-tab-image picture {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 html[data-theme='ShanYing'] .sy-hub-tab-image img {
@@ -5102,7 +5117,9 @@ html[data-theme='ShanYing'] .sy-link-profile-hero {
   min-height: 142px;
   box-sizing: border-box;
   padding: 24px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--sy-surface) 96%, transparent) 0%, color-mix(in srgb, var(--sy-surface) 76%, transparent) 57%, color-mix(in srgb, var(--sy-surface) 40%, transparent) 100%), url('/themes/ShanYing/scenes/day-1280.webp') center / cover;
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--sy-surface) 96%, transparent) 0%, color-mix(in srgb, var(--sy-surface) 76%, transparent) 57%, color-mix(in srgb, var(--sy-surface) 40%, transparent) 100%), image-set(url('/themes/ShanYing/scenes/day-1280.avif') type('image/avif'), url('/themes/ShanYing/scenes/day-1280.webp') type('image/webp'));
+  background-position: center;
+  background-size: cover;
 }
 
 html[data-theme='ShanYing'] .sy-link-profile-hero > img {
@@ -5338,6 +5355,12 @@ html[data-theme='ShanYing'] .sy-footer-landscape {
   position: absolute;
   inset: 0;
   z-index: -1;
+}
+
+html[data-theme='ShanYing'] .sy-footer-landscape picture {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 html[data-theme='ShanYing'] .sy-footer-landscape img {
