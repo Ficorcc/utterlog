@@ -4,18 +4,7 @@ import Heatmap from '@/components/blog/Heatmap';
 import PageTitle from '@/components/blog/PageTitle';
 import { datePartsInTimeZone, formatMonthDayInTimeZone } from '@/lib/timezone';
 import { postDateInput } from '@/lib/post-date';
-
-function timeAgo(ts: number | string): string {
-  const now = Date.now();
-  const t = typeof ts === 'number' ? (ts < 1e12 ? ts * 1000 : ts) : new Date(ts).getTime();
-  const diff = Math.floor((now - t) / 1000);
-  if (diff < 60) return '刚刚';
-  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`;
-  if (diff < 2592000) return `${Math.floor(diff / 86400)} 天前`;
-  if (diff < 31536000) return `${Math.floor(diff / 2592000)} 个月前`;
-  return `${Math.floor(diff / 31536000)} 年前`;
-}
+import { formatRelativeTime } from '@/lib/relative-time';
 
 function getCatIcon(icon?: string) {
   if (icon && (icon.startsWith('fa-') || icon.startsWith('fa '))) return icon;
@@ -61,6 +50,9 @@ function formatDate(ts: string | number, timeZone: string) {
   return formatMonthDayInTimeZone(ts, timeZone);
 }
 
+/** 没有热力图数据时的占位：保持同一个引用，热力图的 useMemo 才不会失效。 */
+const EMPTY_HEATMAP: { date: string; count: number }[] = [];
+
 interface DefaultArchivePageProps {
   posts: any[];
   categories: any[];
@@ -73,6 +65,9 @@ export default function DefaultArchivePage({ posts, categories, tags, stats, tim
   const sortedTags = [...tags].sort((a: any, b: any) => (b.count || 0) - (a.count || 0));
   const archives = groupByYearMonth(posts, timeZone);
   const latestPosts = getLatestPostPerCategory(posts, categories);
+  // 热力图的数据要保持同一个引用：每次渲染都 new 一个新数组的话，
+  // 热力图内部的 useMemo 每次都失效，网格会跟着重算一遍。
+  const heatmapData = stats.heatmap?.length ? stats.heatmap : EMPTY_HEATMAP;
 
   return (
     <div>
@@ -102,7 +97,7 @@ export default function DefaultArchivePage({ posts, categories, tags, stats, tim
           <h2 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text-main)' }}>近一年更新热力图</h2>
           <span style={{ fontSize: '12px', color: 'var(--color-text-dim)' }}>颜色越深表示当天发文越多</span>
         </div>
-        <Heatmap data={stats.heatmap || []} timeZone={timeZone} />
+        <Heatmap data={heatmapData} timeZone={timeZone} />
       </div>
 
       {/* Categories — module cards */}
@@ -170,7 +165,10 @@ export default function DefaultArchivePage({ posts, categories, tags, stats, tim
                       }}>
                         <i className="fa-sharp fa-light fa-pen-line" style={{ fontSize: '10px', color: 'var(--color-text-dim)', flexShrink: 0 }} />
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{latest.title}</span>
-                        <span style={{ fontSize: '11px', color: 'var(--color-text-dim)', flexShrink: 0, marginLeft: '8px' }}>{timeAgo(postDateInput(latest))}</span>
+                        {/* 相对时间是「渲染那一刻」算的，SSR 与客户端水合差几秒就可能跨桶
+                            （「59 分钟前」→「1 小时前」）。这类文本用 suppressHydrationWarning
+                            让 React 跳过比对，避免整棵树被判成水合失败。 */}
+                        <span suppressHydrationWarning style={{ fontSize: '11px', color: 'var(--color-text-dim)', flexShrink: 0, marginLeft: '8px' }}>{formatRelativeTime(postDateInput(latest))}</span>
                       </PostLink>
                     </div>
                   </div>

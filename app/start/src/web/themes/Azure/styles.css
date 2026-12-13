@@ -2267,3 +2267,22 @@
    通栏后一度担心浅色图上白字读不清，加过一层 45% 高的黑色渐变，但
    .azure-hero-title 本来就带两层 text-shadow（0 2px 6px / 0 1px 2px），
    足够兜底；叠上遮罩反而把图片底部压得发灰、细节糊掉。 */
+
+/* ============ 无障碍：关掉动效偏好 ============
+
+   系统里开了「减弱动态效果」的访客不该被无限动画反复闪。这里用一条
+   通配规则把整棵树的动画时长压到 0、迭代次数压到 1 —— 之前只有
+   header 过渡和页面切换两条窄规则，页面里其它无限动画（天气转圈
+   .azure-weather-spin、new 徽章抖动 .new-shake）照跑不停。
+
+   animation-duration 压到 0.01ms 而不是 0：部分浏览器会把 0 当成
+   「不执行」，入场动画就停在起始帧（元素透明）反而看不见了。 */
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme='Azure'] *,
+  html[data-theme='Azure'] *::before,
+  html[data-theme='Azure'] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

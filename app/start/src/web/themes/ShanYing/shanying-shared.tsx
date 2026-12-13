@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { datePartsInTimeZone, isValidTimeZone } from '@/lib/timezone';
 import { postDateInput } from '@/lib/post-date';
+import { formatRelativeTime } from '@/lib/relative-time';
 
 export type ShanYingMode = 'light' | 'dark' | 'system';
 
@@ -184,7 +185,7 @@ export function renderCatIcon(icon: string | undefined, size = 18): ReactNode {
     );
   }
   if (icon && (icon.startsWith('http') || icon.startsWith('/'))) {
-    return <img className="sy-cat-icon" src={icon} alt="" style={{ width: size, height: size }} />;
+    return <img className="sy-cat-icon" src={icon} alt="" width={size} height={size} style={{ width: size, height: size }} />;
   }
   if (icon && /^fa[a-z-]*\s/.test(icon)) return <i className={`${icon} sy-cat-icon`} style={{ fontSize: size }} aria-hidden="true" />;
   return <i className="fa-regular fa-folder sy-cat-icon" style={{ fontSize: size }} aria-hidden="true" />;
@@ -215,19 +216,12 @@ export function excerptOf(post: any, max = 42) {
   return `${text.slice(0, max)}…`;
 }
 
+/**
+ * 相对时间。实现收敛到 lib/relative-time.ts（全站共用一份），
+ * 这里只保留主题侧的入口签名。
+ */
 export function relativeTime(value: number | string | null | undefined) {
-  if (value === null || value === undefined || value === '') return '';
-  const ms = typeof value === 'number'
-    ? (value < 1e12 ? value * 1000 : value)
-    : new Date(String(value)).getTime();
-  if (!Number.isFinite(ms)) return '';
-  const diff = Math.floor((Date.now() - ms) / 1000);
-  if (diff < 60) return '刚刚';
-  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`;
-  if (diff < 2592000) return `${Math.floor(diff / 86400)} 天前`;
-  if (diff < 31536000) return `${Math.floor(diff / 2592000)} 个月前`;
-  return `${Math.floor(diff / 31536000)} 年前`;
+  return formatRelativeTime(value);
 }
 
 export function hourNow() {
@@ -244,16 +238,29 @@ export function hourNow() {
 export function hourInTimeZone(timeZone?: string | null, fallback = 12) {
   if (!isValidTimeZone(timeZone || '')) return hourNow();
   try {
-    const formatted = new Intl.DateTimeFormat('en-US', {
-      timeZone: timeZone as string,
-      hour: '2-digit',
-      hour12: false,
-    }).format(new Date());
+    // Intl 实例按「语言 + 选项」缓存复用，避免每次调用都重新构造
+    const formatted = getHourFormatter(timeZone as string).format(new Date());
     const hour = Number(formatted);
     return Number.isFinite(hour) ? hour % 24 : fallback;
   } catch {
     return fallback;
   }
+}
+
+/** 站点时区下的整点小时数用的格式化器，按时区缓存成模块级单例。 */
+const hourFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getHourFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = hourFormatterCache.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour: '2-digit',
+      hour12: false,
+    });
+    hourFormatterCache.set(timeZone, formatter);
+  }
+  return formatter;
 }
 
 /** 山映首页/页脚的「跟随时间」一句问候。 */

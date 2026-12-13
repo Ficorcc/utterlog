@@ -16,17 +16,19 @@ export const Route = createFileRoute('/api/v1/comments/')({
     GET: async ({ request }) => {
       const query = new URL(request.url).searchParams;
       const session = await authenticateRequest(request).catch(() => null);
-      const authenticated = Boolean(session);
+      // 只有管理员能放开 status / user_id / search 这三项，也才能看到
+      // 评论者的邮箱与 IP —— 「登录过」不等于「管理员」。
+      const isAdmin = session?.role === 'admin';
       // 点赞访客 token：cookie 里没有就现发一个，列表里的「我点过赞」才有依据。
       const visitor = readCommentLikeToken(request);
       const result = await listComments({
         page: positive(query.get('page'), 1), perPage: positive(query.get('per_page'), 20),
-        status: authenticated ? query.get('status') || 'approved' : 'approved',
+        status: isAdmin ? query.get('status') || 'approved' : 'approved',
         postId: positive(query.get('post_id'), 0), topLevel: query.get('top_level') === 'true',
         excludeAdmin: ['1', 'true'].includes(query.get('exclude_admin') || ''), order: query.get('order') || 'desc',
-        userId: authenticated ? positive(query.get('user_id'), 0) : 0,
-        search: authenticated ? query.get('search') || '' : '',
-        authed: authenticated,
+        userId: isAdmin ? positive(query.get('user_id'), 0) : 0,
+        search: isAdmin ? query.get('search') || '' : '',
+        authed: isAdmin,
         likeVisitor: visitor.value,
         // 私密评论：只有站长和作者本人看得到正文。
         viewerVisitorId: query.get('visitor_id') || '',

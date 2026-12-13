@@ -5,6 +5,7 @@ import Link from '@/components/AppLink';
 import PostLink from '@/components/blog/PostLink';
 import { useThemeContext } from '@/lib/theme-context';
 import { useLazyVisible } from '@/lib/use-lazy-visible';
+import { formatRelativeTime } from '@/lib/relative-time';
 import AzureProfileCard from './ProfileCard';
 import CommentAvatar from '@/components/CommentAvatar';
 
@@ -14,13 +15,9 @@ let latestCommentsCache: any[] | null = null;
 
 import { getCategoryIcon } from './constants';
 
+// 侧栏最新评论的相对时间：只到「天」为止，再早就交给绝对时间戳（title）。
 function timeAgo(ts: string | number) {
-  const t = typeof ts === 'number' ? ts * 1000 : new Date(ts).getTime();
-  const diff = (Date.now() - t) / 1000;
-  if (diff < 60) return '刚刚';
-  if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前';
-  if (diff < 86400) return Math.floor(diff / 3600) + ' 小时前';
-  return Math.floor(diff / 86400) + ' 天前';
+  return formatRelativeTime(ts, Date.now(), { foldAfterDays: 0 });
 }
 
 export default function Sidebar({ initialComments = [] }: { initialComments?: any[] }) {

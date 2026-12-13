@@ -63,7 +63,9 @@ describe('订阅时间线的全部与今日窗口', () => {
     queries.length = 0;
     await mod.socialFeedTimeline(1, new URLSearchParams());
     const hits = feedQueries();
-    expect(hits.length).toBe(2);   // 一条计数 + 一条列表
+    // 窗口内一次拉全量，跨源去重后内存分页 —— 计数与列表同源，
+    // 「页面说 N 篇却翻不出 N 篇」这件事在结构上就不可能再发生。
+    expect(hits.length).toBe(1);
     for (const { sql, params } of hits) {
       expect(sql).toContain('pub_date >=');
       // 不能退回按入库时间过滤 —— 那样每条旧文都算「最近」
@@ -115,7 +117,7 @@ describe('订阅时间线的全部与今日窗口', () => {
       queries.length = 0;
       await mod.socialFeedTimeline(1, new URLSearchParams(`period=today&page=${page}`));
       const hits = feedQueries();
-      expect(hits.length).toBe(2);
+      expect(hits.length).toBe(1);
       for (const { sql, params } of hits) {
         expect(sql).toContain('pub_date >=');
         expect(params[1]).toBe(todayStart);

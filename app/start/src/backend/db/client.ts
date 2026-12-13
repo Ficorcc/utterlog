@@ -248,6 +248,24 @@ async function runCoreMigrations(sql: TransactionSql, fresh: boolean) {
   await sql.unsafe(`alter table if exists ${table('access_logs')} add column if not exists guid varchar(64) default ''`);
   await sql.unsafe(`alter table if exists ${table('access_logs')} add column if not exists visitor_id varchar(64) default ''`);
   await sql.unsafe(`alter table if exists ${table('access_logs')} add column if not exists fingerprint varchar(64) default ''`);
+  // 热路径索引：这几列每页都在查，历史库里却一条索引都没有（索引是手工加的，
+  // 仓库里没有 → 重建机器就丢了）。全部 create index if not exists，重复执行无副作用。
+  await sql.unsafe(`create index if not exists idx_comments_visitor_id on ${table('comments')} (visitor_id)`);
+  await sql.unsafe(`create index if not exists idx_comments_author_ip on ${table('comments')} (author_ip)`);
+  // 邮箱查询一律是 lower(author_email) = $1，所以索引建在表达式上。
+  await sql.unsafe(`create index if not exists idx_comments_author_email on ${table('comments')} (lower(author_email))`);
+  await sql.unsafe(`create index if not exists idx_media_url on ${table('media')} (url)`);
+  await sql.unsafe(`create index if not exists idx_posts_display_id on ${table('posts')} (type, display_id) where display_id > 0`);
+  // 唯一索引建不出来时（老库里真有两行同 type 同编号）不能让整个启动失败 ——
+  // 编号唯一性还有 advisory lock 兜着，这里退化成普通索引即可。
+  await sql.unsafe(`do $$
+  begin
+    if exists (select 1 from ${table('posts')} where display_id > 0 group by type, display_id having count(*) > 1) then
+      raise notice 'skip idx_posts_display_id_unique: duplicate (type, display_id) rows exist';
+    else
+      execute 'create unique index if not exists idx_posts_display_id_unique on ${table('posts')} (type, display_id) where display_id > 0';
+    end if;
+  end $$`);
   await sql.unsafe(`create table if not exists ${table('ai_comment_queue')} (
     id serial primary key,
     comment_id integer not null references ${table('comments')}(id) on delete cascade,

@@ -225,10 +225,12 @@ function invalidateOptionsCache() {
 }
 
 export const optionsApi = {
+  // 后台读整张 settings 表走管理员接口：公开的 GET /api/v1/options 只返回
+  // 前台真的读到的那些键（允许名单），后台设置页要回填全部设置项。
   list: () => {
     if (optionsCache) return Promise.resolve(optionsCache);
     if (optionsRequest) return optionsRequest;
-    optionsRequest = api.get('/options').then((response) => {
+    optionsRequest = api.get('/admin/options').then((response) => {
       optionsCache = response;
       return response;
     }).finally(() => {

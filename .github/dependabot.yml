@@ -1,0 +1,28 @@
+# 依赖与 Actions 的自动升级。
+#
+# 之前仓库里没有任何自动升级机制：6 条依赖通告（5 high + 1 moderate）躺在
+# 锁文件里没人发现，直到第四轮审计才手工 `bun audit fix` 清掉。
+# 每周检查一次，PR 走正常的 CI（类型检查 + 构建 + 测试），不直接推 main。
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    commit-message:
+      prefix: 'chore(deps)'
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - ci
+    commit-message:
+      prefix: 'chore(ci)'

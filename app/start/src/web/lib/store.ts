@@ -171,9 +171,10 @@ export const useAuthStore = create<AuthState>()(
   )
 );
 
-// Cross-tab sync with the admin SPA (same origin, same localStorage key).
-// Without this, logging out here leaves other tabs' in-memory state
-// logged in until manual refresh. `storage` fires only on OTHER tabs.
+// Cross-tab sync between this site's own tabs. `storage` fires only on OTHER
+// tabs. The key is deliberately not shared with the admin SPA any more:
+// that one holds admin tokens, and the public site is not a place where
+// admin credentials should be reachable from.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
     if (e.key !== 'auth-storage') return;

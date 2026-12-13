@@ -57,6 +57,14 @@ const pageImports = {
 const readyPages = new Map<string, React.ComponentType<any>>();
 
 /**
+ * 正在下载中的页面 chunk。
+ *
+ * 没有这张表的话，鼠标在链接上划过会触发十几次 import() —— 浏览器虽然会复用
+ * 同一个请求，但每次都会多挂一个 .then，白做一堆无用功。
+ */
+const loadingPages = new Set<string>();
+
+/**
  * 提前把某个页面的组件 chunk 拉下来并缓存组件本身。由路由 loader 调用。
  *
  * 只在浏览器里做：服务端渲染没有 chunk 的概念，调了也是白费。
@@ -64,14 +72,18 @@ const readyPages = new Map<string, React.ComponentType<any>>();
  */
 export function preloadPageChunk(kind: string) {
   if (typeof window === 'undefined') return;
-  if (readyPages.has(kind)) return;
+  if (readyPages.has(kind) || loadingPages.has(kind)) return;
   const load = pageImports[kind as keyof typeof pageImports];
   if (!load) return;
+  loadingPages.add(kind);
   void load()
     .then((mod) => {
       readyPages.set(kind, mod.default);
     })
-    .catch(() => {});
+    .catch(() => {})
+    .finally(() => {
+      loadingPages.delete(kind);
+    });
 }
 
 /**
@@ -89,15 +101,48 @@ function pageComponent(kind: string, fallback: React.ComponentType<any>) {
 }
 
 /**
- * 首屏安顿下来之后，把其余页面的组件 chunk 也悄悄拉了。
+ * 空闲预取的页面白名单。
+ *
+ * 这里原来写的是 `for (const kind of Object.keys(pageImports))` —— 把**全部**
+ * 页面 chunk 拉一遍。实测每个页面都白下 514,856 字节（brotli 141,222），
+ * 归档页一个都用不上：整条 markdown 解析管线 153,911 + 音乐播放器单例
+ * 145,381 + 足迹地图样式表 41,796 全在里面。
+ *
+ * 现在只留「导航里点得到 + 访问日志里真有人点 + chunk 本身不重」的那几个。
+ * 生产库 ul_access_logs 的访问量里，说说 499、友链 484、订阅 603、关于 377，
+ * 都在头部导航里；足迹（CSS 41,796 + mapbox 1.9 MB）、音乐（player-singleton
+ * 145,381）、相册、朋友圈、Coding 要么很少有人点、要么太重，改由
+ * 「悬停即取」补上（见下面的 useIntentPreloadPages）。
+ */
+const IDLE_PRELOAD_KINDS = ['moments', 'links', 'feeds', 'about'] as const;
+
+/**
+ * 页面路径 → pageImports 的 kind。
+ *
+ * 用于「悬停即取」：鼠标划过链接 / 键盘聚焦 / 手指按下时，就把那个页面的
+ * chunk 先拉下来。绝大多数访客只会去自己点的那一个页面，这样等于零浪费。
+ */
+const PATH_TO_KIND: Record<string, string> = {
+  '/moments': 'moments',
+  '/links': 'links',
+  '/feeds': 'feeds',
+  '/about': 'about',
+  '/albums': 'albums',
+  '/music': 'music',
+  '/friends': 'friends',
+  '/coding': 'coding',
+  '/footprints': 'footprints',
+};
+
+/**
+ * 首屏安顿下来之后，把导航里那几个页面的组件 chunk 也悄悄拉了。
  *
  * loader 里的按需预取（preloadPageChunk）只能让组件和数据并行，实测
  * 组件仍比数据慢 300 多毫秒 —— 首次进某个页面还是会看到内容区空一下。
- * 这里补一刀：空闲时把七个页面全预取，之后无论点哪个都是命中缓存，
+ * 这里补一刀：空闲时把白名单里的页面预取，之后点它们都是命中缓存，
  * 组件即时可用，页面整块出现。
  *
- * 走 requestIdleCallback，不跟首屏抢带宽；失败静默。七个 chunk 合计
- * 一百多 KB，对已经加载完的页面是无感的后台流量。
+ * 走 requestIdleCallback，不跟首屏抢带宽；失败静默。
  */
 function useIdlePreloadPages() {
   useEffect(() => {
@@ -109,9 +154,43 @@ function useIdlePreloadPages() {
     const id = idle(() => {
       // 走 preloadPageChunk 而不是直接调 pageImports —— 前者会把解析好的
       // 组件存进 readyPages，后者只是让浏览器缓存 chunk，渲染时仍要挂起。
-      for (const kind of Object.keys(pageImports)) preloadPageChunk(kind);
+      for (const kind of IDLE_PRELOAD_KINDS) preloadPageChunk(kind);
     });
     return () => cancel(id);
+  }, []);
+}
+
+/**
+ * 悬停 / 聚焦 / 按下即取：指向某个页面的链接一出现意图，就把那个页面的
+ * chunk 拉下来。
+ *
+ * 这是白名单之外的页面的主要预取通道 —— 足迹、音乐、Coding 这些页面的
+ * chunk 又大又少有人逛，不该进空闲预取，但访客真要点的时候也不该干等。
+ * 触摸设备没有 hover，touchstart 补上这一段。
+ */
+function useIntentPreloadPages() {
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onIntent = (event: Event) => {
+      const target = event.target as HTMLElement | null;
+      const anchor = target?.closest?.('a[href]');
+      if (!anchor) return;
+      const href = anchor.getAttribute('href') || '';
+      // 外链、锚点、非 http 协议一律不管
+      if (!href || href.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(href)) return;
+      const path = (href.split('?')[0].split('#')[0].replace(/\/+$/, '')) || '/';
+      const kind = PATH_TO_KIND[path];
+      if (kind) preloadPageChunk(kind);
+    };
+    const opts = { passive: true } as AddEventListenerOptions;
+    document.addEventListener('pointerover', onIntent, opts);
+    document.addEventListener('focusin', onIntent, opts);
+    document.addEventListener('touchstart', onIntent, opts);
+    return () => {
+      document.removeEventListener('pointerover', onIntent);
+      document.removeEventListener('focusin', onIntent);
+      document.removeEventListener('touchstart', onIntent);
+    };
   }, []);
 }
 
@@ -179,6 +258,7 @@ function RouteFallback() {
 
 function Shell({ ctx, children }: { ctx: ThemeContextData | null; children: React.ReactNode }) {
   useIdlePreloadPages();
+  useIntentPreloadPages();
   const content = (
     <Suspense fallback={<RouteFallback />}>
       {children}

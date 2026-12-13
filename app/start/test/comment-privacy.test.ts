@@ -20,7 +20,7 @@ const COMMENT_ROW = {
   author_email: 'friend@example.com',
   author_url: 'https://friend.example.com',
   author_ip: '203.0.113.9',
-  author_agent: 'Mozilla/5.0 (Macintosh)',
+  author_agent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
   client_hints: '{"platform":"macOS"}',
   visitor_id: 'v-abcdef',
   content: '写得好',
@@ -84,18 +84,30 @@ describe('评论接口对匿名访客脱敏', () => {
     }
   });
 
-  test('脱敏之后头像照样有 —— Gravatar 是服务端算好的，不需要把邮箱发出去', async () => {
+  test('脱敏之后头像照样有 —— 头像地址是服务端算好的，不需要把邮箱发出去', async () => {
     const result = await publicRead.listComments({ postId: 31 });
     const row = result.data[0] as Record<string, unknown>;
-    expect(String(row.avatar_url)).toContain('gravatar');
-    // 算 Gravatar 用的是 md5，明文邮箱不该出现在 URL 里
+    // 候选链现在从「站点自有图床」起步（Cravatar / Weavatar 兜底），
+    // gravatar.com / libravatar / loli.net 三家已出链 ——
+    // 把访客邮箱哈希送到那三家等于把评论者的邮箱暴露给第三方。
+    expect(String(row.avatar_url)).toBeTruthy();
+    expect(String(row.avatar_url)).not.toContain('gravatar.com');
+    expect(String(row.avatar_url)).not.toContain('libravatar');
+    expect(String(row.avatar_url)).not.toContain('loli.net');
+    // 算头像用的是哈希，明文邮箱不该出现在 URL 里
     expect(String(row.avatar_url)).not.toContain('friend@example.com');
   });
 
-  test('UA 保留 —— 前台评论上的「系统 · 浏览器」靠它渲染', async () => {
+  test('UA 全串不再下发 —— 前台评论上的「系统 · 浏览器」靠短名渲染', async () => {
     const result = await publicRead.listComments({ postId: 31 });
     const row = result.data[0] as Record<string, unknown>;
-    expect(String(row.user_agent)).toContain('Mozilla');
+    // 原始 UA 串（精确到系统版本与设备型号）不进公开响应
+    expect(row.user_agent).toBeUndefined();
+    expect(row.author_agent).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain('Mozilla/5.0');
+    // 只留「系统 · 浏览器」两个短名
+    expect(row.os_name).toBe('macOS');
+    expect(row.browser_name).toBe('Chrome');
   });
 
   test('文章页那条独立的评论查询也要脱敏', async () => {

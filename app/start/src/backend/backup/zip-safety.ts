@@ -11,9 +11,25 @@ const crcTable = new Uint32Array(256).map((_, n) => {
   return c >>> 0;
 });
 
+/**
+ * 解压的绝对上限。
+ *
+ * 压缩包自己声明的尺寸不可信 —— 声明 1KB 的条目实际能解出 1TB（zip bomb）。
+ * 所以上限一律按**实际写出的字节**判定：流式 Transform 数的是真正落到磁盘的
+ * 字节数，超过上限立刻中断管线。
+ */
+export const MAX_BACKUP_ZIP_ENTRIES = 20_000;
+export const MAX_BACKUP_ZIP_ENTRY_BYTES = 512 * 1024 * 1024;
+export const MAX_BACKUP_ZIP_TOTAL_BYTES = 4 * 1024 * 1024 * 1024;
+
 function updateCrc(crc: number, bytes: Uint8Array) {
   for (const byte of bytes) crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8);
   return crc;
+}
+
+/** 分块续算 CRC32（流式写 zip 用）。 */
+export function crc32Update(crc: number, bytes: Uint8Array) {
+  return updateCrc(crc, bytes);
 }
 
 export function crc32(data: Uint8Array) {
@@ -48,7 +64,7 @@ function readZipEntryNames(bytes: Uint8Array) {
     if (nameEnd > data.length) throw new Error('ZIP 中心目录损坏');
     names.push(entryName(data.subarray(nameStart, nameEnd)));
     offset = nameEnd + extraLen + commentLen;
-    if (names.length > 20_000) throw new Error('ZIP 文件条目过多');
+    if (names.length > MAX_BACKUP_ZIP_ENTRIES) throw new Error('ZIP 文件条目过多');
   }
   if (names.length === 0) throw new Error('ZIP 文件缺少中心目录');
   return names;
@@ -67,7 +83,7 @@ export function readBackupZipEntries(bytes: Uint8Array) {
   const count = data.readUInt16LE(end + 10);
   const centralStart = data.readUInt32LE(end + 16);
   let offset = centralStart;
-  if (!count || count > 20_000 || count !== data.readUInt16LE(end + 8) ||
+  if (!count || count > MAX_BACKUP_ZIP_ENTRIES || count !== data.readUInt16LE(end + 8) ||
     offset + data.readUInt32LE(end + 12) !== end) throw new Error('ZIP 中心目录无效');
 
   const names = new Set<string>();
@@ -110,12 +126,18 @@ export function readBackupZipEntries(bytes: Uint8Array) {
 }
 
 export async function extractBackupZip(entries: BackupZipEntry[], directory: string) {
+  if (entries.length > MAX_BACKUP_ZIP_ENTRIES) throw new Error('ZIP 文件条目过多');
+  // 已经真正写到磁盘的字节数：解压上限按它判定，不看压缩包自己声明的尺寸。
+  let written = 0;
   for (const entry of entries) {
     const target = join(directory, entry.name);
     const invalid = () => new Error(`ZIP 文件数据损坏：${entry.name}`);
     await mkdir(dirname(target), { recursive: true });
     if (entry.method === 0) {
       if (entry.data.length !== entry.size || crc32(entry.data) !== entry.crc) throw invalid();
+      written += entry.data.length;
+      if (entry.data.length > MAX_BACKUP_ZIP_ENTRY_BYTES) throw new Error(`ZIP 单个文件超出上限：${entry.name}`);
+      if (written > MAX_BACKUP_ZIP_TOTAL_BYTES) throw new Error('ZIP 解压总大小超出上限');
       await writeFile(target, entry.data, { flag: 'wx' });
       continue;
     }
@@ -124,7 +146,11 @@ export async function extractBackupZip(entries: BackupZipEntry[], directory: str
     const verify = new Transform({
       transform(chunk: Buffer, _encoding, callback) {
         size += chunk.length;
+        // 声明值只是参考：超过声明值说明包坏了，超过绝对上限说明这是 bomb。
         if (size > entry.size) return callback(invalid());
+        if (size > MAX_BACKUP_ZIP_ENTRY_BYTES) return callback(new Error(`ZIP 单个文件超出上限：${entry.name}`));
+        written += chunk.length;
+        if (written > MAX_BACKUP_ZIP_TOTAL_BYTES) return callback(new Error('ZIP 解压总大小超出上限'));
         crc = updateCrc(crc, chunk);
         callback(null, chunk);
       },

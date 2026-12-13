@@ -137,16 +137,19 @@ const ShanYing: ThemeComponents = {
 /**
  * 首屏要预热的 chunk。
  *
- * 页头与页脚在**每一个**页面都要用（Layout 里静态 import 它们），首页卡片
- * 只在首页用 —— 所以首页卡片按路径判断，不在首页就不预热（白下 26KB）。
+ * 页头与页脚在**每一个**页面都要用（Layout 里静态 import 它们），Layout 本身
+ * 是 Suspense 边界的直接子节点 —— 它没就位，hydration 期间整页被 fallback
+ * 盖成空白。首页卡片只在首页用 —— 所以首页卡片按路径判断，不在首页就不预热
+ * （白下 26KB）。
  */
 const themeChunkFactories: Record<string, {
+  Layout: () => Promise<unknown>;
   Header: () => Promise<unknown>;
   Footer: () => Promise<unknown>;
   Home: () => Promise<unknown>;
 }> = {
-  Azure: { Header: loadAzureHeader, Footer: loadAzureFooter, Home: loadAzureHome },
-  ShanYing: { Header: loadShanYingHeader, Footer: loadShanYingFooter, Home: loadShanYingHome },
+  Azure: { Layout: loadAzureLayout, Header: loadAzureHeader, Footer: loadAzureFooter, Home: loadAzureHome },
+  ShanYing: { Layout: loadShanYingLayout, Header: loadShanYingHeader, Footer: loadShanYingFooter, Home: loadShanYingHome },
 };
 
 /* ── 首屏预热：让激活主题的 chunk 与主 bundle 并行下载 ──────────────
@@ -184,6 +187,9 @@ if (typeof document !== 'undefined') {
   const chunks = themeChunkFactories[active];
   if (chunks) {
     // 发出去就不管了：失败不影响渲染，React 之后照常会自己再 import 一次。
+    // Layout 无条件预热：它是 Suspense 边界的直接子节点，晚到一步就是
+    // hydration 期间整页白屏（实测它原来排在 Header/Footer 之后才被拉）。
+    void chunks.Layout().catch(() => {});
     void chunks.Header().catch(() => {});
     void chunks.Footer().catch(() => {});
     // 首页（含 /page/N 分页形态）才需要首页卡片那块 chunk。

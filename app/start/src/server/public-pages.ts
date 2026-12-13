@@ -6,7 +6,6 @@ import { postDateInput } from '@/lib/post-date';
 import {
   getPostBySlug,
   getOptionsMap,
-  getVisitorWeather,
   listComments,
   listMoments,
   listPosts,
@@ -141,7 +140,20 @@ function dataOf<T>(response: unknown, fallback: T): T {
  * 客户端组件要用完整 ctx 的，从 __root 的 loaderData 读（见 PublicPage）。
  * head() 拿不到别的路由的 loaderData，所以才在这里留一份最小副本。
  */
-export type PublicPageSite = { title: string; subtitle: string };
+export type PublicPageSite = {
+  title: string;
+  subtitle: string;
+  /** 站点根地址，用于拼 canonical 与 og:url。 */
+  url: string;
+  /** 站点描述，用于给没有自有描述的页面兜底。 */
+  description: string;
+  /** 站点 logo，作为 og:image 的兜底。 */
+  logo: string;
+  /** 文章永久链接模板（/archives/%display_id% 这种）。 */
+  permalinkStructure: string;
+  /** 站点时区，决定 %year%/%month%/%day% 怎么算。 */
+  timeZone: string;
+};
 
 export type PublicPageBody =
   | { kind: 'not-found'; pathname: string }
@@ -274,12 +286,12 @@ async function postBySlug(slug: string, reader: ReadVisitor | null = null) {
 }
 
 async function homeRoute(ctx: ThemeContextData | null, page: number): Promise<PublicPageBody> {
-  const ip = visitorIp();
-  const [home, visitorWeather] = await Promise.all([
-    safe(loadHomePageDataDirect(page), null),
-    safe(getVisitorWeather(ip), null, 1200),
-  ]);
-  if (ctx) ctx.visitorWeather = visitorWeather;
+  // 这里原来还并行取了一次访客天气（geoIP + 天气 API），把结果写进 ctx.visitorWeather。
+  // 但这个 ctx 只活在本函数内部，返回给客户端的对象里没有 visitorWeather ——
+  // 服务端认真取了一遍天气，然后整个丢弃，每个首页白付一次第三方 API 调用。
+  // 天气组件（Azure VisitorWeather / ShanYing HeroWeather）自己在客户端取，
+  // 所以服务端这次调用直接去掉。
+  const home = await safe(loadHomePageDataDirect(page), null);
   return {
     kind: 'home', posts: home?.posts || [],
     page: home?.page || page,
@@ -361,9 +373,22 @@ export const loadStartPublicPage = createServerFn({ method: 'GET' })
     // 一篇没点也能刷出十几次浏览量 —— 这正是数字虚高的来源。
     if (!data.preload) bumpSiteViewOnRender(getRequestHeader('user-agent') || '');
     const body = await resolvePublicPage(ctx, data);
-    // 只带回 head() 需要的两个字段。完整 ctx 由 __root 的 loader 负责，
+    // 只带回 head() 需要的字段。完整 ctx 由 __root 的 loader 负责，
     // 这里再返一份的话整个 ThemeContext 会被序列化两遍（详见 PublicPageSite）。
-    return { ...body, site: { title: ctx?.site.title || 'Utterlog', subtitle: ctx?.site.subtitle || '' } };
+    // head() 要生成 canonical / og / JSON-LD，所以站点地址、描述、logo、
+    // 永久链接结构与时区也得带上 —— 全是几十字节的小字段。
+    return {
+      ...body,
+      site: {
+        title: ctx?.site.title || 'Utterlog',
+        subtitle: ctx?.site.subtitle || '',
+        url: ctx?.site.url || '',
+        description: ctx?.site.description || '',
+        logo: ctx?.site.logo || '',
+        permalinkStructure: ctx?.options.permalink_structure || '',
+        timeZone: ctx?.timeZone || 'Asia/Shanghai',
+      },
+    };
   });
 
 async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageRequest): Promise<PublicPageBody> {

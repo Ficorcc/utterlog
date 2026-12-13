@@ -2,6 +2,7 @@ import { table } from '../config';
 import { exec, many, nowUnix, one } from '../db/helpers';
 import { optionValue, saveOption } from '../db/options';
 import { avatarCandidates } from './avatar';
+import { clearLikeGuard, likeGuardHit, markLikeGuard } from './public-write';
 
 export class MomentServiceError extends Error {
   constructor(public status: number, message: string) {
@@ -101,7 +102,7 @@ export async function deleteMoment(id: number) {
   await exec(`delete from ${table('moments')} where id = $1`, [id]);
 }
 
-export async function toggleMomentLike(id: number, visitorToken: string) {
+export async function toggleMomentLike(id: number, visitorToken: string, ip = '') {
   if (!Number.isInteger(id) || id <= 0) throw new MomentServiceError(400, '无效的说说 ID');
   if (!/^[a-f0-9]{32}$/i.test(visitorToken)) throw new MomentServiceError(400, '无效的点赞标识');
 
@@ -115,14 +116,27 @@ export async function toggleMomentLike(id: number, visitorToken: string) {
     `delete from ${table('moment_likes')} where moment_id = $1 and visitor_token = $2 returning moment_id`,
     [id, visitorToken],
   );
+  const guardKey = `moment:${id}:${ip}`;
   let liked = false;
   if (!removed) {
+    // 同一个 IP 在短窗口内重复点赞不新增记录：脚本每次换一个新 token 刷赞
+    // 也会被这一层挡住。
+    if (ip && likeGuardHit(guardKey)) {
+      const current = await one<{ count: string }>(
+        `select count(*)::text as count from ${table('moment_likes')} where moment_id = $1`,
+        [id],
+      );
+      return { id, liked: false, like_count: Number(current?.count || 0) };
+    }
     await exec(
       `insert into ${table('moment_likes')} (moment_id, visitor_token, created_at)
        values ($1, $2, $3) on conflict (moment_id, visitor_token) do nothing`,
       [id, visitorToken, nowUnix()],
     );
+    if (ip) markLikeGuard(guardKey);
     liked = true;
+  } else if (ip) {
+    clearLikeGuard(guardKey);
   }
 
   const count = await one<{ count: string }>(
@@ -133,7 +147,8 @@ export async function toggleMomentLike(id: number, visitorToken: string) {
 }
 
 // ── 说说评论 ──────────────────────────────────────────────
-// 轻量评论区：无嵌套回复、默认过审（垃圾过滤后续可加 status 过滤）。
+// 轻量评论区：无嵌套回复。新评论一律待审（status='pending'），
+// 前台列表只取 approved，后台列表不过滤状态，所以待审的照样看得见。
 
 export async function listMomentComments(momentId: number) {
   if (!Number.isInteger(momentId) || momentId <= 0) throw new MomentServiceError(400, '无效的说说 ID');
@@ -169,7 +184,12 @@ function commentAuthorField(value: unknown, label: string, max: number) {
   return text;
 }
 
-export async function createMomentComment(momentId: number, body: Record<string, unknown>, visitorId = '') {
+export async function createMomentComment(
+  momentId: number,
+  body: Record<string, unknown>,
+  visitorId = '',
+  options: { isAdmin?: boolean } = {},
+) {
   if (!Number.isInteger(momentId) || momentId <= 0) throw new MomentServiceError(400, '无效的说说 ID');
   const exists = await one<{ id: number }>(
     `select id from ${table('moments')} where id = $1`, [momentId],
@@ -184,20 +204,17 @@ export async function createMomentComment(momentId: number, body: Record<string,
   const content = String(body.content || '').trim();
   if (!content) throw new MomentServiceError(400, '评论内容不能为空');
   if (content.length > 1000) throw new MomentServiceError(400, '评论内容过长（最多 1000 字）');
-  // 博主免登录：邮箱与站长一致即标记为博主（前台徽标、后台列表高亮）
-  const admin = email
-    ? await one<{ name: string }>(
-        `select coalesce(nullif(nickname, ''), username) as name
-         from ${table('users')} where role = 'admin' and lower(email) = lower($1) limit 1`,
-        [email],
-      ).catch(() => null)
-    : null;
+  // 博主徽标只认服务端验证过的管理员身份。
+  // 以前是「邮箱与站长一致即博主」，那是匿名接口：随便填一个站长邮箱就能给自己
+  // 挂上博主徽标。现在只认路由那边验过管理员会话/令牌的结果。
+  const isAdmin = options.isAdmin === true;
   const rows = await many<{ id: number }>(
-    `insert into ${table('moment_comments')} (moment_id, author_name, author_email, author_url, content, visitor_id, created_at, is_admin)
-     values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
-    [momentId, name, email, url, content, String(visitorId || '').slice(0, 64), nowUnix(), Boolean(admin)],
+    `insert into ${table('moment_comments')} (moment_id, author_name, author_email, author_url, content, visitor_id, created_at, is_admin, status)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, 'pending') returning id`,
+    [momentId, name, email, url, content, String(visitorId || '').slice(0, 64), nowUnix(), isAdmin],
   );
-  return { id: rows[0]?.id || 0, is_admin: Boolean(admin) };
+  // status 显式写成 pending：列的默认值是 approved，靠默认值等于「发出去就公开」。
+  return { id: rows[0]?.id || 0, is_admin: isAdmin, status: 'pending' };
 }
 
 // ── 说说评论 · 后台管理 ────────────────────────────────────

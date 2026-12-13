@@ -85,6 +85,48 @@ export const THEME_OPTION_PREFIXES: readonly string[] = ['social_', 'plugin_'];
 const THEME_OPTION_KEY_SET = new Set(THEME_OPTION_KEYS);
 
 /**
+ * 公开 option 接口额外允许的键。
+ *
+ * 这几个键不是主题上下文要的，是前台直接 GET /api/v1/options 读的 ——
+ * 页脚要显示站点名、备案号与页脚图标（见 web/themes/Azure/Footer.tsx）。
+ * 漏掉它们，收紧之后页脚会空掉。
+ */
+export const PUBLIC_OPTION_EXTRA_KEYS: readonly string[] = [
+  'beian_gongan',
+  'beian_icp',
+  'site_title',
+  'theme_footer_icons',
+];
+
+const PUBLIC_OPTION_EXTRA_KEY_SET = new Set(PUBLIC_OPTION_EXTRA_KEYS);
+
+/**
+ * 公开接口的 option 键是否允许下发。
+ *
+ * 白名单与主题上下文同源：前台真的读到的键才允许出现在公开响应里。
+ * 公开接口不能靠「后缀像密钥」来黑名单 —— 微信 OpenID、Telegram 会话 id、
+ * 站长邮箱、SMTP 主机名、AI 服务配置这些都不以密钥后缀结尾，却都能被
+ * 匿名访客原样取走。
+ */
+export function isPublicOptionName(name: string) {
+  const key = String(name || '').trim();
+  if (!key) return false;
+  if (THEME_OPTION_KEY_SET.has(key) || PUBLIC_OPTION_EXTRA_KEY_SET.has(key)) return true;
+  return THEME_OPTION_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+/**
+ * 从整张 options 表里挑出公开接口允许下发的那些键。
+ */
+export function pickPublicOptions(options: Record<string, string>): Record<string, string> {
+  const picked: Record<string, string> = {};
+  for (const [key, value] of Object.entries(options)) {
+    if (isPublicOptionName(key)) picked[key] = value;
+  }
+  return picked;
+}
+
+/**
  * 从整张 options 表里挑出前台真正会读的那部分。
  *
  * 注意 menu_ 前缀不在白名单里：菜单在服务端已经解析进 ctx.menus，

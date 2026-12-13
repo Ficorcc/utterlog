@@ -1,35 +1,77 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { putStorageFile } from '../backup/cloud-upload';
 import { restoreDatabase } from '../backup/restore-database';
 import { stageRestoreFiles } from '../backup/restore-files';
-import { crc32, extractBackupZip, readBackupZipEntries } from '../backup/zip-safety';
+import { extractBackupZip, readBackupZipEntries } from '../backup/zip-safety';
+import { writeStoredZip, type ZipEntrySource } from '../backup/zip-writer';
 import { dirSize, shouldIncludeUploads } from '../backup/uploads-inclusion';
 import { config } from '../config';
 import { sql } from '../db/client';
 import { nowUnix, one } from '../db/helpers';
 import { optionValue, saveOption } from '../db/options';
-import { publicStorageUrl, putStorageObject, storageSettings } from '../media/storage';
+import { publicStorageUrl, storageSettings } from '../media/storage';
 
 const backupDir = process.env.BACKUP_DIR || 'backups';
+/**
+ * 备份目录：每次调用时读环境变量。
+ *
+ * 常量只在进程启动时取一次值，测试里临时指向别的目录就不生效了 ——
+ * 保留策略这类「会删文件」的逻辑必须能被指到临时目录上验证。
+ */
+function backupRoot() {
+  return process.env.BACKUP_DIR || 'backups';
+}
 const backupLock = 'utterlog:backup';
+/** 上传备份包的大小上限（与扩展包同一档）。 */
+/**
+ * 上传恢复的备份包体积上限。
+ *
+ * 上限来自「整份读进内存解析」这个实现方式 —— 没有上限的话，一次几百 MB
+ * 的上传就能把进程内存吃穿。
+ *
+ * 但这个数不能拍脑袋定 50MB：生产站的 uploads 有 126MB，系统自己产出的备份
+ * 包也就 126MB 出头 —— 上限卡在 50MB 的话，**站点自己做的备份根本传不回来**，
+ * 等于把「恢复」这条路堵死。这里给到 256MB（本站备份的两倍余量），
+ * 真要再往上就该改成「上传先落盘、解析走文件流」而不是继续抬数字。
+ */
+export const MAX_BACKUP_UPLOAD_BYTES = 256 * 1024 * 1024;
 
 async function withBackupLock<T>(run: () => Promise<T>): Promise<T> {
   const connection = await sql.reserve();
+  let locked = false;
+  let result: T | undefined;
+  let failure: unknown = null;
   try {
-    const [{ locked }] = await connection<{ locked: boolean }[]>`
+    const [{ locked: acquired }] = await connection<{ locked: boolean }[]>`
       select pg_try_advisory_lock(hashtext(${backupLock})) as locked`;
-    if (!locked) throw new BackupServiceError(409, 'BACKUP_BUSY', '已有备份任务正在运行');
-    try {
-      return await run();
-    } finally {
-      await connection`select pg_advisory_unlock(hashtext(${backupLock}))`.catch((error) => {
-        console.error('Failed to release backup advisory lock:', error);
-      });
-    }
-  } finally {
-    connection.release();
+    if (!acquired) throw new BackupServiceError(409, 'BACKUP_BUSY', '已有备份任务正在运行');
+    locked = true;
+    result = await run();
+  } catch (error) {
+    failure = error;
   }
+
+  let unlockError: unknown = null;
+  if (locked) {
+    try {
+      await connection`select pg_advisory_unlock(hashtext(${backupLock}))`;
+    } catch (error) {
+      unlockError = error;
+      console.error('Failed to release backup advisory lock:', error);
+      // 解不开的会话级锁会一直挂在这条连接上。把它放回池里，下一个拿到它的
+      // 备份任务会直接卡在 try lock 上 —— 所以这条连接必须销毁，不能 release。
+      await connection.unsafe('select pg_terminate_backend(pg_backend_pid())').catch(() => {});
+    }
+  }
+  connection.release();
+
+  if (failure) throw failure;
+  if (unlockError) {
+    throw new BackupServiceError(500, 'LOCK_RELEASE_FAILED', '备份锁释放失败，本次备份已标记为失败');
+  }
+  return result as T;
 }
 
 async function backupTimestamp(date = new Date()) {
@@ -60,7 +102,7 @@ function safeBackupPath(filename?: string) {
   if (!filename) return '';
   const clean = basename(filename);
   if (!clean || clean !== filename || !clean.endsWith('.zip')) return '';
-  return join(backupDir, clean);
+  return join(backupRoot(), clean);
 }
 
 function formatBytes(bytes: number) {
@@ -83,78 +125,19 @@ function fileCount(path: string): number {
   return readdirSync(path).reduce((sum, name) => sum + fileCount(join(path, name)), 0);
 }
 
-function dosDateTime(date = new Date()) {
-  const time = (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2);
-  const day = Math.max(1, date.getDate());
-  const month = date.getMonth() + 1;
-  const year = Math.max(1980, date.getFullYear()) - 1980;
-  return { time, date: (year << 9) | (month << 5) | day };
-}
-
-function collectZipFiles(root: string, prefix: string, files: { name: string; data: Buffer }[]) {
+/**
+ * 收集要打进备份包的文件 —— 只记路径，不读内容。
+ *
+ * 内容留给流式写包的时候从磁盘读，内存占用与附件总量无关。
+ */
+function collectZipFiles(root: string, prefix: string, files: ZipEntrySource[]) {
   if (!existsSync(root)) return;
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     const full = join(root, entry.name);
     const zipName = `${prefix}/${entry.name}`.replaceAll('\\', '/');
     if (entry.isDirectory()) collectZipFiles(full, zipName, files);
-    else if (entry.isFile()) files.push({ name: zipName, data: readFileSync(full) });
+    else if (entry.isFile()) files.push({ name: zipName, path: full });
   }
-}
-
-function buildZip(files: { name: string; data: Buffer }[]) {
-  const localParts: Buffer[] = [];
-  const centralParts: Buffer[] = [];
-  let offset = 0;
-  const stamp = dosDateTime();
-  for (const file of files) {
-    const name = Buffer.from(file.name, 'utf8');
-    const crc = crc32(file.data);
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(0x0800, 6); // Names are UTF-8.
-    local.writeUInt16LE(0, 8);
-    local.writeUInt16LE(stamp.time, 10);
-    local.writeUInt16LE(stamp.date, 12);
-    local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(file.data.length, 18);
-    local.writeUInt32LE(file.data.length, 22);
-    local.writeUInt16LE(name.length, 26);
-    local.writeUInt16LE(0, 28);
-    localParts.push(local, name, file.data);
-
-    const central = Buffer.alloc(46);
-    central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(20, 4);
-    central.writeUInt16LE(20, 6);
-    central.writeUInt16LE(0x0800, 8);
-    central.writeUInt16LE(0, 10);
-    central.writeUInt16LE(stamp.time, 12);
-    central.writeUInt16LE(stamp.date, 14);
-    central.writeUInt32LE(crc, 16);
-    central.writeUInt32LE(file.data.length, 20);
-    central.writeUInt32LE(file.data.length, 24);
-    central.writeUInt16LE(name.length, 28);
-    central.writeUInt16LE(0, 30);
-    central.writeUInt16LE(0, 32);
-    central.writeUInt16LE(0, 34);
-    central.writeUInt16LE(0, 36);
-    central.writeUInt32LE(0, 38);
-    central.writeUInt32LE(offset, 42);
-    centralParts.push(central, name);
-    offset += local.length + name.length + file.data.length;
-  }
-  const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(0, 4);
-  end.writeUInt16LE(0, 6);
-  end.writeUInt16LE(files.length, 8);
-  end.writeUInt16LE(files.length, 10);
-  end.writeUInt32LE(centralSize, 12);
-  end.writeUInt32LE(offset, 16);
-  end.writeUInt16LE(0, 20);
-  return Buffer.concat([...localParts, ...centralParts, end]);
 }
 
 function backupDestinationValue(value: string): 'local' | 's3' | 'r2' {
@@ -167,10 +150,10 @@ async function configuredBackupDestination() {
 
 async function createBackupArchive(options: { includeUploads?: boolean } = {}) {
   const includeUploads = options.includeUploads !== false;
-  mkdirSync(backupDir, { recursive: true });
+  mkdirSync(backupRoot(), { recursive: true });
   const ts = await backupTimestamp();
   const filename = `utterlog-backup-${ts}.zip`;
-  const dbDumpPath = join(backupDir, `db-${ts}.sql`);
+  const dbDumpPath = join(backupRoot(), `db-${ts}.sql`);
   // PG_DUMP_BIN 可以指定另一个 pg_dump —— 宿主机的客户端比数据库服务端旧时，
   // 指向一个版本匹配的二进制就行（PG19 客户端在 /usr/lib/postgresql/19/bin/）。
   const dump = await runCommand([
@@ -199,11 +182,12 @@ async function createBackupArchive(options: { includeUploads?: boolean } = {}) {
     }
     throw new Error(detail || '数据库导出失败');
   }
-  const files: { name: string; data: Buffer }[] = [{ name: 'database.sql', data: readFileSync(dbDumpPath) }];
+  const files: ZipEntrySource[] = [{ name: 'database.sql', path: dbDumpPath }];
   if (includeUploads) collectZipFiles(config.uploadDir, 'uploads', files);
   collectZipFiles(config.contentDir, 'content', files);
-  const zipPath = join(backupDir, filename);
-  writeFileSync(zipPath, buildZip(files));
+  const zipPath = join(backupRoot(), filename);
+  // 流式写包：内容从磁盘读进 zip，内存占用与附件总量无关。
+  await writeStoredZip(zipPath, files);
   rmSync(dbDumpPath, { force: true });
   const stat = statSync(zipPath);
   return {
@@ -219,7 +203,8 @@ async function syncBackupToCloud(backup: Awaited<ReturnType<typeof createBackupA
   const baseSettings = await storageSettings();
   const settings = { ...baseSettings, driver: destination };
   const objectKey = `backups/${backup.filename}`;
-  await putStorageObject(settings, objectKey, readFileSync(backup.path), 'application/zip');
+  // 从磁盘流式上传，不再把整个备份包读进内存。
+  await putStorageFile(settings, objectKey, backup.path, 'application/zip');
   return {
     driver: destination,
     key: objectKey,
@@ -252,11 +237,25 @@ async function createConfiguredBackup() {
 let backupSchedulerStarted = false;
 let backupJobRunning = false;
 
+/**
+ * 备份文件名的识别规则。
+ *
+ * 保留策略以前只认 `.zip`：数据库导出残留的 `.sql`、手工留的 `.tar.gz`
+ * 永远不会被清理，目录会越积越多。这里按「是不是备份产物」来认，
+ * 而不是按扩展名 —— 但临时目录（`.import-*`）和无关文件一律不动。
+ */
+const BACKUP_FILE_PATTERN = /^(utterlog-backup-|db-|backup-).+\.(zip|sql|gz|tgz|bz2|tar|dump|bak)$/i;
+
+function isBackupArtifact(name: string) {
+  if (!name || name.startsWith('.')) return false;
+  return BACKUP_FILE_PATTERN.test(name);
+}
+
 function cleanupOldBackups(keep: number) {
-  if (!Number.isFinite(keep) || keep <= 0 || !existsSync(backupDir)) return 0;
-  const backups = readdirSync(backupDir)
-    .filter((name) => name.endsWith('.zip'))
-    .map((name) => ({ name, path: join(backupDir, name), mtime: statSync(join(backupDir, name)).mtimeMs }))
+  if (!Number.isFinite(keep) || keep <= 0 || !existsSync(backupRoot())) return 0;
+  const backups = readdirSync(backupRoot())
+    .filter((name) => isBackupArtifact(name))
+    .map((name) => ({ name, path: join(backupRoot(), name), mtime: statSync(join(backupRoot(), name)).mtimeMs }))
     .sort((a, b) => b.mtime - a.mtime);
   const stale = backups.slice(keep);
   for (const item of stale) rmSync(item.path, { force: true });
@@ -284,9 +283,9 @@ async function runScheduledBackup() {
     const deleted = cleanupOldBackups(keep);
     await Promise.all([
       saveOption('backup_last_run_at', String(now)),
-      saveOption('backup_last_status', `ok: ${backup.filename}, destination=${backup.destination}, deleted=${deleted}`),
+      saveOption('backup_last_status', `ok: ${backup.filename}, destination=${backup.destination}, keep=${keep}, deleted=${deleted}`),
     ]);
-    console.log(`[backup-scheduler] created=${backup.filename} destination=${backup.destination} deleted=${deleted}`);
+    console.log(`[backup-scheduler] created=${backup.filename} destination=${backup.destination} keep=${keep} deleted=${deleted}`);
   } catch (err) {
     if (err instanceof BackupServiceError && err.code === 'BACKUP_BUSY') return;
     const message = err instanceof Error ? err.message : 'backup failed';
@@ -314,9 +313,9 @@ export class BackupServiceError extends Error {
 }
 
 export async function backupStatsPayload() {
-  mkdirSync(backupDir, { recursive: true });
+  mkdirSync(backupRoot(), { recursive: true });
   const dbSize = await one<{ size: string }>(`select pg_size_pretty(pg_database_size($1)) as size`, [config.dbName]).catch(() => null);
-  const backups = readdirSync(backupDir).filter((name) => name.endsWith('.zip'));
+  const backups = readdirSync(backupRoot()).filter((name) => name.endsWith('.zip'));
   const uploadsBytes = dirSize(config.uploadDir);
   const contentBytes = dirSize(config.contentDir);
   // 附件存哪：local = 磁盘上（备份必须带上）；s3 / r2 = 对象存储里（不必重复打包）
@@ -331,7 +330,7 @@ export async function backupStatsPayload() {
 }
 
 export async function backupListPayload() {
-  mkdirSync(backupDir, { recursive: true });
+  mkdirSync(backupRoot(), { recursive: true });
   const timeZone = (await optionValue('site_timezone', 'Asia/Shanghai')).trim() || 'Asia/Shanghai';
   const formatTime = (date: Date) => {
     try {
@@ -345,8 +344,8 @@ export async function backupListPayload() {
       return date.toISOString().replace('T', ' ').slice(0, 19);
     }
   };
-  return readdirSync(backupDir).filter((name) => name.endsWith('.zip')).map((name) => {
-    const path = join(backupDir, name);
+  return readdirSync(backupRoot()).filter((name) => name.endsWith('.zip')).map((name) => {
+    const path = join(backupRoot(), name);
     const stat = statSync(path);
     return { filename: name, size: stat.size, created: formatTime(stat.mtime),
       url: `${config.appUrl.replace(/\/$/, '')}/api/v1/backup/download/${encodeURIComponent(name)}` };
@@ -358,29 +357,40 @@ export async function createBackupPayload() {
     const backup = await createConfiguredBackup();
     const keep = await backupKeepLimit();
     const deleted = cleanupOldBackups(keep);
-    await saveOption('backup_last_status', `ok: ${backup.filename}, destination=${backup.destination}, deleted=${deleted}`);
+    await saveOption('backup_last_status', `ok: ${backup.filename}, destination=${backup.destination}, keep=${keep}, deleted=${deleted}`);
     return { ...backup, deleted_old_backups: deleted };
   } catch (error) {
+    // 失败也要落状态：锁没释放掉这类问题不会自己好，得让人看见。
+    const message = error instanceof Error ? error.message : '备份失败';
+    await saveOption('backup_last_status', `error: ${message.slice(0, 240)}`).catch(() => {});
     if (error instanceof BackupServiceError) throw error;
     throw new BackupServiceError(500, 'DUMP_ERROR', error instanceof Error ? error.message : '数据库导出失败');
   }
 }
 
-export function importBackupFile(uploaded: File) {
+export async function importBackupFile(uploaded: File) {
+  // 上传的备份包要整份读进内存解析，所以必须先卡体积 —— 没有上限的话，
+  // 一个几百 MB 的上传就能把进程内存吃穿。
+  if (uploaded.size > MAX_BACKUP_UPLOAD_BYTES) {
+    throw new BackupServiceError(400, 'VALIDATION_ERROR', `文件过大（最大 ${Math.round(MAX_BACKUP_UPLOAD_BYTES / 1024 / 1024)}MB）`);
+  }
   return withBackupLock(() => restoreBackup(uploaded));
 }
 
 async function restoreBackup(uploaded: File) {
   let workDir: string | undefined;
   try {
+    if (uploaded.size > MAX_BACKUP_UPLOAD_BYTES) {
+      throw new BackupServiceError(400, 'VALIDATION_ERROR', `文件过大（最大 ${Math.round(MAX_BACKUP_UPLOAD_BYTES / 1024 / 1024)}MB）`);
+    }
     let zip: ReturnType<typeof readBackupZipEntries>;
     try {
       zip = readBackupZipEntries(Buffer.from(await uploaded.arrayBuffer()));
     } catch (error) {
       throw new BackupServiceError(400, 'ZIP_UNSAFE', error instanceof Error ? error.message : '备份文件不安全');
     }
-    await mkdir(backupDir, { recursive: true });
-    workDir = await mkdtemp(join(backupDir, '.import-'));
+    await mkdir(backupRoot(), { recursive: true });
+    workDir = await mkdtemp(join(backupRoot(), '.import-'));
     try {
       await extractBackupZip(zip, workDir);
     } catch (error) {

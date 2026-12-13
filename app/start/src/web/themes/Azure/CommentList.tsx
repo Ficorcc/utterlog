@@ -11,6 +11,7 @@ import { getVisitorId } from '@/lib/fingerprint';
 import { useThemeContext } from '@/lib/theme-context';
 import { useScrollReveal } from '@/lib/use-scroll-reveal';
 import { formatDateTimeInTimeZone } from '@/lib/timezone';
+import { formatRelativeTime } from '@/lib/relative-time';
 import toast from 'react-hot-toast';
 import LoadingSpinner from '@/components/blog/LoadingSpinner';
 
@@ -73,21 +74,6 @@ interface Comment {
   is_mobile?: boolean;
   created_at: number;
   children?: Comment[];
-}
-
-function relativeTime(ts: number): string {
-  if (!ts) return '';
-  const diff = Date.now() - ts * 1000;
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return '刚刚';
-  if (mins < 60) return `${mins} 分钟前`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours} 小时前`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} 天前`;
-  const months = Math.floor(days / 30);
-  if (months < 12) return `${months} 个月前`;
-  return `${Math.floor(months / 12)} 年前`;
 }
 
 function parseUA(ua?: string): { os: string; osVer: string; browser: string; browserVer: string } {
@@ -407,7 +393,7 @@ function CommentRow({ comment, postId, depth, floor, parentComment, onReplySucce
               title={comment.created_at ? formatDateTimeInTimeZone(comment.created_at * 1000, 'zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }, timeZone) : ''}
             >
               <i className="fa-regular fa-clock" style={{ fontSize: '11px' }} />
-              {relativeTime(comment.created_at)}
+              {formatRelativeTime(comment.created_at)}
             </span>
 
             {/* 地理位置常驻显示，系统 / 浏览器信息在 hover 时展开 */}

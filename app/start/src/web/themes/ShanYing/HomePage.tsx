@@ -62,7 +62,7 @@ function renderSiteIcon(icon: string) {
     return <span className="sy-tool-icon" dangerouslySetInnerHTML={{ __html: icon }} />;
   }
   if (icon.startsWith('http') || icon.startsWith('/')) {
-    return <img src={icon} alt="" className="sy-tool-icon sy-tool-icon-img" loading="lazy" decoding="async" />;
+    return <img src={icon} alt="" className="sy-tool-icon sy-tool-icon-img" width={16} height={16} loading="lazy" decoding="async" />;
   }
   return <i className={`${icon} sy-tool-icon`} aria-hidden="true" />;
 }
@@ -72,7 +72,7 @@ function HeroAvatar({ front }: { front: string }) {
     <div className="sy-photo-stack" role="img" aria-label="站长头像">
       <span className="sy-stack-front">
         {front
-          ? <img src={front} alt="" loading="eager" fetchPriority="high" />
+          ? <img src={front} alt="" width={120} height={120} loading="eager" fetchPriority="high" />
           : <i className="fa-regular fa-mountain" aria-hidden="true" />}
       </span>
     </div>

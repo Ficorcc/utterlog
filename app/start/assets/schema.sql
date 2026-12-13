@@ -56,6 +56,8 @@ DROP INDEX IF EXISTS public.idx_posts_published;
 DROP INDEX IF EXISTS public.idx_posts_embedding;
 DROP INDEX IF EXISTS public.idx_posts_created;
 DROP INDEX IF EXISTS public.idx_posts_author;
+DROP INDEX IF EXISTS public.idx_posts_display_id;
+DROP INDEX IF EXISTS public.idx_posts_display_id_unique;
 DROP INDEX IF EXISTS public.idx_post_meta_value;
 DROP INDEX IF EXISTS public.idx_post_meta_post;
 DROP INDEX IF EXISTS public.idx_post_meta_key;
@@ -87,6 +89,7 @@ DROP INDEX IF EXISTS public.idx_media_source;
 DROP INDEX IF EXISTS public.idx_media_driver;
 DROP INDEX IF EXISTS public.idx_media_created;
 DROP INDEX IF EXISTS public.idx_media_album;
+DROP INDEX IF EXISTS public.idx_media_url;
 DROP INDEX IF EXISTS public.idx_links_status_order;
 DROP INDEX IF EXISTS public.idx_links_sync_provenance;
 DROP INDEX IF EXISTS public.idx_links_status;
@@ -109,6 +112,9 @@ DROP INDEX IF EXISTS public.idx_comments_user;
 DROP INDEX IF EXISTS public.idx_comments_status;
 DROP INDEX IF EXISTS public.idx_comments_source;
 DROP INDEX IF EXISTS public.idx_comments_post_status_parent;
+DROP INDEX IF EXISTS public.idx_comments_visitor_id;
+DROP INDEX IF EXISTS public.idx_comments_author_ip;
+DROP INDEX IF EXISTS public.idx_comments_author_email;
 DROP INDEX IF EXISTS public.idx_comment_likes_comment;
 DROP INDEX IF EXISTS public.idx_comments_private;
 DROP INDEX IF EXISTS public.idx_comments_post;
@@ -2171,6 +2177,20 @@ CREATE INDEX idx_books_progress ON public.ul_books USING btree (progress);
 
 
 --
+-- Name: idx_comments_author_email; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_comments_author_email ON public.ul_comments USING btree (lower(author_email));
+
+
+--
+-- Name: idx_comments_author_ip; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_comments_author_ip ON public.ul_comments USING btree (author_ip);
+
+
+--
 -- Name: idx_comments_created; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2231,6 +2251,13 @@ CREATE INDEX idx_comments_status ON public.ul_comments USING btree (status);
 --
 
 CREATE INDEX idx_comments_user ON public.ul_comments USING btree (user_id);
+
+
+--
+-- Name: idx_comments_visitor_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_comments_visitor_id ON public.ul_comments USING btree (visitor_id);
 
 
 --
@@ -2329,6 +2356,13 @@ CREATE INDEX idx_media_driver ON public.ul_media USING btree (driver);
 --
 
 CREATE INDEX idx_media_source ON public.ul_media USING btree (source_type, source_id) WHERE ((source_type)::text <> ''::text);
+
+
+--
+-- Name: idx_media_url; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_media_url ON public.ul_media USING btree (url);
 
 
 --
@@ -2532,6 +2566,20 @@ CREATE INDEX idx_posts_author ON public.ul_posts USING btree (author_id);
 --
 
 CREATE INDEX idx_posts_created ON public.ul_posts USING btree (created_at DESC);
+
+
+--
+-- Name: idx_posts_display_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_posts_display_id ON public.ul_posts USING btree (type, display_id) WHERE (display_id > 0);
+
+
+--
+-- Name: idx_posts_display_id_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_posts_display_id_unique ON public.ul_posts USING btree (type, display_id) WHERE (display_id > 0);
 
 
 --

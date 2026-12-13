@@ -42,6 +42,91 @@ async function solvePoW(challenge: string, difficulty: number): Promise<string> 
   }
 }
 
+/**
+ * 图片验证码。
+ *
+ * 验证码图原来是 <img onClick>：键盘用户根本触发不了刷新。
+ * 现在外面套一层真正的 button，刷新动作能用回车 / 空格触发。
+ */
+export function CaptchaImage({ src, onRefresh }: { src: string; onRefresh: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onRefresh}
+      aria-label="刷新验证码"
+      title="点击刷新验证码"
+      style={{ padding: 0, lineHeight: 0, background: 'transparent', cursor: 'pointer', border: '1px solid var(--color-border, #e5e5e5)' }}
+    >
+      <img src={src} alt="captcha" style={{ height: '36px', display: 'block' }} />
+    </button>
+  );
+}
+
+/**
+ * PoW 验证按钮。
+ *
+ * 原来是一块 <div onClick>，键盘用户触发不了。现在是真正的 button：
+ * 可聚焦、可回车 / 空格触发，并且验证中 / 已验证时 disabled。
+ */
+export function PowVerifyButton({
+  state,
+  onVerify,
+}: {
+  state: 'idle' | 'loading' | 'solving' | 'verified';
+  onVerify: () => void;
+}) {
+  const isVerified = state === 'verified';
+  const isWorking = state === 'loading' || state === 'solving';
+
+  return (
+    <button
+      type="button"
+      onClick={state === 'idle' ? onVerify : undefined}
+      disabled={state !== 'idle'}
+      aria-label="点击验证"
+      style={{
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'space-between',
+        width: '150px', padding: '8px 12px', height: '36px', boxSizing: 'border-box',
+        border: '1px solid var(--color-border, #e5e5e5)',
+        background: 'var(--color-bg-soft, #fafafa)',
+        color: 'inherit', font: 'inherit', textAlign: 'left',
+        cursor: state === 'idle' ? 'pointer' : 'default',
+        userSelect: 'none', transition: 'border-color 0.3s',
+      }}
+    >
+      <span style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }} aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path d="M12 0c9.601 0 12 2.399 12 12 0 9.601-2.399 12-12 12-9.601 0-12-2.399-12-12C0 2.399 2.399 0 12 0z" fill={isVerified ? '#0052D9' : '#ccc'} style={{ transition: 'fill 0.3s' }} />
+          <path d="M17.008 17.29H11.44a5.57 5.57 0 0 1-5.562-5.567A5.57 5.57 0 0 1 11.44 6.16a5.57 5.57 0 0 1 5.567 5.563Z" fill="white" />
+        </svg>
+      </span>
+      <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <span style={{ fontSize: '12px', color: isVerified ? '#16a34a' : 'var(--color-text-sub, #666)' }}>
+          {state === 'idle' ? '点击验证' : isVerified ? '验证成功' : '验证中…'}
+        </span>
+        <span style={{
+          width: isWorking ? '22px' : isVerified ? '22px' : '16px',
+          height: isWorking ? '22px' : isVerified ? '22px' : '16px',
+          borderRadius: '50%', display: 'inline-flex',
+          alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+          border: isVerified ? 'none' : isWorking ? 'none' : '2px solid #ccc',
+          background: isVerified ? '#16a34a' : 'transparent',
+          transition: 'all 0.3s',
+        }}>
+          {isWorking && (
+            <LoadingSpinner size={22} color="currentColor" />
+          )}
+          {isVerified && (
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="20 6 9 17 4 12"/>
+            </svg>
+          )}
+        </span>
+      </span>
+    </button>
+  );
+}
+
 export default function CommentCaptcha({ onVerified, onReset }: CommentCaptchaProps) {
   const [mode, setMode] = useState<'pow' | 'image' | 'off' | null>(null);
   // PoW state
@@ -123,64 +208,14 @@ export default function CommentCaptcha({ onVerified, onReset }: CommentCaptchaPr
   // ======== PoW UI ========
   if (mode === 'pow') {
     if (powState === 'hidden') return null;
-    const isVerified = powState === 'verified';
-    const isWorking = powState === 'loading' || powState === 'solving';
-
-    return (
-      <div
-        onClick={powState === 'idle' ? startPoW : undefined}
-        style={{
-          display: 'inline-flex', alignItems: 'center', justifyContent: 'space-between',
-          width: '150px', padding: '8px 12px', height: '36px', boxSizing: 'border-box',
-          border: '1px solid var(--color-border, #e5e5e5)',
-          background: 'var(--color-bg-soft, #fafafa)',
-          cursor: powState === 'idle' ? 'pointer' : 'default',
-          userSelect: 'none', transition: 'border-color 0.3s',
-        }}
-      >
-        <span style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }} aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-            <path d="M12 0c9.601 0 12 2.399 12 12 0 9.601-2.399 12-12 12-9.601 0-12-2.399-12-12C0 2.399 2.399 0 12 0z" fill={isVerified ? '#0052D9' : '#ccc'} style={{ transition: 'fill 0.3s' }} />
-            <path d="M17.008 17.29H11.44a5.57 5.57 0 0 1-5.562-5.567A5.57 5.57 0 0 1 11.44 6.16a5.57 5.57 0 0 1 5.567 5.563Z" fill="white" />
-          </svg>
-        </span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ fontSize: '12px', color: isVerified ? '#16a34a' : 'var(--color-text-sub, #666)' }}>
-            {powState === 'idle' ? '点击验证' : isVerified ? '验证成功' : '验证中…'}
-          </span>
-          <span style={{
-            width: isWorking ? '22px' : isVerified ? '22px' : '16px',
-            height: isWorking ? '22px' : isVerified ? '22px' : '16px',
-            borderRadius: '50%', display: 'inline-flex',
-            alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-            border: isVerified ? 'none' : isWorking ? 'none' : '2px solid #ccc',
-            background: isVerified ? '#16a34a' : 'transparent',
-            transition: 'all 0.3s',
-          }}>
-            {isWorking && (
-              <LoadingSpinner size={22} color="currentColor" />
-            )}
-            {isVerified && (
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="20 6 9 17 4 12"/>
-              </svg>
-            )}
-          </span>
-        </div>
-      </div>
-    );
+    return <PowVerifyButton state={powState} onVerify={startPoW} />;
   }
 
   // ======== Image Captcha UI ========
   return (
     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', height: '36px' }}>
       {imgSrc ? (
-        <img
-          src={imgSrc} alt="captcha"
-          onClick={loadImageCaptcha}
-          style={{ height: '36px', cursor: 'pointer', border: '1px solid var(--color-border, #e5e5e5)' }}
-          title="点击刷新验证码"
-        />
+        <CaptchaImage src={imgSrc} onRefresh={loadImageCaptcha} />
       ) : (
         <div style={{
           width: '100px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -196,6 +231,7 @@ export default function CommentCaptcha({ onVerified, onReset }: CommentCaptchaPr
         onChange={e => handleImgCodeChange(e.target.value.toUpperCase())}
         maxLength={4}
         placeholder="输入验证码"
+        aria-label="输入验证码"
         style={{
           width: '120px', height: '36px', padding: '0 10px', boxSizing: 'border-box',
           border: '1px solid var(--color-border, #e5e5e5)', background: 'var(--color-bg-card, #fff)',

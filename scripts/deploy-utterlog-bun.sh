@@ -170,6 +170,23 @@ ok "依赖就绪"
 # 他们下一次点导航就是
 #   Failed to fetch dynamically imported module: /assets/Layout-xxx.js
 # 页面直接卡住。文件名带 hash，留着不会冲突，只是占点磁盘。
+#
+# 换代码之前先留一份回滚点：脚本原来只会在健康检查失败时打一句提示，
+# 没有任何恢复旧版本的逻辑（同仓库的 update-bun.sh 有一整套自动回滚）。
+# 这里把线上当前的 app/ 与 bun.lock 快照到 .rollback/，失败时整份换回去。
+ROLLBACK_STAMP="$(date +%Y%m%d-%H%M%S)"
+log "留回滚点（${ROLLBACK_STAMP}）"
+"${SSH[@]}" bash -s <<EOF
+set -euo pipefail
+cd '${REMOTE_PATH}'
+mkdir -p .rollback
+cp -a app ".rollback/app-prev-${ROLLBACK_STAMP}"
+cp -f bun.lock ".rollback/bun.lock-prev-${ROLLBACK_STAMP}"
+# 只留最近 3 份回滚点，别把磁盘吃满
+find .rollback -maxdepth 1 -name 'app-prev-*' -mtime +3 -exec rm -rf -- {} + 2>/dev/null || true
+find .rollback -maxdepth 1 -name 'bun.lock-prev-*' -mtime +3 -delete 2>/dev/null || true
+EOF
+
 log "rsync app/（含 dist，排除 node_modules）"
 rsync -az --delete -e "$RSYNC_SSH" --exclude node_modules --exclude .DS_Store \
   --filter='protect /start/dist/client/assets/**' \
@@ -196,14 +213,51 @@ fi
 REMOTE_PORT="${REMOTE_PORT:-9260}"
 case "$REMOTE_PORT" in (*[!0-9]*|'') err "服务器 PORT 无效: $REMOTE_PORT" ;; esac
 log "检查数据库和 schema（本机 127.0.0.1:${REMOTE_PORT}）"
+health_ok=0
 for i in $(seq 1 20); do
   if "${SSH[@]}" "bash '${REMOTE_PATH}/scripts/check-host.sh' 'http://127.0.0.1:${REMOTE_PORT}' '${REMOTE_BUN}' '' setup"; then
     ok '健康检查通过'
+    health_ok=1
     break
   fi
-  [ "$i" = "20" ] && err "健康检查超时。查看: ssh -i ${SSH_KEY} ${USER}@${HOST} 'journalctl -u ${SERVICE} -n 50'"
+  [ "$i" = "20" ] && break
   sleep 3
 done
+
+if [ "$health_ok" -ne 1 ]; then
+  # 健康检查没过：把代码与依赖换回部署前的那一份，再重启一次。
+  # 只提示不恢复等于「部署失败 = 线上停摆」，这里必须自己把服务救回来。
+  warn "健康检查未通过，回滚到 ${ROLLBACK_STAMP} 之前的版本"
+  rollback_ok=0
+  if "${SSH[@]}" bash -s <<EOF
+set -euo pipefail
+cd '${REMOTE_PATH}'
+[ -d ".rollback/app-prev-${ROLLBACK_STAMP}" ] || { echo "没有回滚点"; exit 1; }
+mv app ".rollback/app-failed-${ROLLBACK_STAMP}"
+cp -a ".rollback/app-prev-${ROLLBACK_STAMP}" app
+cp -f ".rollback/bun.lock-prev-${ROLLBACK_STAMP}" bun.lock
+app_user=\$(systemctl show -p User --value ${SERVICE})
+[ -n "\$app_user" ] || app_user=root
+chown -R "\$app_user:\$(id -gn "\$app_user")" app
+runuser -u "\$app_user" -- env HOME="\$(getent passwd "\$app_user" | cut -d: -f6)" PATH=/opt/bun/bin:/usr/local/bin:/usr/bin:/bin ${REMOTE_BUN} install --frozen-lockfile
+EOF
+  then
+    "${SSH[@]}" "systemctl restart ${SERVICE}"
+    sleep 3
+    if "${SSH[@]}" "systemctl is-active --quiet ${SERVICE}"; then
+      rollback_ok=1
+      ok "已回滚到上一版本，服务恢复"
+    else
+      warn "回滚后服务仍未起来，请人工介入：journalctl -u ${SERVICE} -n 80"
+    fi
+  else
+    warn "回滚时依赖安装失败，请人工介入"
+  fi
+  if [ "$rollback_ok" -eq 1 ]; then
+    err "部署失败（健康检查未通过，已回滚到上一版本）"
+  fi
+  err "部署失败（健康检查未通过，且回滚未成功，请人工介入）"
+fi
 
 REV="$("${SSH[@]}" "cd ${REMOTE_PATH} && ${REMOTE_BUN} -e 'console.log(require(\"./package.json\").version)'" 2>/dev/null || true)"
 if [ -n "${REV:-}" ]; then

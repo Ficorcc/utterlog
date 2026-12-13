@@ -10,6 +10,7 @@ import { BrowserIcon, OSIcon } from '@/lib/tech-icons';
 import { getVisitorId } from '@/lib/fingerprint';
 import { useThemeContext } from '@/lib/theme-context';
 import { formatDateTimeInTimeZone } from '@/lib/timezone';
+import { formatRelativeTime } from '@/lib/relative-time';
 import toast from 'react-hot-toast';
 
 // 表情 slug → 文件名映射
@@ -86,7 +87,6 @@ interface Comment {
   email: string;
   url?: string;
   ip?: string;
-  user_agent?: string;
   content: string;
   status: string;
   avatar_url?: string;
@@ -104,81 +104,6 @@ interface Comment {
   is_mobile?: boolean;
   created_at: number;
   children?: Comment[];
-}
-
-function relativeTime(ts: number): string {
-  if (!ts) return '';
-  const diff = Date.now() - ts * 1000;
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return '刚刚';
-  if (mins < 60) return `${mins} 分钟前`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours} 小时前`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} 天前`;
-  const months = Math.floor(days / 30);
-  if (months < 12) return `${months} 个月前`;
-  return `${Math.floor(months / 12)} 年前`;
-}
-
-function parseUA(ua?: string): { os: string; osVer: string; browser: string; browserVer: string } {
-  if (!ua) return { os: '', osVer: '', browser: '', browserVer: '' };
-  let os = '', osVer = '', browser = '', browserVer = '';
-
-  // 简短格式: "macOS / Chrome", "Windows / Edge", "iOS / Safari", "iOS"
-  const shortMatch = ua.match(/^(macOS|Windows|Linux|iOS|Android)\s*(?:\/\s*(Chrome|Firefox|Safari|Edge))?$/);
-  if (shortMatch) {
-    os = shortMatch[1];
-    browser = shortMatch[2] || '';
-    return { os, osVer, browser, browserVer };
-  }
-
-  // OS + 版本号
-  // Chromium 浏览器从 macOS 11 起冻结 UA 为 10_15_7，无法获取真实版本
-  const macMatch = ua.match(/Mac OS X (\d+[._]\d+(?:[._]\d+)?)/);
-  const iosMatch = ua.match(/(?:iPhone|iPad).*OS (\d+[._]\d+(?:[._]\d+)?)/);
-  const androidMatch = ua.match(/Android ([\d.]+)/);
-  const winMatch = ua.match(/Windows NT ([\d.]+)/);
-  const ubuntuMatch = ua.match(/Ubuntu[/ ]([\d.]+)/);
-
-  if (iosMatch) {
-    os = 'iOS'; osVer = iosMatch[1].replace(/_/g, '.');
-  } else if (androidMatch) {
-    os = 'Android'; osVer = androidMatch[1];
-  } else if (macMatch) {
-    os = 'macOS';
-    const ver = macMatch[1].replace(/_/g, '.');
-    // 10_15_7 是 Chromium 冻结值，不显示以免误导
-    if (ver !== '10.15.7' && ver !== '10.15') {
-      osVer = ver;
-    }
-  } else if (ubuntuMatch) {
-    os = 'Ubuntu'; osVer = ubuntuMatch[1];
-  } else if (winMatch) {
-    const nt = winMatch[1];
-    const buildMatch = ua.match(/Windows NT 10\.0;.*?(\d{5,})/);
-    if (nt === '10.0') {
-      os = buildMatch && parseInt(buildMatch[1]) >= 22000 ? 'Windows 11' : 'Windows 10';
-    } else if (nt === '6.3') os = 'Windows 8.1';
-    else if (nt === '6.2') os = 'Windows 8';
-    else if (nt === '6.1') os = 'Windows 7';
-    else os = 'Windows';
-  } else if (/Linux/.test(ua)) {
-    os = 'Linux';
-  }
-
-  // 浏览器 + 版本号
-  const edgeMatch = ua.match(/Edg\/([\d.]+)/);
-  const chromeMatch = ua.match(/Chrome\/([\d.]+)/);
-  const firefoxMatch = ua.match(/Firefox\/([\d.]+)/);
-  const safariMatch = ua.match(/Version\/([\d.]+).*Safari/);
-
-  if (edgeMatch) { browser = 'Edge'; browserVer = edgeMatch[1]; }
-  else if (firefoxMatch) { browser = 'Firefox'; browserVer = firefoxMatch[1]; }
-  else if (chromeMatch && !/Edg/.test(ua)) { browser = 'Chrome'; browserVer = chromeMatch[1]; }
-  else if (safariMatch) { browser = 'Safari'; browserVer = safariMatch[1]; }
-
-  return { os, osVer, browser, browserVer };
 }
 
 function buildCommentTree(comments: Comment[]): Comment[] {
@@ -290,11 +215,11 @@ function CommentRow({ comment, postId, depth, floor, parentComment, onReplySucce
   const editRef = useRef<HTMLTextAreaElement>(null);
   const canEdit = editableIds.has(comment.id);
   const remaining = useEditCountdown(comment.created_at, canEdit);
-  const ua = parseUA(comment.user_agent);
   const { timeZone, theme } = useThemeContext();
-  // Prefer Client Hints (accurate) over UA parsing (frozen versions)
-  const os = comment.os_name || ua.os;
-  const browser = comment.browser_name || ua.browser;
+  // 系统与浏览器由服务端解析好下发（os_name / browser_name）。
+  // 原始 UA 串不再随评论公开 —— 里面是精确到版本的系统与设备信息。
+  const os = comment.os_name || '';
+  const browser = comment.browser_name || '';
   const isReply = depth > 0;
   const isShanYing = theme.name === 'ShanYing';
   const location = commentLocation(comment.geo);
@@ -478,7 +403,7 @@ function CommentRow({ comment, postId, depth, floor, parentComment, onReplySucce
               title={comment.created_at ? formatDateTimeInTimeZone(comment.created_at * 1000, 'zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }, timeZone) : ''}
             >
               <i className="fa-regular fa-clock" style={{ fontSize: '11px' }} />
-              {relativeTime(comment.created_at)}
+              {formatRelativeTime(comment.created_at)}
             </span>
 
             {/* 浏览器 / 系统图标和 IP 属地并排显示。 */}

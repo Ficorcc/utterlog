@@ -75,28 +75,93 @@ export async function deleteNotification(userId: number, value: unknown) {
   await exec(`delete from ${table('notifications')} where id = $1 and user_id = $2`, [id, userId]);
 }
 
-export async function notificationStreamUser(token: string) {
+/**
+ * 通知 SSE 的连接身份。
+ *
+ * 令牌版本要一起带上：连接期间要能判断「这把令牌是不是已经被作废了」。
+ */
+export type NotificationStreamSession = {
+  userId: number;
+  tokenVersion: number;
+};
+
+/**
+ * 校验 SSE 令牌，返回连接身份。
+ *
+ * 除了签名与账号状态，还要比对令牌版本 —— 登出 / 改密码 / 封禁都会把
+ * 用户的 token_version +1，之前签发的令牌当场作废。不比对的话，旧令牌在
+ * 自己过期之前照样能开一条通知 SSE。
+ */
+export async function notificationStreamUser(token: string): Promise<NotificationStreamSession> {
   if (!token) throw new NotificationServiceError(401, 'UNAUTHORIZED', '缺少 token');
   try {
-    const { userId } = await verifyAccessToken(token);
-    const user = await one<{ status: string }>(`select status from ${table('users')} where id = $1`, [userId]);
+    const { userId, tokenVersion } = await verifyAccessToken(token);
+    const user = await one<{ status: string; token_version: number }>(
+      `select status, coalesce(token_version, 0) as token_version from ${table('users')} where id = $1`, [userId],
+    );
     if (!user || user.status !== 'active') throw new Error('inactive user');
-    return userId;
+    if (Number(user.token_version || 0) !== Number(tokenVersion || 0)) throw new Error('stale token');
+    return { userId, tokenVersion: Number(tokenVersion || 0) };
   } catch {
     throw new NotificationServiceError(401, 'UNAUTHORIZED', 'Token 无效或已过期');
   }
 }
 
-export function notificationEventStream(userId: number) {
+/**
+ * 令牌是不是还有效（账号还在、状态正常、令牌版本没变）。
+ */
+export async function notificationTokenStillValid(userId: number, tokenVersion: number) {
+  const user = await one<{ status: string; token_version: number }>(
+    `select status, coalesce(token_version, 0) as token_version from ${table('users')} where id = $1`, [userId],
+  ).catch(() => null);
+  if (!user || user.status !== 'active') return false;
+  return Number(user.token_version || 0) === Number(tokenVersion || 0);
+}
+
+const STREAM_PING_MS = 25_000;
+const STREAM_TOKEN_CHECK_MS = 60_000;
+
+/**
+ * 通知 SSE。
+ *
+ * 连接开着的时候定期回查一次令牌：登出 / 改密码之后，旧连接要自己断开，
+ * 否则通知会继续往一条已经作废的连接上推。
+ */
+export function notificationEventStream(session: NotificationStreamSession, options: { checkIntervalMs?: number } = {}) {
+  const userId = session.userId;
+  const tokenVersion = session.tokenVersion;
   let timer: ReturnType<typeof setInterval> | null = null;
+  let checker: ReturnType<typeof setInterval> | null = null;
+  const stop = () => {
+    if (timer) clearInterval(timer);
+    if (checker) clearInterval(checker);
+    timer = null;
+    checker = null;
+  };
   const stream = new ReadableStream({
     start(controller) {
       const encoder = new TextEncoder();
       controller.enqueue(encoder.encode(`: connected user=${userId}\n\n`));
-      timer = setInterval(() => controller.enqueue(encoder.encode(`: ping ${Date.now()}\n\n`)), 25_000);
+      timer = setInterval(() => {
+        try {
+          controller.enqueue(encoder.encode(`: ping ${Date.now()}\n\n`));
+        } catch {
+          stop();
+        }
+      }, STREAM_PING_MS);
+      checker = setInterval(async () => {
+        const valid = await notificationTokenStillValid(userId, tokenVersion).catch(() => false);
+        if (valid) return;
+        stop();
+        try {
+          controller.close();
+        } catch {
+          // 连接已经断了
+        }
+      }, options.checkIntervalMs ?? STREAM_TOKEN_CHECK_MS);
     },
     cancel() {
-      if (timer) clearInterval(timer);
+      stop();
     },
   });
   return new Response(stream, { headers: {

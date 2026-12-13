@@ -29,7 +29,7 @@ const MUSIC_API = '/api/v1';
 export default function MusicPlayer({ title, artist, cover, url, platform = 'netease', id }: MusicPlayerProps) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const lrcRef = useRef<HTMLDivElement>(null);
-  const progressRef = useRef<HTMLDivElement>(null);
+  const progressRef = useRef<HTMLButtonElement>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [dur, setDur] = useState(0);
@@ -84,7 +84,7 @@ export default function MusicPlayer({ title, artist, cover, url, platform = 'net
     setPlaying(!playing);
   };
 
-  const seek = (e: React.MouseEvent<HTMLDivElement>) => {
+  const seek = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (!audioRef.current || !dur) return;
     const rect = e.currentTarget.getBoundingClientRect();
     audioRef.current.currentTime = ((e.clientX - rect.left) / rect.width) * dur;
@@ -172,15 +172,17 @@ export default function MusicPlayer({ title, artist, cover, url, platform = 'net
         {/* 歌词 2 行 */}
         <div ref={lrcRef} style={{ height: 44, overflow: 'hidden', margin: '4px 0' }}>
           {lrc.length > 0 ? lrc.map((line, i) => (
-            <div key={i} className="ilrc"
+            <button key={i} type="button" className="ilrc"
               onClick={() => { if (audioRef.current) { audioRef.current.currentTime = line.time; if (!playing) { audioRef.current.play().catch(() => {}); setPlaying(true); } } }}
               style={{
+                display: 'block', width: '100%', padding: 0, border: 'none', background: 'transparent',
+                fontFamily: 'inherit',
                 height: 22, fontSize: 12, lineHeight: '22px', cursor: 'pointer', textAlign: 'center',
                 color: i === lrcIdx ? ACCENT : '#ccc',
                 fontWeight: i === lrcIdx ? 600 : 400,
                 transition: 'color 0.2s',
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-              }}>{line.text || '···'}</div>
+              }}>{line.text || '···'}</button>
           )) : (
             <div style={{ color: '#ddd', fontSize: 12, lineHeight: '44px' }}>暂无歌词</div>
           )}
@@ -188,10 +190,12 @@ export default function MusicPlayer({ title, artist, cover, url, platform = 'net
 
         {/* 进度条 + 时间 */}
         <div>
-          <div ref={progressRef} onClick={seek}
-            style={{ height: 3, background: '#e5e5e5', cursor: 'pointer', position: 'relative' }}>
-            <div style={{ height: '100%', background: ACCENT, width: `${pct}%`, transition: dragging ? 'none' : 'width 0.1s' }} />
-            <div
+          {/* 进度条原来是 <div onClick>：键盘用户没法定位进度。
+              换成真正的 button，内部用 span（button 只能放短语内容）。 */}
+          <button ref={progressRef} type="button" onClick={seek} aria-label="播放进度"
+            style={{ display: 'block', width: '100%', height: 3, padding: 0, border: 'none', background: '#e5e5e5', cursor: 'pointer', position: 'relative' }}>
+            <span style={{ display: 'block', height: '100%', background: ACCENT, width: `${pct}%`, transition: dragging ? 'none' : 'width 0.1s' }} />
+            <span
               onMouseDown={e => { e.preventDefault(); setDragging(true); }}
               onTouchStart={e => { e.preventDefault(); setDragging(true); }}
               style={{
@@ -201,7 +205,7 @@ export default function MusicPlayer({ title, artist, cover, url, platform = 'net
                 transition: 'transform 0.15s', cursor: 'grab',
               }}
             />
-          </div>
+          </button>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#bbb', marginTop: 3 }}>
             <span>{fmt(time)}</span><span>{fmt(dur)}</span>
           </div>

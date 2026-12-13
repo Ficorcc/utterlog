@@ -294,9 +294,9 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
           {/* Info fields (anonymous first-timer OR editing cached info) */}
           {showInfoFields && (
             <div style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}>
-              <input ref={nameRef} key={`n-${fieldsEpoch}`} className="comment-compact-input" defaultValue={name} onChange={e => setName(e.target.value)} placeholder="昵称*" name="author" autoComplete="name" autoCapitalize="off" spellCheck={false} style={inputStyle} />
-              <input ref={emailRef} key={`e-${fieldsEpoch}`} className="comment-compact-input" defaultValue={email} onChange={e => setEmail(e.target.value)} placeholder="邮箱*" type="email" name="email" autoComplete="email" autoCapitalize="off" spellCheck={false} style={inputStyle} />
-              <input ref={urlRef} key={`u-${fieldsEpoch}`} defaultValue={url} onChange={e => setUrl(e.target.value)} placeholder="网站" name="url" autoComplete="url" autoCapitalize="off" spellCheck={false} style={inputStyle} />
+              <input ref={nameRef} key={`n-${fieldsEpoch}`} className="comment-compact-input" defaultValue={name} onChange={e => setName(e.target.value)} placeholder="昵称*" name="author" autoComplete="name" autoCapitalize="off" spellCheck={false} aria-label="昵称" style={inputStyle} />
+              <input ref={emailRef} key={`e-${fieldsEpoch}`} className="comment-compact-input" defaultValue={email} onChange={e => setEmail(e.target.value)} placeholder="邮箱*" type="email" name="email" autoComplete="email" autoCapitalize="off" spellCheck={false} aria-label="邮箱" style={inputStyle} />
+              <input ref={urlRef} key={`u-${fieldsEpoch}`} defaultValue={url} onChange={e => setUrl(e.target.value)} placeholder="网站" name="url" autoComplete="url" autoCapitalize="off" spellCheck={false} aria-label="网站" style={inputStyle} />
             </div>
           )}
 
@@ -373,21 +373,21 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
           <div className="comment-info-field">
             <i className="fa-regular fa-user" style={{ fontSize: '12px', color: '#bbb' }} />
             <input ref={nameRef} key={`n-${fieldsEpoch}`} defaultValue={name} onChange={e => setName(e.target.value)} placeholder="昵称*"
-              name="author" autoComplete="name" autoCapitalize="off" spellCheck={false}
+              name="author" autoComplete="name" autoCapitalize="off" spellCheck={false} aria-label="昵称"
               className="comment-field-input"
               style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', color: 'var(--color-text-main)' }} />
           </div>
           <div className="comment-info-field">
             <i className="fa-regular fa-envelope" style={{ fontSize: '12px', color: '#bbb' }} />
             <input ref={emailRef} key={`e-${fieldsEpoch}`} defaultValue={email} onChange={e => setEmail(e.target.value)} placeholder="邮箱*" type="email"
-              name="email" autoComplete="email" autoCapitalize="off" spellCheck={false}
+              name="email" autoComplete="email" autoCapitalize="off" spellCheck={false} aria-label="邮箱"
               className="comment-field-input"
               style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', color: 'var(--color-text-main)' }} />
           </div>
           <div className="comment-info-field">
             <i className="fa-regular fa-globe" style={{ fontSize: '12px', color: '#bbb' }} />
             <input ref={urlRef} key={`u-${fieldsEpoch}`} defaultValue={url} onChange={e => setUrl(e.target.value)} placeholder="网站"
-              name="url" autoComplete="url" autoCapitalize="off" spellCheck={false}
+              name="url" autoComplete="url" autoCapitalize="off" spellCheck={false} aria-label="网站"
               className="comment-field-input"
               style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', color: 'var(--color-text-main)' }} />
           </div>

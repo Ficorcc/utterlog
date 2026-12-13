@@ -4,6 +4,7 @@ import { optionValue } from '../db/options';
 import { sendConfiguredEmail } from '../email';
 import { emailSite, noticeEmail } from '../email/templates';
 import { resolveFaviconUrl } from '../media/favicon';
+import { pickPublicOptions } from '../theme-context-fields';
 
 const sensitiveSuffixes = ['_api_key', '_secret', '_token', '_pass', '_password', '_access_key', '_secret_key'];
 const publicOptionAllowlist = new Set(['mapbox_access_token', 'footprint_mapbox_token', 'mapbox_api_url']);
@@ -28,6 +29,26 @@ export async function readOptionMap(includeSensitive = false) {
 
 export async function readResolvedOptionMap(includeSensitive = false) {
   const result = await readOptionMap(includeSensitive);
+  if (result.site_favicon) result.site_favicon = resolveFaviconUrl(result.site_favicon);
+  return result;
+}
+
+/**
+ * 公开接口（GET /api/v1/options）能拿到的 option。
+ *
+ * 这里是**允许名单**，不是「后缀像密钥就挡掉」的黑名单：黑名单挡不住
+ * 微信 OpenID、Telegram 会话 id、站长邮箱、SMTP 主机名、AI 服务配置
+ * 这些不以密钥后缀结尾的键 —— 匿名访客一次请求就能把整张表拖走。
+ *
+ * 白名单与主题上下文同源（前台代码真的读到的键），见 theme-context-fields。
+ * 后台要读整张表走管理员接口，不走这里。
+ */
+export async function readPublicOptionMap() {
+  return pickPublicOptions(await readOptionMap(false));
+}
+
+export async function readPublicResolvedOptionMap() {
+  const result = await readPublicOptionMap();
   if (result.site_favicon) result.site_favicon = resolveFaviconUrl(result.site_favicon);
   return result;
 }

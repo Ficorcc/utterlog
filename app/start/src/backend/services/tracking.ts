@@ -127,13 +127,127 @@ function decodedHeader(request: Request, name: string) {
   try { return decodeURIComponent(value); } catch { return value; }
 }
 
-function geoHeaders(request: Request) {
-  const country = String(request.headers.get('cf-ipcountry') || request.headers.get('x-vercel-ip-country') || '').trim().toUpperCase().slice(0, 10);
+/**
+ * 国家代码 → 中文名。
+ *
+ * 写入口径必须统一成「名称 + 两位大写代码」：实时上报、GeoIP 补录、跑批
+ * 三处各写各的，同一个国家就会在统计里裂成两行（`中国|cn` 和 `中国|CN`）。
+ * 代码一律大写两位，名称一律取这张表 —— 表里没有的代码退回调用方给的名字。
+ */
+const COUNTRY_NAMES: Record<string, string> = {
+  AE: '阿联酋', AR: '阿根廷', AT: '奥地利', AU: '澳大利亚', BE: '比利时', BG: '保加利亚',
+  BR: '巴西', CA: '加拿大', CH: '瑞士', CL: '智利', CN: '中国', CO: '哥伦比亚', CZ: '捷克',
+  DE: '德国', DK: '丹麦', EE: '爱沙尼亚', EG: '埃及', ES: '西班牙', FI: '芬兰', FR: '法国',
+  GB: '英国', GR: '希腊', HK: '中国香港', HR: '克罗地亚', HU: '匈牙利', ID: '印度',
+  IE: '爱尔兰', IL: '以色列', IN: '印度', IR: '伊朗', IS: '冰岛', IT: '意大利', JP: '日本',
+  KE: '肯尼亚', KR: '韩国', KW: '科威特', KZ: '哈萨克斯坦', LT: '立陶宛', LU: '卢森堡',
+  LV: '拉脱维亚', MA: '摩洛哥', MX: '墨西哥', MY: '马来西亚', NG: '尼日利亚', NL: '荷兰',
+  NO: '挪威', NZ: '新西兰', PE: '秘鲁', PH: '菲律宾', PL: '波兰', PT: '葡萄牙', QA: '卡塔尔',
+  RO: '罗马尼亚', RS: '塞尔维亚', RU: '俄罗斯', SA: '沙特阿拉伯', SE: '瑞典', SG: '新加坡',
+  SI: '斯洛文尼亚', SK: '斯洛伐克', TH: '泰国', TR: '土耳其', TW: '中国台湾', UA: '乌克兰',
+  US: '美国', VN: '越南', ZA: '南非',
+};
+
+export type CountryPair = { code: string; name: string };
+
+/**
+ * 把「代码 + 名称」归一成统一口径：两位大写代码 + 固定名称。
+ *
+ * 代码不是两位字母时按「没有代码」处理（名称照旧保留）—— 统计维度里
+ * 混进 `ZZ`、`T1` 这种值只会让同一个国家再多裂一行。
+ */
+export function normalizeCountryPair(code: unknown, name?: unknown): CountryPair {
+  const raw = String(code || '').trim().toUpperCase();
+  const normalizedCode = /^[A-Z]{2}$/.test(raw) ? raw : '';
+  const fallbackName = String(name || '').trim().slice(0, 100);
+  const canonical = normalizedCode ? COUNTRY_NAMES[normalizedCode] || '' : '';
+  return {
+    code: normalizedCode,
+    name: canonical || fallbackName || normalizedCode,
+  };
+}
+
+function ipv4ToInt(ip: string) {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  let value = 0;
+  for (const part of parts) {
+    const number = Number(part);
+    if (!Number.isInteger(number) || number < 0 || number > 255) return null;
+    value = value * 256 + number;
+  }
+  return value;
+}
+
+/** 地址是否落在可信代理名单里（精确地址或 CIDR 网段）。 */
+export function ipMatchesTrustedProxy(ip: string, entry: string) {
+  const target = String(ip || '').trim();
+  const rule = String(entry || '').trim();
+  if (!target || !rule) return false;
+  if (!rule.includes('/')) return target === rule;
+  const [network, bitsRaw] = rule.split('/');
+  const bits = Number(bitsRaw);
+  const networkValue = ipv4ToInt(network);
+  const targetValue = ipv4ToInt(target);
+  if (networkValue === null || targetValue === null) return false;
+  if (!Number.isInteger(bits) || bits < 0 || bits > 32) return false;
+  const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+  return ((targetValue & mask) >>> 0) === ((networkValue & mask) >>> 0);
+}
+
+/**
+ * 请求的对端地址。
+ *
+ * 应用永远只看到本机反代转过来的请求，真正的对端地址由反代用
+ * `header_up X-Real-IP {remote_host}` 盖回来（仓库的 Caddy 模板就是这么配的）。
+ * 没有反代时这个头是访客自己带的 —— 所以「可信代理」判定必须再叠一层名单，
+ * 不能只看这个头。
+ */
+export function peerAddress(request: Request) {
+  const raw = String(request.headers.get('x-real-ip') || '').trim();
+  const candidate = raw.replace(/^"|"$/g, '').replace(/^\[([^\]]+)](:\d+)?$/, '$1');
+  return candidate;
+}
+
+/**
+ * 可信代理名单（ul_options.trusted_proxies，逗号或空白分隔）。
+ *
+ * 默认空 = 谁都不信。geo 头（CF-IPCountry / x-vercel-ip-country / cf-region …）
+ * 客户端可以自己带，不校验就等于让访客往统计里随便写国家码。
+ */
+export async function trustedProxyEntries() {
+  const raw = String(await optionValue('trusted_proxies', '')).trim();
+  return raw.split(/[\s,;]+/).map((item) => item.trim()).filter(Boolean);
+}
+
+/** 对端地址是否落在可信代理名单里（名单为空 = 谁都不信）。 */
+export function isTrustedProxyPeer(request: Request, entries: string[]) {
+  if (!entries.length) return false;
+  const peer = peerAddress(request);
+  if (!peer) return false;
+  return entries.some((entry) => ipMatchesTrustedProxy(peer, entry));
+}
+
+export async function isTrustedProxyRequest(request: Request) {
+  return isTrustedProxyPeer(request, await trustedProxyEntries());
+}
+
+/**
+ * 从请求头读属地。
+ *
+ * 只有请求来自可信代理时才采信 —— 见 isTrustedProxyRequest。
+ */
+export function geoHeaders(request: Request, trusted: boolean) {
+  if (!trusted) {
+    return { country: '', countryName: '', region: '', city: '', latitude: 0, longitude: 0 };
+  }
+  const rawCountry = String(request.headers.get('cf-ipcountry') || request.headers.get('x-vercel-ip-country') || '').trim();
+  const { code, name } = normalizeCountryPair(rawCountry);
   const region = String(request.headers.get('x-vercel-ip-country-region') || request.headers.get('cf-region') || '').trim().slice(0, 100);
   const city = (decodedHeader(request, 'x-vercel-ip-city') || decodedHeader(request, 'cf-ipcity')).slice(0, 100);
   const latitude = Number(request.headers.get('x-vercel-ip-latitude') || request.headers.get('cf-iplatitude') || 0);
   const longitude = Number(request.headers.get('x-vercel-ip-longitude') || request.headers.get('cf-iplongitude') || 0);
-  return { country, countryName: country, region, city, latitude: Number.isFinite(latitude) ? latitude : 0,
+  return { country: code, countryName: name, region, city, latitude: Number.isFinite(latitude) ? latitude : 0,
     longitude: Number.isFinite(longitude) ? longitude : 0 };
 }
 
@@ -163,8 +277,11 @@ async function enrichAccessGeo(logId: number, ip: string) {
   try {
     const provider = await optionValue('ip_geo_provider', 'ipx');
     const payload = await lookupGeoIp(ip, provider, 5000);
-    const country = String(payload?.country_code || payload?.country || '').toUpperCase().slice(0, 10);
-    if (!country) return;
+    const rawCountry = String(payload?.country_code || '').trim()
+      || (/^[A-Za-z]{2}$/.test(String(payload?.country || '').trim()) ? String(payload?.country || '').trim() : '');
+    // 与实时上报同一套口径：代码两位大写，名称固定。
+    const { code, name } = normalizeCountryPair(rawCountry, payload?.country);
+    if (!code) return;
     const created = await one<{ created_at: number; country: string }>(
       `select created_at, coalesce(country,'') as country from ${table('access_logs')} where id = $1`, [logId],
     ).catch(() => null);
@@ -176,7 +293,7 @@ async function enrichAccessGeo(logId: number, ip: string) {
            city=case when coalesce(city,'')='' then $4 else city end,
            latitude=case when coalesce(latitude,0)=0 then $5 else latitude end,
            longitude=case when coalesce(longitude,0)=0 then $6 else longitude end where id=$7`,
-      [country, String(payload?.country || country).slice(0, 100), String(payload?.province || '').slice(0, 100),
+      [code, name, String(payload?.province || '').slice(0, 100),
         String(payload?.city || '').slice(0, 100), Number(payload?.latitude || 0) || 0, Number(payload?.longitude || 0) || 0, logId],
     ).catch(() => {});
     if (created?.created_at && !created.country) {
@@ -184,7 +301,7 @@ async function enrichAccessGeo(logId: number, ip: string) {
         `insert into ${table('stats_daily')} (date, dimension, dim_value, dim_extra, visits, unique_visitors)
          values ($1::date, 'country', $2, $3, 1, 0)
          on conflict (date, dimension, dim_value, dim_extra) do update set visits=${table('stats_daily')}.visits+1`,
-        [await siteDate(new Date(Number(created.created_at) * 1000)), String(payload?.country || country).slice(0, 100), country],
+        [await siteDate(new Date(Number(created.created_at) * 1000)), name, code],
       ).catch(() => {});
     }
   } catch {
@@ -204,7 +321,7 @@ export async function trackPageView(request: Request, input: Record<string, unkn
   const referer = String(input.referer || request.headers.get('referer') || '').slice(0, 500);
   let refererHost = '';
   try { refererHost = referer ? new URL(referer).host : ''; } catch { refererHost = ''; }
-  const geo = geoHeaders(request);
+  const geo = geoHeaders(request, await isTrustedProxyRequest(request));
   const now = nowUnix();
   const gateReason = await pageViewGate(visitor, ip, path, now);
   if (gateReason) return { tracked: false, reason: gateReason };

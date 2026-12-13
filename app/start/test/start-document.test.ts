@@ -59,13 +59,21 @@ describe('TanStack Start document assets', () => {
     expect(hrefs[hrefs.length - 1]).toBe(`/themes/Azure/styles.css?v=${azureVersion}`);
   });
 
-  test('ShanYing keeps required fonts without competing font preloads', () => {
+  test('ShanYing keeps the FontAwesome preloads and drops the unused latin webfonts', () => {
     const links = startDocumentLinks(context('ShanYing'));
-    expect(links.filter((link) => link.as === 'font')).toHaveLength(0);
+    // FontAwesome 用 font-display:block —— 字体没到之前图标不可见。
+    // 山映首屏实测用了 65 个图标（solid / regular / brands / light 四族），
+    // 把 woff2 预加载删掉等于让首屏出现一批空白方块。
+    const fonts = links.filter((link) => link.as === 'font');
+    expect(fonts).toHaveLength(4);
+    for (const family of ['fa-solid-900', 'fa-regular-400', 'fa-brands-400', 'fa-light-300']) {
+      expect(fonts.some((link) => link.href.includes(family))).toBe(true);
+    }
     const hrefs = links.map((link) => link.href);
     expect(hrefs.some((href) => href.endsWith('/libs/fontawesome/7.3.1/css/all.min.css'))).toBe(true);
     expect(hrefs.some((href) => href.endsWith('/fonts/alimama-fangyuanti.css'))).toBe(true);
     expect(hrefs.some((href) => href.endsWith('/fonts/noto-sans-sc.css'))).toBe(true);
+    // 山映用系统 UI 字体，这四份拉丁字体样式表在这里是死重量
     expect(hrefs.some((href) => href.endsWith('/fonts/luo.css'))).toBe(false);
   });
 

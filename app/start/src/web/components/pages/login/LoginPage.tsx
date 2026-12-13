@@ -349,7 +349,9 @@ export default function LoginPage() {
       {/* Forgot password modal */}
       {showForgot && (
         <>
-          <div onClick={() => setShowForgot(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.3)', zIndex: 50 }} />
+          {/* 遮罩原来是 <div onClick>：键盘用户关不掉弹窗。
+              换成真正的 button 后回车 / 空格也能关闭。 */}
+          <button type="button" aria-label="关闭找回密码弹窗" onClick={() => setShowForgot(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.3)', zIndex: 50, padding: 0, border: 'none', cursor: 'default' }} />
           <div style={{
             position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%,-50%)',
             zIndex: 51, width: '380px', maxWidth: '90vw',
@@ -377,6 +379,7 @@ export default function LoginPage() {
                   onChange={e => setForgotEmail(e.target.value)}
                   type="email"
                   placeholder="管理员邮箱"
+                  aria-label="管理员邮箱"
                   className="input focus-ring"
                   style={{ height: '44px', fontSize: '14px', marginBottom: '16px' }}
                 />

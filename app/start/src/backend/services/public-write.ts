@@ -1,5 +1,6 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { table } from '../config';
+import { config, table } from '../config';
 import { exec, many, nowUnix, one } from '../db/helpers';
 import { isSafeHttpUrl } from '@shared/safe-url';
 
@@ -44,7 +45,6 @@ const linkApplicationSchema = z.object({
 
 const visitorCommentEditSchema = z.object({
   content: z.string().trim().min(5, '评论内容至少 5 个字').max(20_000),
-  visitor_id: z.string().trim().min(1),
 });
 
 function validationError(error: z.ZodError): never {
@@ -69,16 +69,153 @@ export async function applyForLink(input: unknown) {
   return { received: true, id: rows[0]?.id };
 }
 
-export async function editVisitorComment(id: number, input: unknown) {
+// ── 匿名评论编辑的归属凭证 ─────────────────────────────────
+//
+// 归属凭证以前是客户端自报的 visitor_id：谁猜到（或拿到）这个值，谁就能改这条
+// 评论。现在改成服务端签发的 HttpOnly Cookie：Cookie 里带的是访客标识的哈希
+// 加服务端签名，客户端拿不到原值，也伪造不出别的评论的凭证。
+
+/** 匿名评论的编辑窗口：上一次编辑之后 60 秒。 */
+export const EDIT_WINDOW_SECONDS = 60;
+
+function ownerSecret() {
+  return config.jwtSecret || 'utterlog-comment-owner';
+}
+
+function signValue(value: string) {
+  return createHmac('sha256', ownerSecret()).update(value).digest('base64url');
+}
+
+function timingSafeEqualString(left: string, right: string) {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+/** 访客标识的哈希：Cookie 里不放 visitor_id 本身。 */
+export function commentOwnerHash(visitorId: string) {
+  return signValue(`visitor:${visitorId}`);
+}
+
+export function commentOwnerCookieName(commentId: number) {
+  return `utterlog_comment_owner_${commentId}`;
+}
+
+/** 签发一枚绑定「评论 + 访客」的归属凭证。 */
+export function issueCommentOwnerCookie(commentId: number, visitorId: string) {
+  const payload = Buffer.from(JSON.stringify({
+    cid: commentId,
+    vh: commentOwnerHash(visitorId),
+    exp: nowUnix() + 30 * 86400,
+  })).toString('base64url');
+  return `${payload}.${signValue(payload)}`;
+}
+
+function cookieValue(request: Request, name: string) {
+  const cookie = request.headers.get('cookie') || '';
+  return cookie.split(';').map((part) => part.trim())
+    .find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) || '';
+}
+
+/** 读并验签归属凭证；签名不对、过期、对不上评论号都当没有。 */
+export function readCommentOwnerCookie(request: Request, commentId: number): { ownerHash: string } | null {
+  const raw = cookieValue(request, commentOwnerCookieName(commentId));
+  if (!raw) return null;
+  const dot = raw.lastIndexOf('.');
+  if (dot <= 0) return null;
+  const payload = raw.slice(0, dot);
+  const signature = raw.slice(dot + 1);
+  if (!timingSafeEqualString(signature, signValue(payload))) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<string, unknown>;
+    if (Number(data.cid) !== commentId) return null;
+    if (Number(data.exp || 0) < nowUnix()) return null;
+    const ownerHash = String(data.vh || '');
+    return ownerHash ? { ownerHash } : null;
+  } catch {
+    return null;
+  }
+}
+
+export type VisitorCommentEditOptions = {
+  /** 服务端 Cookie 里的归属凭证哈希（已验签）。 */
+  cookieOwnerHash?: string;
+  /** 兼容期：请求体里自报的 visitor_id，只在 Cookie 缺失时使用。 */
+  legacyVisitorId?: string;
+};
+
+export async function editVisitorComment(id: number, input: unknown, options: VisitorCommentEditOptions = {}) {
   if (!Number.isInteger(id) || id <= 0) throw new PublicWriteError(400, 'BAD_REQUEST', '无效的评论 ID');
-  const parsed = visitorCommentEditSchema.safeParse(input);
+  const body = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const parsed = visitorCommentEditSchema.safeParse({ content: body.content });
   if (!parsed.success) validationError(parsed.error);
-  const row = await one<{ visitor_id: string; created_at: number }>(
-    `select coalesce(visitor_id,'') as visitor_id, created_at from ${table('comments')} where id = $1`, [id],
+  const row = await one<{ visitor_id: string; created_at: number; updated_at: number }>(
+    `select coalesce(visitor_id,'') as visitor_id, created_at, coalesce(updated_at, created_at) as updated_at
+     from ${table('comments')} where id = $1`, [id],
   ).catch(() => null);
   if (!row) throw new PublicWriteError(404, 'NOT_FOUND', '评论不存在');
-  if (row.visitor_id !== parsed.data.visitor_id) throw new PublicWriteError(403, 'FORBIDDEN', '无权编辑此评论');
-  if (nowUnix() - Number(row.created_at || 0) > 60) throw new PublicWriteError(403, 'EXPIRED', '编辑时间已过期');
+
+  const owner = String(row.visitor_id || '');
+  const cookieOk = Boolean(options.cookieOwnerHash) && owner !== '' && options.cookieOwnerHash === commentOwnerHash(owner);
+  const legacyOk = Boolean(options.legacyVisitorId) && owner !== '' && owner === options.legacyVisitorId;
+  if (!cookieOk && !legacyOk) throw new PublicWriteError(403, 'FORBIDDEN', '无权编辑此评论');
+
+  // 窗口从「上一次编辑」起算，而不是从发布起算 —— 否则改过一次就再也改不了。
+  const deadline = Number(row.updated_at || row.created_at || 0) + EDIT_WINDOW_SECONDS;
+  if (nowUnix() > deadline) throw new PublicWriteError(403, 'EXPIRED', '编辑时间已过期');
+
   await exec(`update ${table('comments')} set content = $1, updated_at = $2 where id = $3`, [parsed.data.content, nowUnix(), id]);
-  return { id };
+  // 走兼容路径（客户端自报的 visitor_id 对上了）时补发一枚服务端 Cookie，
+  // 之后这条评论就不用再自报 visitor_id 了。
+  return { id, ownerCookie: legacyOk && !cookieOk ? issueCommentOwnerCookie(id, owner) : '' };
+}
+
+// ── 点赞短窗口去重 ────────────────────────────────────────
+//
+// 点赞表的主键是（内容 id + 访客 token）。脚本每次都不带 Cookie，服务端就得
+// 每次现造一个 token，于是每次请求都插一行新记录 —— 点赞数能被刷上去，
+// 表里也全是垃圾行。
+//
+// 限流能压住请求频率，但压不住「同一个 IP 每 10 秒插一行」。这里再加一层：
+// 同一个 IP 对同一条内容在短窗口内重复点赞不再新增记录。
+
+/** 点赞去重窗口（毫秒）。 */
+export const LIKE_GUARD_WINDOW_MS = 10_000;
+
+const likeGuards = new Map<string, number>();
+
+function purgeLikeGuards(now: number) {
+  if (likeGuards.size < 2000) return;
+  for (const [key, at] of likeGuards) {
+    if (now - at >= LIKE_GUARD_WINDOW_MS) likeGuards.delete(key);
+  }
+}
+
+/** 这个 key 在短窗口内是否刚发生过点赞写入。 */
+export function likeGuardHit(key: string, windowMs = LIKE_GUARD_WINDOW_MS): boolean {
+  const at = likeGuards.get(key);
+  if (at === undefined) return false;
+  if (Date.now() - at >= windowMs) {
+    likeGuards.delete(key);
+    return false;
+  }
+  return true;
+}
+
+/** 记一次点赞写入。 */
+export function markLikeGuard(key: string, windowMs = LIKE_GUARD_WINDOW_MS): void {
+  const now = Date.now();
+  purgeLikeGuards(now);
+  likeGuards.set(key, now);
+}
+
+/** 取消点赞时清掉记录，否则「点赞 → 取消 → 再点赞」会被自己的去重挡住。 */
+export function clearLikeGuard(key: string): void {
+  likeGuards.delete(key);
+}
+
+/** 供测试用：清空去重记录。 */
+export function resetLikeGuards(): void {
+  likeGuards.clear();
 }

@@ -98,14 +98,15 @@ export default function AlbumsPage({ initialAlbums }: { boot?: unknown; initialA
             gap: '12px',
           }}>
             {photos.map((photo, idx) => (
-              <div key={photo.id} onClick={() => {
+              <button key={photo.id} type="button" onClick={() => {
                 // Honour Settings → 图片处理 → 启用灯箱. When the
                 // admin toggles lightbox off, the click is a no-op
                 // (we keep cursor: pointer for SSR-stable styling;
                 // visually identical, just non-interactive).
                 if (document.documentElement.dataset.imgLightbox === '0') return;
                 setLightbox(idx);
-              }} style={{
+              }} aria-label={`查看照片：${photo.name}`} style={{
+                display: 'block', width: '100%', padding: 0, border: 'none',
                 aspectRatio: '4/3', overflow: 'hidden', cursor: 'pointer',
                 background: '#f3f4f6', position: 'relative',
               }}>
@@ -117,7 +118,7 @@ export default function AlbumsPage({ initialAlbums }: { boot?: unknown; initialA
                   onMouseOver={e => (e.currentTarget.style.transform = 'scale(1.05)')}
                   onMouseOut={e => (e.currentTarget.style.transform = 'scale(1)')}
                 />
-              </div>
+              </button>
             ))}
           </div>
         )}
@@ -125,10 +126,15 @@ export default function AlbumsPage({ initialAlbums }: { boot?: unknown; initialA
 
         {/* Lightbox */}
         {lightbox !== null && photos[lightbox] && (
-          <div onClick={closeLightbox} style={{
+          <div style={{
             position: 'fixed', inset: 0, zIndex: 9999,
             background: 'rgba(0,0,0,0.92)', display: 'flex', alignItems: 'center', justifyContent: 'center',
           }}>
+            {/* 点背景关闭：原来是整个遮罩 div 挂 onClick，键盘触发不了。
+                现在背景单独是一层真正的 button（覆盖整屏但在图片之下）。 */}
+            <button type="button" onClick={closeLightbox} aria-label="关闭预览"
+              style={{ position: 'absolute', inset: 0, zIndex: 0, padding: 0, border: 'none', background: 'transparent', cursor: 'default' }} />
+
             <button onClick={e => { e.stopPropagation(); prevPhoto(); }} disabled={lightbox === 0} style={{
               position: 'absolute', left: '20px', top: '50%', transform: 'translateY(-50%)',
               background: 'rgba(255,255,255,0.15)', border: 'none', color: '#fff', width: '44px', height: '44px',
@@ -141,7 +147,7 @@ export default function AlbumsPage({ initialAlbums }: { boot?: unknown; initialA
               src={photos[lightbox].url}
               alt=""
               onClick={e => e.stopPropagation()}
-              style={{ maxWidth: '90vw', maxHeight: '90vh', objectFit: 'contain' }}
+              style={{ position: 'relative', zIndex: 1, maxWidth: '90vw', maxHeight: '90vh', objectFit: 'contain' }}
             />
 
             <button onClick={e => { e.stopPropagation(); nextPhoto(); }} disabled={lightbox === photos.length - 1} style={{
@@ -188,8 +194,8 @@ export default function AlbumsPage({ initialAlbums }: { boot?: unknown; initialA
           gap: '20px',
         }}>
           {albums.map(album => (
-            <div key={album.id} onClick={() => openAlbum(album)} style={{
-              cursor: 'pointer', overflow: 'hidden', background: '#fff',
+            <div key={album.id} style={{
+              position: 'relative', cursor: 'pointer', overflow: 'hidden', background: '#fff',
               border: '1px solid #e5e7eb', transition: 'box-shadow 0.2s',
             }}
             onMouseOver={e => (e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.08)')}
@@ -211,6 +217,11 @@ export default function AlbumsPage({ initialAlbums }: { boot?: unknown; initialA
                 )}
                 <span style={{ fontSize: '12px', color: '#9ca3af' }}>{album.photo_count} photos</span>
               </div>
+              {/* 整张卡片可点，但真正的按钮是这一层覆盖按钮：
+                  卡片里有 h2 / p，不能塞进 button（button 只收短语内容），
+                  所以用覆盖按钮把「点哪都打开相册」和键盘可达性都保住。 */}
+              <button type="button" onClick={() => openAlbum(album)} aria-label={`打开相册：${album.title}`}
+                style={{ position: 'absolute', inset: 0, zIndex: 2, width: '100%', height: '100%', padding: 0, border: 'none', background: 'transparent', cursor: 'pointer' }} />
             </div>
           ))}
         </div>

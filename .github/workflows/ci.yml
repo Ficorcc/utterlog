@@ -56,6 +56,12 @@ jobs:
       - name: Install Bun app deps
         run: bun install --frozen-lockfile
 
+      - name: Audit dependencies for known vulnerabilities
+        # 之前 CI 里没有任何依赖安全扫描，6 条通告（5 high + 1 moderate）就这么
+        # 留在锁文件里 —— 全部位于构建期链路（babel / tailwind / vite），
+        # 不进生产运行时，但没人提醒就只会越积越多。
+        run: bun audit
+
       - name: Type check application
         run: bun run check
 

@@ -84,8 +84,11 @@ describe('主题首屏预热', () => {
   });
 
   test('两套内置主题都有首屏 chunk 表项', () => {
-    expect(source).toMatch(/Azure:\s*\{\s*Header:/);
-    expect(source).toMatch(/ShanYing:\s*\{\s*Header:/);
+    // Layout 是 Suspense 边界的直接子节点：它没就位，hydration 期间整页白屏。
+    expect(source).toMatch(/Azure:\s*\{\s*Layout:/);
+    expect(source).toMatch(/ShanYing:\s*\{\s*Layout:/);
+    expect(source).toMatch(/Azure:\s*\{[^}]*Header:/);
+    expect(source).toMatch(/ShanYing:\s*\{[^}]*Header:/);
   });
 
   test('首页卡片只在首页预热', () => {

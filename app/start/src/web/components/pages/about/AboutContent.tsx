@@ -1,11 +1,22 @@
 'use client';
 
+import { lazy, Suspense } from 'react';
 import { useThemeContext } from '@/lib/theme-context';
 import SocialLinks from '@/components/blog/SocialLinks';
 import PageTitle from '@/components/blog/PageTitle';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import AboutMusicPlayer from './AboutMusicPlayer';
+
+/**
+ * 关于页的两个重组件都改成按需加载：
+ *
+ * - AboutMarkdown 拖着 react-markdown 整条解析管线（约 154 KB）；
+ * - AboutMusicPlayer 拖着音乐播放器的全局单例（约 145 KB）。
+ *
+ * 两者原来都是静态 import，于是「关于」这一个页面 chunk 就把这两样都背上了
+ * —— 空闲预取把关于页 chunk 拉给每个页面时，等于每页白下 299 KB。
+ * 现在这两样各自独立成 chunk，只有真的渲染到才会下载。
+ */
+const AboutMarkdown = lazy(() => import('./AboutMarkdown'));
+const AboutMusicPlayer = lazy(() => import('./AboutMusicPlayer'));
 
 type AboutProfile = {
   name?: string;
@@ -165,16 +176,9 @@ export default function AboutContent({ goodsItems, musicItems }: { goodsItems?: 
             </div>
             <div className="blog-prose">
               {markdownContent ? (
-                <ReactMarkdown
-                  remarkPlugins={[remarkGfm]}
-                  components={{
-                    a: ({ node: _node, ...props }) => (
-                      <a {...props} target={props.href?.startsWith('http') ? '_blank' : undefined} rel={props.href?.startsWith('http') ? 'noopener noreferrer' : undefined} />
-                    ),
-                  }}
-                >
-                  {markdownContent}
-                </ReactMarkdown>
+                <Suspense fallback={null}>
+                  <AboutMarkdown content={markdownContent} />
+                </Suspense>
               ) : null}
             </div>
           </section>
@@ -273,7 +277,9 @@ export default function AboutContent({ goodsItems, musicItems }: { goodsItems?: 
             <i className="fa-sharp fa-light fa-music" aria-hidden="true" />
             <h3>最近喜欢</h3>
           </div>
-          <AboutMusicPlayer items={musicItems} />
+          <Suspense fallback={null}>
+            <AboutMusicPlayer items={musicItems} />
+          </Suspense>
         </section>
         </div>
       )}

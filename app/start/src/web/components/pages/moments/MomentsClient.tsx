@@ -5,6 +5,7 @@ import { momentsApi, mediaApi, geoApi } from '@/lib/api';
 import { useAuthStore } from '@/lib/store';
 import { useThemeContext } from '@/lib/theme-context';
 import { datePartsInTimeZone } from '@/lib/timezone';
+import { formatRelativeTime } from '@/lib/relative-time';
 import PageTitle from '@/components/blog/PageTitle';
 import Lightbox from '@/components/blog/Lightbox';
 import ResilientImage from '@/components/blog/ResilientImage';
@@ -20,22 +21,6 @@ let momentsPageCache: {
   tags: string[];
   fetchedAt: number;
 } | null = null;
-
-function relativeTime(ts: number) {
-  if (!ts) return '';
-  const now = Date.now();
-  const diff = now - ts * 1000;
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return '刚刚';
-  if (mins < 60) return `${mins} 分钟前`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours} 小时前`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} 天前`;
-  const months = Math.floor(days / 30);
-  if (months < 12) return `${months} 个月前`;
-  return `${Math.floor(months / 12)} 年前`;
-}
 
 function parseImages(m: any): string[] {
   if (!m.images) return [];
@@ -645,7 +630,7 @@ export default function MomentsPage({
                     {/* Text content */}
                     <div style={{ padding: '20px 24px' }}>
                       <div style={{ marginBottom: '12px' }}>
-                        <span style={{ fontSize: '10px', color: 'var(--community-muted, #9e9a93)', letterSpacing: '0.08em' }}>{relativeTime(m.created_at)}</span>
+                        <span suppressHydrationWarning style={{ fontSize: '10px', color: 'var(--community-muted, #9e9a93)', letterSpacing: '0.08em' }}>{formatRelativeTime(m.created_at)}</span>
                       </div>
                       {m.content && (
                         <p style={{
@@ -733,7 +718,7 @@ export default function MomentsPage({
                               <MomentCommentRow
                                 key={c.id}
                                 comment={c}
-                                timeText={relativeTime(Number(c.created_at))}
+                                timeText={formatRelativeTime(Number(c.created_at))}
                                 onReply={(target) => openCommentModal(undefined, Number(m.id), target)}
                               />
                             ))}
@@ -1187,16 +1172,16 @@ export default function MomentsPage({
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11px', color: 'var(--community-muted, #7a7670)' }}>
                 昵称 *
-                <input value={commentForm.author_name} maxLength={30} onChange={(e) => setCommentForm((f) => ({ ...f, author_name: e.target.value }))} placeholder="怎么称呼你" style={{ padding: '8px 10px', fontSize: '13px', border: '1px solid var(--community-border, #dedad4)', borderRadius: '8px', background: 'var(--community-soft, #faf9f6)', color: 'var(--community-text, #2b2a28)', font: 'inherit', outline: 'none' }} />
+                <input value={commentForm.author_name} maxLength={30} onChange={(e) => setCommentForm((f) => ({ ...f, author_name: e.target.value }))} placeholder="怎么称呼你" aria-label="昵称" style={{ padding: '8px 10px', fontSize: '13px', border: '1px solid var(--community-border, #dedad4)', borderRadius: '8px', background: 'var(--community-soft, #faf9f6)', color: 'var(--community-text, #2b2a28)', font: 'inherit', outline: 'none' }} />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11px', color: 'var(--community-muted, #7a7670)' }}>
                 邮箱（不公开）
-                <input value={commentForm.author_email} maxLength={100} onChange={(e) => setCommentForm((f) => ({ ...f, author_email: e.target.value }))} placeholder="选填" style={{ padding: '8px 10px', fontSize: '13px', border: '1px solid var(--community-border, #dedad4)', borderRadius: '8px', background: 'var(--community-soft, #faf9f6)', color: 'var(--community-text, #2b2a28)', font: 'inherit', outline: 'none' }} />
+                <input value={commentForm.author_email} maxLength={100} onChange={(e) => setCommentForm((f) => ({ ...f, author_email: e.target.value }))} placeholder="选填" aria-label="邮箱（不公开）" style={{ padding: '8px 10px', fontSize: '13px', border: '1px solid var(--community-border, #dedad4)', borderRadius: '8px', background: 'var(--community-soft, #faf9f6)', color: 'var(--community-text, #2b2a28)', font: 'inherit', outline: 'none' }} />
               </label>
             </div>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11px', color: 'var(--community-muted, #7a7670)', marginBottom: '10px' }}>
               网站
-              <input value={commentForm.author_url} maxLength={200} onChange={(e) => setCommentForm((f) => ({ ...f, author_url: e.target.value }))} placeholder="https://（选填）" style={{ padding: '8px 10px', fontSize: '13px', border: '1px solid var(--community-border, #dedad4)', borderRadius: '8px', background: 'var(--community-soft, #faf9f6)', color: 'var(--community-text, #2b2a28)', font: 'inherit', outline: 'none' }} />
+              <input value={commentForm.author_url} maxLength={200} onChange={(e) => setCommentForm((f) => ({ ...f, author_url: e.target.value }))} placeholder="https://（选填）" aria-label="网站" style={{ padding: '8px 10px', fontSize: '13px', border: '1px solid var(--community-border, #dedad4)', borderRadius: '8px', background: 'var(--community-soft, #faf9f6)', color: 'var(--community-text, #2b2a28)', font: 'inherit', outline: 'none' }} />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11px', color: 'var(--community-muted, #7a7670)', marginBottom: '6px' }}>
               评论 *

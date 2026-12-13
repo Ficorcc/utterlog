@@ -1,0 +1,14 @@
+[Unit]
+Description=Delete Utterlog backup artifacts that fell out of the retention window
+
+[Service]
+Type=oneshot
+# 主策略是应用侧的「保留最近 N 份」（后台设置 backup_keep，默认 10），
+# 每次产出备份后自己清旧文件。这个定时器只是兜底：备份停掉之后，
+# 没人再产出新备份，旧产物就不会一直堆着。
+#
+# 窗口取 14 天，而不是原脚本的 7 天 —— 7 天比「保留最近 10 份」还短，
+# 每天备份一次的话会把应用还想要的那几份先删掉，等于让两套策略互相打架。
+# 14 天能容下 10 份日备份，还能顺手清掉其它格式的产物
+# （.sql / .gz / .dump 这些原脚本只删 .zip，永远清不掉）。
+ExecStart=/usr/bin/find __BACKUP_DIR__ -maxdepth 1 -type f \( -name 'utterlog-backup-*' -o -name 'db-*' -o -name 'backup-*' \) -mtime +14 -delete

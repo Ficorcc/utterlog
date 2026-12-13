@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from 'react';
 import api from '@/lib/api';
 import PageTitle from '@/components/blog/PageTitle';
+import { formatRelativeTime } from '@/lib/relative-time';
 
 interface FeedItem {
   title: string;
@@ -28,19 +29,9 @@ interface FeedItem {
 
 function timeAgo(val: string | number): string {
   if (!val) return '';
-  const ts = typeof val === 'number' ? val * 1000 : (Number(val) > 1e9 ? Number(val) * 1000 : new Date(val).getTime());
-  if (isNaN(ts)) return String(val);
-  const diff = Date.now() - ts;
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return '刚刚';
-  if (mins < 60) return `${mins} 分钟前`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours} 小时前`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} 天前`;
-  const months = Math.floor(days / 30);
-  if (months < 12) return `${months} 个月前`;
-  return `${Math.floor(months / 12)} 年前`;
+  const text = formatRelativeTime(val);
+  // 解析不了的时间原样显示（跟旧实现一致）
+  return text || String(val);
 }
 
 const rotations = [-2.2, 1.5, -0.8, 2.0, -1.5, 1.2, -1.8, 0.5, -1.0, 2.3, -0.3, 1.8];

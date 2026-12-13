@@ -10,11 +10,12 @@ export const Route = createFileRoute('/api/v1/$resource')({
         const resource = asContentResource(params.resource);
         const query = new URL(request.url).searchParams;
         const session = await authenticateRequest(request).catch(() => null);
+        // 草稿状态与友链邮箱只有管理员能看 —— 「登录过」不等于「管理员」。
         const result = await listContentRecords(resource, {
           page: Number(query.get('page') || 1),
           perPage: Number(query.get('per_page') || query.get('limit') || 20),
           status: query.get('status') || '',
-          authed: Boolean(session),
+          authed: session?.role === 'admin',
         });
         return apiPaginated(result.rows, result.meta);
       } catch (error) {

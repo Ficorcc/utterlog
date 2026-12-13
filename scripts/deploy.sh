@@ -66,6 +66,22 @@ ensure_bun() {
   if [ -n "$BUN_BIN" ] && version_at_least "$($BUN_BIN --version)" 1.4.5; then
     return
   fi
+  # /opt/bun 这类目录**可能正被别的实例用着**：本机同时跑着主站与 blog
+  # 实例时，install 脚本会**原地替换**那个 bun 二进制 —— 正在跑的服务
+  # 脚下的运行时被换掉，没有灰度、没有回滚。
+  # 检测到「别的 systemd 单元正指向这个目录」就拒绝替换。
+  if [ -x /opt/bun/bin/bun ]; then
+    other_users="$(systemctl list-units --type=service --state=running --no-legend --plain 2>/dev/null \
+      | awk '{print $1}' \
+      | while read -r unit; do
+          case "$(systemctl show -p ExecStart --value "$unit" 2>/dev/null || true)" in
+            *"/opt/bun/bin/bun"*) printf '%s\n' "$unit" ;;
+          esac
+        done | grep -v "^${SERVICE}\$" || true)"
+    if [ -n "$other_users" ]; then
+      die "别的服务正用着 /opt/bun/bin/bun（$(echo "$other_users" | tr '\n' ' ')）：原地替换会换掉在跑的运行时。请把 Bun 装到独立目录再切换。"
+    fi
+  fi
   log 'Installing Bun 1.4.5+'
   export BUN_INSTALL=/opt/bun
   curl -fsSL https://bun.sh/install | bash >/dev/null

@@ -18,7 +18,6 @@ const publicRoutes = [
   '/footprints',
   '/games',
   '/guestbook',
-  '/goods',
   '/links',
   '/moments',
   '/movies',

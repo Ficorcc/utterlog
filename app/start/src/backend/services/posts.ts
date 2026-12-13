@@ -2,6 +2,7 @@ import { config, table } from '../config';
 import { sql } from '../db/client';
 import { exec, many, nowUnix, one } from '../db/helpers';
 import { optionValue, saveOption } from '../db/options';
+import type { TransactionSql } from 'postgres';
 import {
   DISPLAY_ID_REMAP_OPTION,
   parseDisplayIdRemap,
@@ -12,6 +13,23 @@ import { sendPostPublishedTelegram } from '../telegram';
 import { sendPostPublishedWechat } from '../wechat';
 import { readResolvedOptionMap } from './options';
 import { publishedWallClockParts } from '../wall-clock';
+
+/**
+ * 能执行 SQL 的对象：全局连接与事务连接都算。
+ *
+ * 事务里的语句必须走同一个连接（tx），走全局连接就等于跑在事务外面 ——
+ * 这正是「取号和写号不在一个事务里」这类问题的根源。
+ */
+type QueryRunner = Pick<TransactionSql, 'unsafe'>;
+
+async function runnerMany<T extends Record<string, unknown>>(runner: QueryRunner, query: string, params: unknown[] = []) {
+  return runner.unsafe<T[]>(query, params as any[]);
+}
+
+async function runnerOne<T extends Record<string, unknown>>(runner: QueryRunner, query: string, params: unknown[] = []) {
+  const rows = await runner.unsafe<T[]>(query, params as any[]);
+  return rows[0] || null;
+}
 
 export class PostServiceError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -125,6 +143,15 @@ async function tableColumns(name: string) {
   return new Set(rows.map((row) => row.column_name));
 }
 
+/** 库里实际存在的表（迁移没跑到的老库会缺表，缺的那张只能跳过）。 */
+async function existingTables(names: string[]) {
+  const rows = await many<{ table_name: string }>(
+    `select table_name from information_schema.tables where table_schema = 'public' and table_name = any($1::text[])`,
+    [names.map((name) => table(name))],
+  ).catch(() => []);
+  return new Set(rows.map((row) => row.table_name));
+}
+
 async function syncPostsSequence() {
   await exec(
     `select setval(pg_get_serial_sequence($1, 'id'), greatest((select coalesce(max(id), 1) from ${table('posts')} where id > 0), 1), true)`,
@@ -132,11 +159,11 @@ async function syncPostsSequence() {
   ).catch(() => {});
 }
 
-async function nextPostId(publicPost: boolean) {
-  const sql = publicPost
+async function nextPostId(runner: QueryRunner, publicPost: boolean) {
+  const query = publicPost
     ? `select (coalesce(max(id), 0) + 1)::text as id from ${table('posts')} where id > 0`
     : `select (coalesce(min(id), 0) - 1)::text as id from ${table('posts')} where id < 0`;
-  const row = await one<{ id: string }>(sql);
+  const row = await runnerOne<{ id: string }>(runner, query);
   return Number(row?.id || (publicPost ? 1 : -1));
 }
 
@@ -256,13 +283,19 @@ function postColumnPlaceholder(key: string, value: unknown, index: number) {
 export async function assignNextDisplayId(postId: number) {
   return sql.begin(async (tx) => {
     await tx.unsafe(`select pg_advisory_xact_lock(hashtext($1))`, ['utterlog:post-id']);
-    const rows = await tx.unsafe<{ id: string }[]>(
-      `select (coalesce(max(display_id), 0) + 1)::text as id from ${table('posts')} where display_id > 0`,
-    );
-    const next = Number(rows[0]?.id || 1);
+    const next = await nextDisplayId(tx);
     await tx.unsafe(`update ${table('posts')} set display_id = $1 where id = $2`, [next, postId]);
     return next;
   });
+}
+
+/** 当前最大编号 + 1（调用方必须已经持有 utterlog:post-id 这把锁）。 */
+async function nextDisplayId(runner: QueryRunner) {
+  const rows = await runnerMany<{ id: string }>(
+    runner,
+    `select (coalesce(max(display_id), 0) + 1)::text as id from ${table('posts')} where display_id > 0`,
+  );
+  return Number(rows[0]?.id || 1);
 }
 
 async function createPostRecord(body: Record<string, unknown>, userId: number) {
@@ -271,11 +304,9 @@ async function createPostRecord(body: Record<string, unknown>, userId: number) {
   const type = String(body.type || 'post');
   const status = String(body.status || 'draft');
   const publicPost = type === 'post' && status === 'publish';
-  await exec(`select pg_advisory_xact_lock(hashtext($1))`, ['utterlog:post-id']).catch(() => {});
-  const id = await nextPostId(publicPost);
   const data: Record<string, unknown> = {
     ...body,
-    id,
+    id: 0,
     // 编号接着往下编，不跟主键走。
     display_id: 0,
     type,
@@ -287,15 +318,24 @@ async function createPostRecord(body: Record<string, unknown>, userId: number) {
   const entries = postColumnEntries(columns, data, true);
   const names = entries.map(([key]) => key);
   const values = entries.map(([key, value]) => key === 'meta' ? normalizeJsonbValue(value) : value ?? null);
-  await exec(
-    `insert into ${table('posts')} (${names.join(', ')}) values (${entries.map(([key, value], index) => postColumnPlaceholder(key, value, index)).join(', ')})`,
-    values,
-  );
-  if (publicPost) {
-    // 编号接在当前最大编号后面 —— 前面已发布文章的编号和链接一律不动。
-    await assignNextDisplayId(id);
-    await syncPostsSequence();
-  }
+  // 取号、写号、分配编号必须在同一个事务里：advisory xact lock 在 autocommit
+  // 下语句一结束就释放，锁等于没加，并发发文章会算出同一个主键。
+  const id = await sql.begin(async (tx) => {
+    await tx.unsafe(`select pg_advisory_xact_lock(hashtext($1))`, ['utterlog:post-id']);
+    const nextId = await nextPostId(tx, publicPost);
+    const rowValues = values.map((value, index) => (names[index] === 'id' ? nextId : value));
+    await tx.unsafe(
+      `insert into ${table('posts')} (${names.join(', ')}) values (${entries.map(([key, value], index) => postColumnPlaceholder(key, value, index)).join(', ')})`,
+      rowValues,
+    );
+    if (publicPost) {
+      // 编号接在当前最大编号后面 —— 前面已发布文章的编号和链接一律不动。
+      const displayId = await nextDisplayId(tx);
+      await tx.unsafe(`update ${table('posts')} set display_id = $1 where id = $2`, [displayId, nextId]);
+    }
+    return nextId;
+  });
+  if (publicPost) await syncPostsSequence();
   return id;
 }
 
@@ -322,13 +362,10 @@ async function updatePostRecord(postId: number, body: Record<string, unknown>) {
   }
   if (postId < 0 && finalType === 'post' && finalStatus === 'publish') {
     const columns = await tableColumns('posts');
-    await exec(`select pg_advisory_xact_lock(hashtext($1))`, ['utterlog:post-id']).catch(() => {});
-    const newId = await nextPostId(true);
-    await exec(`update ${table('posts')} set slug = $1 where id = $2`, [`__draft_released_${Math.abs(postId)}_${Date.now()}`, postId]).catch(() => {});
     const data: Record<string, unknown> = {
       ...existing,
       ...body,
-      id: newId,
+      id: 0,
       // 编号同样接在当前最大编号后面。
       display_id: 0,
       type: finalType,
@@ -338,15 +375,31 @@ async function updatePostRecord(postId: number, body: Record<string, unknown>) {
     const entries = postColumnEntries(columns, data, true);
     const names = entries.map(([key]) => key);
     const values = entries.map(([key, value]) => key === 'meta' ? normalizeJsonbValue(value) : value ?? null);
-    await exec(
-      `insert into ${table('posts')} (${names.join(', ')}) values (${entries.map(([key, value], index) => postColumnPlaceholder(key, value, index)).join(', ')})`,
-      values,
-    );
-    for (const relTable of ['relationships', 'post_footprints', 'post_meta', 'comments']) {
-      await exec(`update ${table(relTable)} set post_id = $1 where post_id = $2`, [newId, postId]).catch(() => {});
-    }
-    await exec(`delete from ${table('posts')} where id = $1`, [postId]);
-    await assignNextDisplayId(newId);
+    // 关联表里可能没有的表（老库迁移没跑全）只能跳过，不能让发布整条失败。
+    const relationTables = ['relationships', 'post_footprints', 'post_meta', 'comments'];
+    const presentRelations = await existingTables(relationTables);
+    // 草稿转发布是「取号 → 改 slug → 插新行 → 改关联 → 删旧行 → 分配编号」，
+    // 分成几条独立语句做的话，任一步失败都会留下重复文章或孤儿关系。
+    // 整段放进同一个事务：要么全成，要么全不成。
+    const newId = await sql.begin(async (tx) => {
+      await tx.unsafe(`select pg_advisory_xact_lock(hashtext($1))`, ['utterlog:post-id']);
+      const nextId = await nextPostId(tx, true);
+      await tx.unsafe(`update ${table('posts')} set slug = $1 where id = $2`, [`__draft_released_${Math.abs(postId)}_${Date.now()}`, postId]);
+      const rowValues = values.map((value, index) => (names[index] === 'id' ? nextId : value));
+      await tx.unsafe(
+        `insert into ${table('posts')} (${names.join(', ')}) values (${entries.map(([key, value], index) => postColumnPlaceholder(key, value, index)).join(', ')})`,
+        rowValues,
+      );
+      for (const relTable of relationTables) {
+        if (!presentRelations.has(table(relTable))) continue;
+        // 这里不吞错：关联没搬过去就等于文章分类丢了，必须让整件事回滚。
+        await tx.unsafe(`update ${table(relTable)} set post_id = $1 where post_id = $2`, [nextId, postId]);
+      }
+      await tx.unsafe(`delete from ${table('posts')} where id = $1`, [postId]);
+      const displayId = await nextDisplayId(tx);
+      await tx.unsafe(`update ${table('posts')} set display_id = $1 where id = $2`, [displayId, nextId]);
+      return nextId;
+    });
     await syncPostsSequence();
     return newId;
   }
@@ -355,11 +408,12 @@ async function updatePostRecord(postId: number, body: Record<string, unknown>) {
   return postId;
 }
 
-async function ensureMeta(type: 'category' | 'tag', name: string) {
+async function ensureMetaIn(runner: QueryRunner, type: 'category' | 'tag', name: string) {
   const cleanName = name.trim();
   if (!cleanName) return 0;
   const now = nowUnix();
-  const rows = await many<{ id: number }>(
+  const rows = await runnerMany<{ id: number }>(
+    runner,
     `insert into ${table('metas')} (name, slug, type, count, created_at, updated_at)
      values ($1,$2,$3,0,$4,$4)
      on conflict (slug, type) do update set name = excluded.name, updated_at = excluded.updated_at
@@ -369,18 +423,20 @@ async function ensureMeta(type: 'category' | 'tag', name: string) {
   return rows[0]?.id || 0;
 }
 
-async function defaultCategoryId() {
+async function defaultCategoryId(runner: QueryRunner) {
   const slug = String(await optionValue('default_category', '') || '').trim();
   if (slug) {
-    const configured = await one<{ id: number }>(
+    const configured = await runnerOne<{ id: number }>(
+      runner,
       `select id from ${table('metas')} where slug = $1 and type = 'category' limit 1`, [slug],
     ).catch(() => null);
     if (configured?.id) return Number(configured.id);
   }
-  const existing = await one<{ id: number }>(
+  const existing = await runnerOne<{ id: number }>(
+    runner,
     `select id from ${table('metas')} where type = 'category' order by id asc limit 1`,
   ).catch(() => null);
-  return existing?.id ? Number(existing.id) : ensureMeta('category', '日常');
+  return existing?.id ? Number(existing.id) : ensureMetaIn(runner, 'category', '日常');
 }
 
 async function refreshMetaCounts() {
@@ -394,41 +450,46 @@ async function savePostRelationships(postId: number, body: Record<string, unknow
   const hasCategories = Object.prototype.hasOwnProperty.call(body, 'category_ids');
   const hasTags = Object.prototype.hasOwnProperty.call(body, 'tag_names');
   if (!hasCategories && !hasTags) return;
-  const existing = await many<{ id: number; type: string }>(
-    `select m.id, m.type from ${table('relationships')} r join ${table('metas')} m on m.id = r.meta_id
-     where r.post_id = $1 and m.type in ('category', 'tag')`, [postId],
-  ).catch(() => []);
-  await exec(
-    `delete from ${table('relationships')} where post_id = $1 and meta_id in (select id from ${table('metas')} where type in ('category', 'tag'))`,
-    [postId],
-  );
-  const metaIds = new Set<number>();
-  if (hasCategories && Array.isArray(body.category_ids)) {
-    for (const raw of body.category_ids) {
-      const id = Number(raw);
-      if (Number.isFinite(id) && id > 0) metaIds.add(id);
+  // 「先删后插」必须在一个事务里：分成两条语句的话，中途失败文章的分类
+  // 就被清空了，而且没有任何报错。
+  await sql.begin(async (tx) => {
+    const existing = await runnerMany<{ id: number; type: string }>(
+      tx,
+      `select m.id, m.type from ${table('relationships')} r join ${table('metas')} m on m.id = r.meta_id
+       where r.post_id = $1 and m.type in ('category', 'tag')`, [postId],
+    ).catch(() => []);
+    await tx.unsafe(
+      `delete from ${table('relationships')} where post_id = $1 and meta_id in (select id from ${table('metas')} where type in ('category', 'tag'))`,
+      [postId],
+    );
+    const metaIds = new Set<number>();
+    if (hasCategories && Array.isArray(body.category_ids)) {
+      for (const raw of body.category_ids) {
+        const id = Number(raw);
+        if (Number.isFinite(id) && id > 0) metaIds.add(id);
+      }
+    } else {
+      for (const meta of existing) if (meta.type === 'category') metaIds.add(Number(meta.id));
     }
-  } else {
-    for (const meta of existing) if (meta.type === 'category') metaIds.add(Number(meta.id));
-  }
-  if (![...metaIds].some((id) => id > 0)) {
-    const fallback = await defaultCategoryId();
-    if (fallback) metaIds.add(fallback);
-  }
-  if (hasTags && Array.isArray(body.tag_names)) {
-    for (const raw of body.tag_names) {
-      const id = await ensureMeta('tag', String(raw || ''));
-      if (id) metaIds.add(id);
+    if (![...metaIds].some((id) => id > 0)) {
+      const fallback = await defaultCategoryId(tx);
+      if (fallback) metaIds.add(fallback);
     }
-  } else {
-    for (const meta of existing) if (meta.type === 'tag') metaIds.add(Number(meta.id));
-  }
-  for (const metaId of metaIds) {
-    await exec(
-      `insert into ${table('relationships')} (post_id, meta_id, created_at) values ($1,$2,$3) on conflict do nothing`,
-      [postId, metaId, nowUnix()],
-    ).catch(() => {});
-  }
+    if (hasTags && Array.isArray(body.tag_names)) {
+      for (const raw of body.tag_names) {
+        const id = await ensureMetaIn(tx, 'tag', String(raw || ''));
+        if (id) metaIds.add(id);
+      }
+    } else {
+      for (const meta of existing) if (meta.type === 'tag') metaIds.add(Number(meta.id));
+    }
+    for (const metaId of metaIds) {
+      await tx.unsafe(
+        `insert into ${table('relationships')} (post_id, meta_id, created_at) values ($1,$2,$3) on conflict do nothing`,
+        [postId, metaId, nowUnix()],
+      );
+    }
+  });
   await refreshMetaCounts();
 }
 
@@ -621,10 +682,17 @@ export async function deletePost(id: number) {
   const footprintPlaces = await many<{ place_id: number }>(
     `select coalesce(place_id,0) as place_id from ${table('post_footprints')} where post_id = $1`, [id],
   ).catch(() => []);
-  for (const relation of ['relationships', 'comments', 'post_episodes', 'post_footprints']) {
-    await exec(`delete from ${table(relation)} where post_id = $1`, [id]).catch(() => {});
-  }
-  await exec(`delete from ${table('posts')} where id = $1`, [id]);
+  const relations = ['relationships', 'comments', 'post_episodes', 'post_footprints'];
+  const presentRelations = await existingTables(relations);
+  // 关联表 + 主表必须一起删：分成 5 条语句删的话，中途失败会留下孤儿关系，
+  // 或者文章删不掉、关联还挂着。
+  await sql.begin(async (tx) => {
+    for (const relation of relations) {
+      if (!presentRelations.has(table(relation))) continue;
+      await tx.unsafe(`delete from ${table(relation)} where post_id = $1`, [id]);
+    }
+    await tx.unsafe(`delete from ${table('posts')} where id = $1`, [id]);
+  });
   await refreshMetaCounts();
   for (const row of footprintPlaces) await refreshFootprintVisitCount(Number(row.place_id || 0));
 }

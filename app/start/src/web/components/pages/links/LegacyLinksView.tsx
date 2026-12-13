@@ -15,6 +15,7 @@ import { siteFaviconUrl } from '@/lib/site-favicon';
 import { safeHttpUrl, safeImageUrl } from '@shared/safe-url';
 import { applyImageFallback } from '@/lib/image-fallback';
 import { datePartsInTimeZone } from '@/lib/timezone';
+import { formatAbsoluteDate } from '@/lib/relative-time';
 import { useThemeContext } from '@/lib/theme-context';
 
 interface Link {
@@ -65,7 +66,7 @@ function formatLastPost(at: number | undefined, timeZone: string) {
   if (days === 1) return '昨天';
   if (days < 30) return `${days} 天前`;
   const { year, month, day } = datePartsInTimeZone(ts * 1000, timeZone);
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return formatAbsoluteDate(year, month, day);
 }
 
 type LinkGroupStyle = 'card' | 'compact';
@@ -288,6 +289,11 @@ export default function LegacyLinksView({ initialLinks, initialOptions }: { init
                           src={avatar}
                           alt=""
                           className="friend-link-logo"
+                          // 行内友链的站点图标统一按 32×32 渲染（CSS 里
+                          // .friend-link-row .friend-link-logo 就是这个尺寸），
+                          // 把尺寸写进属性，图片进场前位置就定了。
+                          width={32}
+                          height={32}
                           // 不加 lazy 的话 React 19 会把这些 eager 图片提升成 head 里的
                           // <link rel="preload">，36 条友链就是 36 条 —— 首屏只看得到
                           // 七八条，其余全在抢带宽。

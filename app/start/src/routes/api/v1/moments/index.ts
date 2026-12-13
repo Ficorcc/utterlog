@@ -15,9 +15,11 @@ export const Route = createFileRoute('/api/v1/moments/')({
     GET: async ({ request }) => {
       const query = new URL(request.url).searchParams;
       const session = await authenticateRequest(request).catch(() => null);
+      // 非公开的说说只有管理员能看 —— 「登录过」不等于「管理员」。
+      const isAdmin = session?.role === 'admin';
       const page = Math.max(1, Number(query.get('page') || 1) || 1);
       const perPage = Math.min(500, Math.max(1, Number(query.get('per_page') || 20) || 20));
-      const result = await listMoments({ page, perPage, authed: Boolean(session), visibility: query.get('visibility') || '', likeVisitor: likeVisitor(request) });
+      const result = await listMoments({ page, perPage, authed: isAdmin, visibility: query.get('visibility') || '', likeVisitor: likeVisitor(request) });
       return apiPaginated(result.data.moments, result.meta);
     },
     POST: ({ request }) => withAdmin(request, async (session) => {

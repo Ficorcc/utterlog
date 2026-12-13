@@ -13,9 +13,11 @@ export const Route = createFileRoute('/api/v1/posts')({
   server: { handlers: { GET: async ({ request }) => {
     const query = new URL(request.url).searchParams;
     const session = await authenticateRequest(request).catch(() => null);
+    // 只有管理员能看草稿 —— 「登录过」不等于「管理员」。
+    const isAdmin = session?.role === 'admin';
     const result = await listPosts({
       page: positive(query.get('page'), 1), perPage: positive(query.get('per_page') || query.get('limit'), 20),
-      status: session ? query.get('status') || '' : 'publish', authed: Boolean(session),
+      status: isAdmin ? query.get('status') || '' : 'publish', authed: isAdmin,
       type: query.get('type') || 'post', search: query.get('search') || '', category: query.get('category') || '',
       categoryId: positive(query.get('category_id'), 0), tag: query.get('tag') || '', tagId: positive(query.get('tag_id'), 0),
       videoType: query.get('video_type') || '', region: query.get('region') || '', year: query.get('year') || '',

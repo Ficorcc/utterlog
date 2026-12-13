@@ -1811,9 +1811,20 @@ export async function syncRollbackPayload(platformValue: unknown, value: unknown
   return { rolled_back: true, site_uuid: site.site_uuid, rows_removed: rowsRemoved };
 }
 
-export async function syncJobStatusPayload(platformValue: unknown, jobId: unknown) {
-  requireSyncPlatform(platformValue);
-  const row = await one<Record<string, unknown>>(`select * from ${table('sync_jobs')} where job_id = $1`, [String(jobId || '')]).catch(() => null);
+export async function syncJobStatusPayload(platformValue: unknown, jobId: unknown, auth: unknown) {
+  const platform = requireSyncPlatform(platformValue);
+  // 轮询 job 状态以前是「拿到 job_id 就能看」，任何人都能读走源站清单、counts
+  // 和 error_message。这里跟同一批写接口一样：先验 site_uuid + token，
+  // 再确认这个 job 属于该同步站点，验不过什么都不返回。
+  const site = await authenticatedSyncSite(syncRequestBody(auth), platform);
+  const job = await one<{ site_uuid: string }>(
+    `select site_uuid from ${table('sync_jobs')} where job_id = $1`, [String(jobId || '')],
+  ).catch(() => null);
+  if (!job) throw new ImportSyncServiceError(404, 'NOT_FOUND', 'job 不存在');
+  if (job.site_uuid !== site.site_uuid) throw new ImportSyncServiceError(403, 'FORBIDDEN', 'job 不属于当前同步站点');
+  const row = await one<Record<string, unknown>>(
+    `select * from ${table('sync_jobs')} where job_id = $1`, [String(jobId || '')],
+  ).catch(() => null);
   if (!row) throw new ImportSyncServiceError(404, 'NOT_FOUND', 'job 不存在');
   return row;
 }

@@ -15,6 +15,7 @@ import LoadingBars from '@/components/blog/LoadingBars';
 import { getCategoryIcon } from './constants';
 import { useScrollReveal } from '@/lib/use-scroll-reveal';
 import { useLazyVisible } from '@/lib/use-lazy-visible';
+import { formatRelativeTime } from '@/lib/relative-time';
 
 const API = '/api/v1';
 
@@ -303,8 +304,11 @@ export default function HomePage({ posts, page, totalPages, latestMoment: server
               <div className="azure-moment-ticker">
                 <i className="fa-brands fa-twitter" aria-hidden="true" />
                 <a href="/moments" className="azure-moment-text">{latestMoment.content}</a>
-                <span className="azure-moment-time">
-                  {(() => { const diff = (Date.now() - (typeof latestMoment.created_at === 'number' ? latestMoment.created_at * 1000 : new Date(latestMoment.created_at).getTime())) / 1000; if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前'; if (diff < 86400) return Math.floor(diff / 3600) + ' 小时前'; return Math.floor(diff / 86400) + ' 天前'; })()}
+                {/* 相对时间是「渲染那一刻」算的，SSR 与客户端水合差几秒就可能跨桶
+                    （「59 分钟前」→「1 小时前」）。这类文本用 suppressHydrationWarning
+                    让 React 跳过比对，避免整棵树被判成水合失败。 */}
+                <span className="azure-moment-time" suppressHydrationWarning>
+                  {formatRelativeTime(latestMoment.created_at, Date.now(), { underMinute: 'zero', foldAfterDays: 0 })}
                 </span>
               </div>
             )}

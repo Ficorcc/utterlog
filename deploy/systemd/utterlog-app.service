@@ -1,7 +1,10 @@
 [Unit]
 Description=Utterlog Bun application
 Wants=network-online.target
-After=network-online.target postgresql.service
+# docker.service：生产的 PostgreSQL 跑在容器里；postgresql.service：自建安装时
+# 数据库是本机服务。两者都写上：After 指向一个不存在的单元不会让服务起不来，
+# 存在的那个才会真正决定顺序。
+After=network-online.target docker.service postgresql.service
 
 [Service]
 Type=simple
@@ -20,6 +23,28 @@ RestartSec=3
 TimeoutStopSec=30
 KillSignal=SIGTERM
 UMask=0027
+
+# ── 加固 ────────────────────────────────────────────────────────────
+# 之前这个单元一条加固指令都没有（systemctl show 实测 NoNewPrivileges=no、
+# ProtectSystem=no、PrivateTmp=no、ReadWritePaths= 为空、MemoryMax=infinity、
+# TasksMax=9506），进程能写整个发布目录（含 node_modules 与 .git）。
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+# full = /usr、/boot、/etc 只读。/opt 仍可写 —— 上传、内容、备份目录都在那边。
+ProtectSystem=full
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# 备份会在进程内拼 zip（峰值几百 MB），上限留 2G，别让它把整个服务挤爆。
+MemoryMax=2G
+TasksMax=512
 
 [Install]
 WantedBy=multi-user.target

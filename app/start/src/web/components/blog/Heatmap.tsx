@@ -1,5 +1,6 @@
 'use client';
 
+import { useMemo } from 'react';
 import { datePartsInTimeZone, isValidTimeZone } from '@/lib/timezone';
 
 interface HeatmapProps {
@@ -32,42 +33,50 @@ export default function Heatmap({ data, timeZone }: HeatmapProps) {
   // "今天 / 起始日" 都按 site_timezone 切日 —— 否则用户在 +08 看到的
   // 最右一格可能是 UTC 今天（=站点昨天），跟后端 ul_stats_global 的
   // site-tz 日活分桶对不上，文章发布也是同样。
-  const todayYmd = ymdInTz(new Date(), tz);
-  const today = parseSiteDate(todayYmd);
-  const startYmd = (() => {
-    const d = parseSiteDate(todayYmd);
-    d.setUTCDate(d.getUTCDate() - 364);
-    return ymdInTz(d, 'UTC'); // already at UTC midnight after step
-  })();
-  const start = parseSiteDate(startYmd);
-  // 让起始格回到周日（默认 GitHub 风格）
-  start.setUTCDate(start.getUTCDate() - start.getUTCDay());
+  //
+  // 整张网格（53 周 × 7 天 = 371 格）只在 data / tz 变化时重算一次：
+  // 每次渲染都重建这个数组，光是 ymdInTz 里的日期换算就够把一帧吃掉，
+  // 父组件随便 setState 一次都会重演一遍。
+  const { weeks, monthLabels, today } = useMemo(() => {
+    const todayYmd = ymdInTz(new Date(), tz);
+    const todayDate = parseSiteDate(todayYmd);
+    const startYmd = (() => {
+      const d = parseSiteDate(todayYmd);
+      d.setUTCDate(d.getUTCDate() - 364);
+      return ymdInTz(d, 'UTC'); // already at UTC midnight after step
+    })();
+    const startDate = parseSiteDate(startYmd);
+    // 让起始格回到周日（默认 GitHub 风格）
+    startDate.setUTCDate(startDate.getUTCDate() - startDate.getUTCDay());
 
-  const countMap = new Map<string, number>();
-  for (const d of data) countMap.set(d.date, d.count);
+    const countMap = new Map<string, number>();
+    for (const d of data) countMap.set(d.date, d.count);
 
-  const weeks: { date: Date; count: number; dateStr: string }[][] = [];
-  const current = new Date(start);
-  while (current <= today || weeks.length < 53) {
-    const week: { date: Date; count: number; dateStr: string }[] = [];
-    for (let d = 0; d < 7; d++) {
-      const dateStr = ymdInTz(current, 'UTC');
-      week.push({ date: new Date(current), count: countMap.get(dateStr) || 0, dateStr });
-      current.setUTCDate(current.getUTCDate() + 1);
+    const built: { date: Date; count: number; dateStr: string }[][] = [];
+    const current = new Date(startDate);
+    while (current <= todayDate || built.length < 53) {
+      const week: { date: Date; count: number; dateStr: string }[] = [];
+      for (let d = 0; d < 7; d++) {
+        const dateStr = ymdInTz(current, 'UTC');
+        week.push({ date: new Date(current), count: countMap.get(dateStr) || 0, dateStr });
+        current.setUTCDate(current.getUTCDate() + 1);
+      }
+      built.push(week);
+      if (current > todayDate && built.length >= 53) break;
     }
-    weeks.push(week);
-    if (current > today && weeks.length >= 53) break;
-  }
 
-  const monthLabels: { label: string; col: number }[] = [];
-  let lastMonth = -1;
-  weeks.forEach((week, i) => {
-    const month = week[0].date.getUTCMonth();
-    if (month !== lastMonth) {
-      monthLabels.push({ label: `${month + 1}月`, col: i });
-      lastMonth = month;
-    }
-  });
+    const labels: { label: string; col: number }[] = [];
+    let lastMonth = -1;
+    built.forEach((week, i) => {
+      const month = week[0].date.getUTCMonth();
+      if (month !== lastMonth) {
+        labels.push({ label: `${month + 1}月`, col: i });
+        lastMonth = month;
+      }
+    });
+
+    return { weeks: built, monthLabels: labels, today: todayDate };
+  }, [data, tz]);
 
   const getColor = (count: number) => {
     if (count === 0) return GITHUB_GREENS[0];

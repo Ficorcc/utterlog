@@ -234,6 +234,11 @@ export default function ShanYingLinksView({
                         alt=""
                         loading="lazy"
                         decoding="async"
+                        // 站点图标统一按 32×32 渲染（CSS 里 .sy-link-avatar
+                        // 就是这个尺寸），把尺寸写进属性，图片进场前位置就定了，
+                        // 不会把整排友链顶一下。
+                        width={32}
+                        height={32}
                         onError={(event) => { applyImageFallback(event.currentTarget, link.icon_url || ''); }}
                       />
                     ) : null}
@@ -264,8 +269,12 @@ export default function ShanYingLinksView({
       ))}
 
       {showProfile && (
-        <div className="sy-link-modal-backdrop" onClick={() => setShowProfile(false)}>
-          <div className="sy-link-modal sy-link-profile-modal" role="dialog" aria-modal="true" aria-labelledby="sy-link-profile-title" onClick={(event) => event.stopPropagation()}>
+        <div className="sy-link-modal-backdrop">
+          {/* 点背景关闭：原来整块遮罩 div 挂 onClick，键盘用户触发不了。
+              背景单独是一层真正的 button（覆盖整屏、垫在弹窗下面）。 */}
+          <button type="button" aria-label="关闭站点资料" onClick={() => setShowProfile(false)}
+            style={{ position: 'absolute', inset: 0, zIndex: 0, width: '100%', height: '100%', padding: 0, border: 'none', background: 'transparent', cursor: 'default' }} />
+          <div className="sy-link-modal sy-link-profile-modal" role="dialog" aria-modal="true" aria-labelledby="sy-link-profile-title" style={{ position: 'relative', zIndex: 1 }}>
             <header>
               <h2 id="sy-link-profile-title">我的站点资料</h2>
               <div className="sy-link-profile-actions">
@@ -277,6 +286,9 @@ export default function ShanYingLinksView({
               <img
                 src={avatarUrl || (siteUrl ? siteFaviconUrl(siteUrl) : '')}
                 alt=""
+                // 资料卡头像固定 72×72（见 .sy-link-profile-hero > img）
+                width={72}
+                height={72}
                 onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }}
               />
               <div>
@@ -299,8 +311,12 @@ export default function ShanYingLinksView({
       )}
 
       {showApply && (
-        <div className="sy-link-modal-backdrop" onClick={() => !applying && setShowApply(false)}>
-          <div className="sy-link-modal" role="dialog" aria-modal="true" aria-labelledby="sy-link-modal-title" onClick={(event) => event.stopPropagation()}>
+        <div className="sy-link-modal-backdrop">
+          {/* 点背景关闭：原来整块遮罩 div 挂 onClick，键盘用户触发不了。
+              背景单独是一层真正的 button（覆盖整屏、垫在弹窗下面）。 */}
+          <button type="button" aria-label="关闭申请弹窗" onClick={() => !applying && setShowApply(false)}
+            style={{ position: 'absolute', inset: 0, zIndex: 0, width: '100%', height: '100%', padding: 0, border: 'none', background: 'transparent', cursor: 'default' }} />
+          <div className="sy-link-modal" role="dialog" aria-modal="true" aria-labelledby="sy-link-modal-title" style={{ position: 'relative', zIndex: 1 }}>
             <header>
               <div><p>LET’S CONNECT</p><h2 id="sy-link-modal-title">让我们成为邻居</h2></div>
               <button type="button" aria-label="关闭" onClick={() => !applying && setShowApply(false)}><i className="fa-regular fa-xmark" /></button>

@@ -59,12 +59,13 @@ export function startDocumentLinks(ctx: ThemeContextData | null | undefined): Do
   ];
   if (ctx?.theme.name !== 'ShanYing') return links;
 
-  // ShanYing uses system UI text, Alimama headings and Noto article text.
-  // Let FontAwesome request only the families actually rendered on each page;
-  // preloading all four families competes with the hero and hydration scripts.
+  // ShanYing uses system UI text, Alimama headings and Noto article text, so
+  // the four Latin webfont stylesheets below are dead weight here. But the
+  // FontAwesome woff2 preloads must stay: the icon families are all rendered
+  // on the first screen (solid / regular / brands / light), and FontAwesome
+  // ships font-display:block — without the preload the glyphs stay invisible
+  // until the font lands, which is the blank-square window the preload
+  // exists to prevent.
   const unusedFonts = new Set(['luo.css', 'fugaz-one.css', 'ubuntu.css', 'google-sans-code.css']);
-  return links.filter((link) =>
-    !(link.rel === 'preload' && link.as === 'font')
-    && !unusedFonts.has(link.href.split('/').pop() || ''),
-  );
+  return links.filter((link) => !unusedFonts.has(link.href.split('/').pop() || ''));
 }

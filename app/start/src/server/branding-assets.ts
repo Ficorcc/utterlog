@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from '@backend/config';
 import { optionValue } from '@backend/db/options';
-import { FAVICON_PNG_ASSETS } from '@backend/media/favicon';
+import { FAVICON_PNG_ASSETS, renderBrandingPng } from '@backend/media/favicon';
 import { brandingExts } from '@backend/media/storage';
 import { runtimePaths } from '@backend/paths';
 import { fileResponse } from '@backend/static/response';
@@ -55,6 +55,30 @@ async function siteManifestResponse(request: Request): Promise<Response> {
     : new Response(body, { headers });
 }
 
+/**
+ * 站点当前的图标源文件（磁盘路径）。
+ *
+ * 后台的「站点标识」里上传的 favicon / logo 落在 uploads 目录里，
+ * 与 branding 那套固定文件名是两回事。固定文件名这套（apple-touch-icon
+ * 之类）只有走过「上传 favicon」流程才会有 —— 站点标识那套没有，
+ * 于是 /apple-touch-icon.png 404，每个页面都白发一次请求。
+ */
+async function siteBrandSource(): Promise<string | null> {
+  const stored = [
+    await optionValue('site_favicon', '').catch(() => ''),
+    await optionValue('site_logo', '').catch(() => ''),
+  ];
+  for (const value of stored) {
+    const url = (value || '').trim();
+    if (!url.startsWith('/uploads/')) continue;
+    const relative = url.slice('/uploads/'.length);
+    if (!relative || relative.includes('..')) continue;
+    const path = join(config.uploadDir, relative);
+    if (existsSync(path)) return path;
+  }
+  return null;
+}
+
 /** Serve top-level branding files before the file-router's dotted dynamic routes. */
 export async function brandingAssetResponse(request: Request): Promise<Response | null> {
   if (!['GET', 'HEAD'].includes(request.method.toUpperCase())) return null;
@@ -85,6 +109,27 @@ export async function brandingAssetResponse(request: Request): Promise<Response 
     return request.method.toUpperCase() === 'HEAD'
       ? new Response(null, { status: response.status, headers: response.headers })
       : response;
+  }
+
+  // 固定名图标不存在时，用站点标识现生成一份（见 siteBrandSource 的说明）
+  const pngAsset = FAVICON_PNG_ASSETS.find((item) => item.name === `${asset}.${ext}`);
+  if (pngAsset) {
+    const source = await siteBrandSource();
+    if (source) {
+      const generated = await renderBrandingPng(
+        join(config.uploadDir, 'branding', pngAsset.name),
+        source,
+        pngAsset.size,
+      );
+      if (generated) {
+        const response = await fileResponse(generated, acceptEncoding);
+        if (response) {
+          return request.method.toUpperCase() === 'HEAD'
+            ? new Response(null, { status: response.status, headers: response.headers })
+            : response;
+        }
+      }
+    }
   }
   return null;
 }

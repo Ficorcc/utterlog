@@ -137,7 +137,7 @@ export default function MusicPage({ initialItems }: { boot?: unknown; initialIte
 
   const recordRef = useRef<HTMLDivElement>(null);
   const lyricsRef = useRef<HTMLDivElement>(null);
-  const progressBarRef = useRef<HTMLDivElement>(null);
+  const progressBarRef = useRef<HTMLButtonElement>(null);
   const volumeBarRef = useRef<HTMLDivElement>(null);
   const volumeTimer = useRef<number>(0);
 
@@ -194,11 +194,11 @@ export default function MusicPage({ initialItems }: { boot?: unknown; initialIte
     };
   }, [isDragging]);
 
-  const onBarClick = (e: React.MouseEvent<HTMLDivElement>) => {
+  const onBarClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     p.seek(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)));
   };
-  const onDragStart = (e: React.MouseEvent<HTMLDivElement>) => {
+  const onDragStart = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault(); setIsDragging(true);
     if (progressBarRef.current) {
       const rect = progressBarRef.current.getBoundingClientRect();
@@ -389,9 +389,11 @@ export default function MusicPage({ initialItems }: { boot?: unknown; initialIte
             {/* 歌词 */}
             <div ref={lyricsRef} style={{ overflow: 'hidden', margin: '32px 0', height: isMobile ? M_LRC_H : D_LRC_H }}>
               {p.lrc.length > 0 ? p.lrc.map((line, i) => (
-                <div key={i} className="lyric-line" onClick={() => onLyricClick(line.time)}
+                <button key={i} type="button" className="lyric-line" onClick={() => onLyricClick(line.time)}
                   style={{
                     display: 'flex', alignItems: 'center', cursor: 'pointer',
+                    width: '100%', padding: 0, border: 'none', background: 'transparent', textAlign: 'left',
+                    fontFamily: 'inherit',
                     height: isMobile ? M_LINE_H : D_LINE_H,
                     color: i === p.lrcIdx ? t.lrcActive : t.lrcInactive,
                     fontSize: i === p.lrcIdx ? '1.25rem' : undefined,
@@ -400,7 +402,7 @@ export default function MusicPage({ initialItems }: { boot?: unknown; initialIte
                     transition: 'all 0.3s',
                   }}
                   aria-label={`跳转到歌词：${line.text}`}
-                >{line.text || '···'}</div>
+                >{line.text || '···'}</button>
               )) : (
                 <div style={{ color: t.textDim, textAlign: 'center', paddingTop: 60 }}>暂无歌词</div>
               )}
@@ -412,11 +414,12 @@ export default function MusicPage({ initialItems }: { boot?: unknown; initialIte
               <span>{p.fmt(p.dur)}</span>
             </div>
 
-            {/* 进度条 */}
-            <div ref={progressBarRef} onClick={onBarClick}
-              style={{ height: 2, background: t.trackBg, borderRadius: 9999, marginBottom: 12, cursor: 'pointer', position: 'relative' }}>
-              <div style={{ height: '100%', background: t.accent, borderRadius: 9999, width: `${pct}%` }} />
-              <div
+            {/* 进度条 —— 真正的 button，键盘也能定位进度（内部只能用 span，
+                button 的内容模型是短语内容）。 */}
+            <button ref={progressBarRef} type="button" onClick={onBarClick} aria-label="播放进度"
+              style={{ display: 'block', width: '100%', height: 2, padding: 0, border: 'none', background: t.trackBg, borderRadius: 9999, marginBottom: 12, cursor: 'pointer', position: 'relative' }}>
+              <span style={{ display: 'block', height: '100%', background: t.accent, borderRadius: 9999, width: `${pct}%` }} />
+              <span
                 onClick={onBarClick} onMouseDown={onDragStart}
                 onTouchStart={e => { e.preventDefault(); setIsDragging(true);
                   if (progressBarRef.current) { const rect = progressBarRef.current.getBoundingClientRect(); p.seek(Math.max(0, Math.min(1, (e.touches[0].clientX - rect.left) / rect.width))); }
@@ -429,7 +432,7 @@ export default function MusicPage({ initialItems }: { boot?: unknown; initialIte
                   transition: 'transform 0.15s', cursor: 'pointer',
                 }}
               />
-            </div>
+            </button>
 
             {/* 控制 */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, marginTop: 16, width: '100%' }}>
@@ -511,10 +514,11 @@ export default function MusicPage({ initialItems }: { boot?: unknown; initialIte
               {p.playlist.map((s, i) => {
                 const active = i === p.idx;
                 return (
-                  <div key={`${s.id}-${i}`} onClick={() => p.play(i)} className="playlist-item"
+                  <button key={`${s.id}-${i}`} type="button" onClick={() => p.play(i)} className="playlist-item"
                     style={{
-                      display: 'flex', alignItems: 'center', gap: 12,
-                      padding: '10px 12px', cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', gap: 12, width: '100%',
+                      padding: '10px 12px', cursor: 'pointer', textAlign: 'left',
+                      border: 'none', color: 'inherit', font: 'inherit',
                       background: active ? t.activeRow : 'transparent',
                       borderLeft: active ? `3px solid ${t.activeBorder}` : '3px solid transparent',
                       transition: 'all .2s',
@@ -522,16 +526,16 @@ export default function MusicPage({ initialItems }: { boot?: unknown; initialIte
                     <span style={{ width: 24, textAlign: 'center', fontSize: 13, flexShrink: 0, color: active ? t.accent : t.textDim }}>
                       {active && p.playing ? <i className="fa-solid fa-volume-high" style={{ fontSize: 12 }} /> : i + 1}
                     </span>
-                    <div style={{ width: 36, height: 36, overflow: 'hidden', flexShrink: 0, background: t.trackBg, boxShadow: active ? `0 0 0 2px ${t.accent}40` : 'none' }}>
-                      {s.cover && <img src={s.cover} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 14, fontWeight: active ? 600 : 400, color: active ? t.accent : t.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.title}</div>
-                      <div style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: active ? `${t.accent}b3` : t.textDim }}>
+                    <span style={{ display: 'block', width: 36, height: 36, overflow: 'hidden', flexShrink: 0, background: t.trackBg, boxShadow: active ? `0 0 0 2px ${t.accent}40` : 'none' }}>
+                      {s.cover && <img src={s.cover} alt="" width={36} height={36} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
+                    </span>
+                    <span style={{ display: 'block', flex: 1, minWidth: 0 }}>
+                      <span style={{ display: 'block', fontSize: 14, fontWeight: active ? 600 : 400, color: active ? t.accent : t.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.title}</span>
+                      <span style={{ display: 'block', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: active ? `${t.accent}b3` : t.textDim }}>
                         {s.artist}{s.album ? ` · ${s.album}` : ''}
-                      </div>
-                    </div>
-                  </div>
+                      </span>
+                    </span>
+                  </button>
                 );
               })}
             </div>
@@ -591,19 +595,20 @@ export default function MusicPage({ initialItems }: { boot?: unknown; initialIte
             {p.results.length > 0 && (
               <div style={{ maxHeight: 360, overflowY: 'auto', overscrollBehavior: 'contain' }}>
                 {p.results.map((r: any, i: number) => (
-                  <div key={i} onClick={() => { p.addResult(r); setShowSearch(false); }}
+                  <button key={i} type="button" onClick={() => { p.addResult(r); setShowSearch(false); }}
                     className="playlist-item"
                     style={{
-                      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                      display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%',
                       padding: '10px 20px', cursor: 'pointer', transition: 'background .15s',
-                      borderBottom: `1px solid ${t.searchBorder}`,
+                      border: 'none', borderBottom: `1px solid ${t.searchBorder}`,
+                      background: 'transparent', color: 'inherit', font: 'inherit', textAlign: 'left',
                     }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 14, color: t.textPrimary, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.title}</div>
-                      <div style={{ fontSize: 12, color: t.textDim }}>{r.artist}</div>
-                    </div>
+                    <span style={{ display: 'block', minWidth: 0 }}>
+                      <span style={{ display: 'block', fontSize: 14, color: t.textPrimary, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.title}</span>
+                      <span style={{ display: 'block', fontSize: 12, color: t.textDim }}>{r.artist}</span>
+                    </span>
                     <i className="fa-solid fa-circle-plus" style={{ color: t.accent, fontSize: 18, flexShrink: 0, marginLeft: 12 }} />
-                  </div>
+                  </button>
                 ))}
               </div>
             )}

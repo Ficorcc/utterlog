@@ -1,11 +1,31 @@
 export type DateInput = string | number | Date;
 
+/**
+ * Intl.DateTimeFormat 实例缓存。
+ *
+ * new Intl.DateTimeFormat() 是一次性对象，构造代价远高于 format() 本身。
+ * 热力图每次渲染要按天换算日期，一屏 365 格 × 每次都 new 一个实例，
+ * 光这一项就能吃掉可观的帧时间。按「语言 + 选项」缓存成模块级单例，
+ * 之后每次调用只是 map 查表 + formatToParts。
+ */
+const dateTimeFormatCache = new Map<string, Intl.DateTimeFormat>();
+
+function cachedDateTimeFormat(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = JSON.stringify(options);
+  let formatter = dateTimeFormatCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', options);
+    dateTimeFormatCache.set(key, formatter);
+  }
+  return formatter;
+}
+
 function wallClockDate(input: string, timeZone?: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?$/.exec(input.trim());
   if (!match || !isValidTimeZone(timeZone)) return null;
   const [year, month, day, hour, minute, second] = match.slice(1).map((part) => Number(part || 0));
   const guess = Date.UTC(year, month - 1, day, hour, minute, second);
-  const parts = new Intl.DateTimeFormat('en-US', {
+  const parts = cachedDateTimeFormat({
     timeZone,
     year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
@@ -31,7 +51,7 @@ export function isValidTimeZone(timeZone?: string | null): boolean {
   const tz = String(timeZone || '').trim();
   if (!tz) return false;
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    cachedDateTimeFormat({ timeZone: tz });
     return true;
   } catch {
     return false;
@@ -100,7 +120,7 @@ export function datePartsInTimeZone(input: DateInput, timeZone: string) {
     return { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
   }
 
-  const parts = new Intl.DateTimeFormat('en-US', {
+  const parts = cachedDateTimeFormat({
     timeZone,
     year: 'numeric',
     month: '2-digit',

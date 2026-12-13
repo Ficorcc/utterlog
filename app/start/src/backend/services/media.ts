@@ -252,18 +252,33 @@ export async function testMediaConnection(body: Record<string, unknown>) {
 export async function mediaExif(urls: string[]) {
   if (urls.length === 0) throw new MediaServiceError(400, 'VALIDATION_ERROR', 'urls parameter required');
   if (urls.length > 50) throw new MediaServiceError(400, 'VALIDATION_ERROR', 'maximum 50 URLs per request');
-  const result: Record<string, unknown> = {};
+  // 一个 URL 可能有三种写法（原始地址、/uploads/ 路径、站点绝对地址），
+  // 全部摊平成一张候选表，一次查询查回来，内存里再按 URL 组装 ——
+  // 逐个 URL 查就是 50 次往返，慢且没必要。
+  const candidatesByUrl = new Map<string, string[]>();
+  const allCandidates = new Set<string>();
   for (const url of urls) {
     const candidates = [url];
     try {
       const parsed = new URL(url, config.appUrl);
       if (parsed.pathname.startsWith('/uploads/')) candidates.push(parsed.pathname, `${config.appUrl.replace(/\/$/, '')}${parsed.pathname}`);
     } catch {}
-    const row = await one<{ exif_data: string }>(
-      `select coalesce(exif_data,'') as exif_data from ${table('media')} where url = any($1::text[]) limit 1`, [candidates],
-    ).catch(() => null);
-    if (row?.exif_data) {
-      try { result[url] = JSON.parse(row.exif_data); } catch { result[url] = row.exif_data; }
+    candidatesByUrl.set(url, candidates);
+    for (const candidate of candidates) allCandidates.add(candidate);
+  }
+  const rows = await many<{ url: string; exif_data: string }>(
+    `select url, coalesce(exif_data,'') as exif_data from ${table('media')}
+     where url = any($1::text[]) and coalesce(exif_data,'') != ''`,
+    [[...allCandidates]],
+  ).catch(() => []);
+  const exifByUrl = new Map(rows.map((row) => [String(row.url || ''), String(row.exif_data || '')]));
+  const result: Record<string, unknown> = {};
+  for (const [url, candidates] of candidatesByUrl) {
+    for (const candidate of candidates) {
+      const exif = exifByUrl.get(candidate);
+      if (!exif) continue;
+      try { result[url] = JSON.parse(exif); } catch { result[url] = exif; }
+      break;
     }
   }
   return result;

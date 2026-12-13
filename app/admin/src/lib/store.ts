@@ -171,7 +171,11 @@ export const useAuthStore = create<AuthState>()(
       },
     }),
     {
-      name: 'auth-storage',
+      // 后台令牌单独一个键：原来前台站点与后台 SPA 共用 'auth-storage'，
+      // 于是公开站点上的任意脚本（自定义 head 代码、插件 hook、未净化 SVG）
+      // 只要 localStorage.getItem('auth-storage') 就能拿走后台的 refresh token
+      // （30 天有效）。后台是公开站点的一部分，这个键必须分开。
+      name: 'utterlog-admin-auth',
       partialize: (state) => ({
         user: state.user,
         accessToken: state.accessToken,
@@ -182,14 +186,12 @@ export const useAuthStore = create<AuthState>()(
   )
 );
 
-// Cross-tab sync: app/web and app/admin are served from the same origin and
-// share this localStorage key. Without this listener, logging out on
-// one tab leaves the other tab's in-memory Zustand state logged in
-// until the user manually refreshes. `storage` only fires on OTHER
-// tabs when the current tab writes localStorage, so there's no loop.
+// Cross-tab sync between the admin SPA's own tabs. `storage` only fires on
+// OTHER tabs when the current tab writes localStorage, so there's no loop.
+// The key is deliberately not shared with the public site any more.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
-    if (e.key !== 'auth-storage') return;
+    if (e.key !== 'utterlog-admin-auth') return;
     try {
       const parsed = e.newValue ? JSON.parse(e.newValue)?.state : null;
       if (!parsed || !parsed.accessToken) {

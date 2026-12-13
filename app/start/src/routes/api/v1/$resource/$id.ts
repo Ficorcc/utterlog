@@ -13,7 +13,8 @@ export const Route = createFileRoute('/api/v1/$resource/$id')({ server: { handle
     try {
       const resource = asContentResource(params.resource);
       const session = await authenticateRequest(request).catch(() => null);
-      const record = await getContentRecord(resource, params.id, Boolean(session));
+      // 草稿内容只有管理员能看 —— 「登录过」不等于「管理员」。
+      const record = await getContentRecord(resource, params.id, session?.role === 'admin');
       return record ? apiOk(record) : apiFail(404, 'NOT_FOUND', '内容不存在');
     } catch (error) {
       return serviceError(error);

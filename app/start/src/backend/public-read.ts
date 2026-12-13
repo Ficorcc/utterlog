@@ -7,7 +7,7 @@ import { parsePermalinkPath } from './services/permalink';
 import { readOptionMap } from './services/options';
 import { siteTotalViews } from './services/analytics';
 import { friendLinkAvatar, friendLinkIndex, lastPostAtByFeed, matchFriendBadge } from './services/friend-links';
-import { avatarCandidates } from './services/avatar';
+import { avatarCandidates, siteAvatarUrl } from './services/avatar';
 import { bumpPostViewOnRead, type ReadVisitor } from './services/tracking';
 import { naiveWallClockString } from './wall-clock';
 import { defaultWeatherLocation, fetchVisitorWeather, visitorWeatherLocation, type VisitorWeatherResponse } from './weather';
@@ -31,6 +31,12 @@ type PublicPostListParams = {
   genre?: string;
   orderBy?: string;
   order?: string;
+  /**
+   * 是不是管理员。
+   *
+   * 调用方必须按 session.role 判定，不能用「有没有登录」代替 —— 只要库里
+   * 多一个普通账号，草稿就会对所有登录用户可见。
+   */
   authed?: boolean;
   /**
    * 取哪些字段。
@@ -140,7 +146,9 @@ async function commentCountsByAuthor(rows: Array<Record<string, unknown>>) {
  * 前台 —— 任何人 curl 一次就能把全站评论者的邮箱和 IP 拖走。这里逐个置空，
  * 而不是改成白名单 select：前台和后台共用同一个查询，白名单会连带影响后台。
  *
- * UA 保留：前台评论上「Windows · Chrome」那行就是靠它渲染的，属于有意展示。
+ * UA 不在保留名单里：前台要显示的是「系统 · 浏览器」两个短名，服务端解析好
+ * 下发 os_name / browser_name 即可，UA 全串（精确到系统版本与设备型号）不该
+ * 跟着每一条评论发给每个访客。
  */
 const ANONYMOUS_COMMENT_REDACTIONS = {
   author_email: '',
@@ -151,11 +159,41 @@ const ANONYMOUS_COMMENT_REDACTIONS = {
   visitor_id: '',
 } as const;
 
+/**
+ * UA 串 → 「系统 · 浏览器」的短名。
+ *
+ * 只下发两个短名，不再下发 UA 全串：全串里带着精确到版本的系统与浏览器
+ * 型号，等于把评论者用的是什么机器挂在公网上 —— 匿名访客一次请求就能把
+ * 全站评论者的机器信息拖走，还白搭 1.5 KB 载荷。
+ *
+ * 短名要跟前台图标表对得上（见 web/lib/tech-icons.tsx）：Windows 会分
+ * 10 / 11，浏览器认 Chrome / Safari / Firefox / Edge。
+ */
+function shortUserAgent(ua: unknown) {
+  const raw = String(ua || '');
+  if (!raw) return { os_name: '', browser_name: '' };
+  const lower = raw.toLowerCase();
+  let os = '';
+  if (lower.includes('iphone') || lower.includes('ipad')) os = 'iOS';
+  else if (lower.includes('windows')) {
+    // Windows 10 与 11 的 UA 完全一样，只能看 build 号。
+    const build = raw.match(/Windows NT 10\.0;.*?(\d{5,})/);
+    os = build && Number(build[1]) >= 22000 ? 'Windows 11' : 'Windows 10';
+  } else if (lower.includes('mac os') || lower.includes('macintosh')) os = 'macOS';
+  else if (lower.includes('android')) os = 'Android';
+  else if (lower.includes('ubuntu')) os = 'Ubuntu';
+  else if (lower.includes('linux')) os = 'Linux';
+
+  const browser = lower.includes('edg/') ? 'Edge'
+    : lower.includes('chrome/') ? 'Chrome'
+      : lower.includes('safari/') && !lower.includes('chrome/') ? 'Safari'
+        : lower.includes('firefox/') ? 'Firefox' : '';
+
+  return { os_name: os, browser_name: browser };
+}
+
 function gravatarUrlForEmail(email: string, size = 256) {
-  const normalized = email.trim().toLowerCase();
-  if (!normalized) return '';
-  const hash = createHash('md5').update(normalized).digest('hex');
-  return `https://img.ficor.net/avatar/${hash}?s=${size}&d=mp`;
+  return siteAvatarUrl(email, size);
 }
 
 function utterlogAvatarUrlForEmail(email: string) {
@@ -561,6 +599,11 @@ function footprintCountriesFrom(footprints: Record<string, any>[]) {
   return countries;
 }
 
+/**
+ * 取一篇文章。
+ *
+ * `authed` 现在表示「是不是管理员」：草稿、未发布的内容只对管理员可见。
+ */
 async function getPostBy(column: 'id' | 'display_id' | 'slug', value: string | number, reader: ReadVisitor | null = null, postOnly = false, authed = false) {
   const typeSql = postOnly ? ` and type = 'post'` : '';
   const statusSql = authed ? '' : ` and status = 'publish'`;
@@ -928,16 +971,23 @@ export async function listPostComments(postId: number) {
     [postId],
   ).catch(() => []);
   const friendIndex = await friendLinkIndex();
-  return rows.map((row) => ({
+  return rows.map(({ author_agent, ...row }) => ({
     ...row,
     geo: row.user_role === 'admin' ? null : commentGeoFromRow(row.geo),
     friend: matchFriendBadge(String(row.author_url || ''), friendIndex),
     avatar_url: gravatarUrlForEmail(String(row.author_email || ''), 256),
     avatar_candidates: avatarCandidates(String(row.author_email || ''), String(row.site_avatar || ''), 64),
+    // 只下发「系统 · 浏览器」两个短名，UA 全串不出站。
+    ...shortUserAgent(author_agent),
     ...ANONYMOUS_COMMENT_REDACTIONS,
   }));
 }
 
+/**
+ * 说说列表。
+ *
+ * `authed` 现在表示「是不是管理员」：非公开的说说只对管理员可见。
+ */
 export async function listMoments(params: { page?: number; perPage?: number; authed?: boolean; visibility?: string; likeVisitor?: string } = {}) {
   const page = Math.max(1, params.page || 1);
   const perPage = Math.min(500, Math.max(1, params.perPage || 20));
@@ -1013,7 +1063,11 @@ export async function listComments(params: {
   order?: string;
   userId?: number;
   search?: string;
-  /** 后台管理界面要看邮箱和 IP；匿名访客拿到的是脱敏版本。 */
+  /**
+   * 是不是管理员 —— 后台管理界面要看邮箱和 IP；其它人拿到的都是脱敏版本。
+   *
+   * 调用方必须按 session.role 判定：普通已登录用户看到的应该和匿名访客一样。
+   */
   authed?: boolean;
   /** 点赞访客 token（cookie utterlog_comment_like），用来标出「我点过赞」。 */
   likeVisitor?: string;
@@ -1139,15 +1193,17 @@ export async function listComments(params: {
     // 否则 API 照样查得到。后台（authed）保留，站长自己要能看。
     const isAdmin = row.user_role === 'admin';
     const hideGeo = isAdmin && !params.authed;
+    const { author_agent, ...safeRow } = row;
     return {
-      ...row,
+      ...safeRow,
       geo: hideGeo ? null : commentGeoFromRow(row.geo),
       author: row.author_name,
       email: row.author_email,
       url: row.author_url,
       ip: row.author_ip,
       friend: matchFriendBadge(String(row.author_url || ''), friendIndex),
-      user_agent: row.author_agent,
+      // 只下发「系统 · 浏览器」两个短名，UA 全串不出站。
+      ...shortUserAgent(author_agent),
       avatar_url: gravatarUrlForEmail(String(row.author_email || ''), 256),
       author_avatar: gravatarUrlForEmail(String(row.author_email || ''), 256),
       avatar_candidates: avatarCandidates(String(row.author_email || ''), String(row.site_avatar || ''), 64),

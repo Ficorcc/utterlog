@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { config } from '../config';
 import { brandingExts } from './storage';
 
@@ -115,4 +116,29 @@ export function resolveFaviconUrl(stored: string): string {
   if (!/^\/favicon(?:\.[a-z0-9]+)?$/i.test(value)) return value;
   if (existsSync(brandingFaviconIcoPath())) return '/favicon.ico';
   return value;
+}
+
+/**
+ * 用一张源图渲染某个尺寸的 PNG 并落盘，目标已存在就直接返回路径。
+ *
+ * 站点没走过「上传 favicon」那条流程时，branding 目录里是空的，
+ * /apple-touch-icon.png 这类固定路径就 404 —— 每个页面都白发一次请求，
+ * 还拿回一整个 HTML 页面（实测 34,948 字节）。这里用站点当前的
+ * favicon/logo 现生成一份，把那个 404 消掉。
+ */
+export async function renderBrandingPng(targetPath: string, sourcePath: string, size: number): Promise<string | null> {
+  if (existsSync(targetPath)) return targetPath;
+  try {
+    const sharp = await loadSharp();
+    const input = await readFile(sourcePath);
+    const png = await sharp(input)
+      .resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .png()
+      .toBuffer();
+    await mkdir(dirname(targetPath), { recursive: true });
+    await writeFile(targetPath, png);
+    return targetPath;
+  } catch {
+    return null;
+  }
 }
