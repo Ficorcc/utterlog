@@ -137,6 +137,15 @@ test('script-src / connect-src 都放行自建统计域名', () => {
   expect(connectSrc).toContain('https://stats.ficor.net');
 });
 
+test('走 XHR 的第三方域名必须同时出现在 connect-src（script-src 放行不等于能发请求）', () => {
+  // 山影主题的日历挂件是 fetch 出去的：script-src 里放行了 api.jieqi.dev，
+  // connect-src 里没有 → 请求被静默拦掉，日历拿不到数据而页面其它部分正常。
+  // 这个漏项是 report-only 灰度期间靠服务端 report-uri 抓到的。
+  const connectSrc = directive(policy, 'connect-src');
+  expect(connectSrc).toContain('https://api.jieqi.dev');
+  expect(connectSrc).toContain('https://stats.ficor.net');
+});
+
 test('extractInjectedOrigins 从后台注入内容里取出第三方 origin', () => {
   const html = '<script defer src="https://stats.ficor.net/script.js" data-domain="ficor.net"></script>';
   expect(extractInjectedOrigins(html)).toContain('https://stats.ficor.net');

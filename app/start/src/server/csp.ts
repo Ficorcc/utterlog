@@ -108,6 +108,10 @@ const CONNECT_HOSTS = [
   'https://id.utterlog.com',
   // 统计脚本的 beacon 上报端点（与 script-src 同源，见 SCRIPT_HOSTS 注释）。
   'https://stats.ficor.net',
+  // 山影主题日历挂件走的是 XHR（fetch），不归 script-src 管 —— 同一个域名
+  // 在 script-src 里放行不等于 connect-src 也放行：漏了它，日历挂件静默
+  // 拿不到数据，页面其它部分却完全正常。
+  'https://api.jieqi.dev',
 ];
 
 /** 内嵌播放器：YouTube / B 站 / Twitter 挂件。 */
