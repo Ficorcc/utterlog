@@ -168,8 +168,6 @@ export default function DashboardPage({
   const activeCategories = categories.filter((category: any) => (category.count || 0) > 0);
   const sortedTags = [...tags].sort((a: any, b: any) => (b.count || 0) - (a.count || 0)).slice(0, 12);
   const visibleComments = comments.slice(0, 6);
-  // 两个榜单都是「每年 1 月 1 日清零」，面板上要写清楚是今年的数据。
-  const currentYear = datePartsInTimeZone(new Date(), tz).year;
 
   const featuredHref = (item: any) => (
     `${item.post_type === 'guestbook' ? '/guestbook' : item.post_slug ? `/posts/${item.post_slug}` : '/'}#comment-${item.id}`
@@ -325,7 +323,6 @@ export default function DashboardPage({
           <section className="sy-dash-section" aria-labelledby="sy-dash-featured-title">
             <header>
               <h2 id="sy-dash-featured-title"><Icon name="star" solid /> 精选评论榜</h2>
-              <span className="sy-dash-note">{currentYear} 年 · 按精选时间</span>
             </header>
             {featuredComments.length === 0 ? (
               <p className="sy-dash-empty">今年还没有精选评论。</p>
@@ -355,7 +352,6 @@ export default function DashboardPage({
                 ))}
               </div>
             )}
-            <p className="sy-dash-note-line">今年被设为精选的评论全部列出，按精选时间从新到旧排。</p>
           </section>
 
         </div>
@@ -391,7 +387,6 @@ export default function DashboardPage({
             <section className="sy-dash-section" aria-labelledby="sy-dash-ranking-title">
               <header>
                 <h2 id="sy-dash-ranking-title"><Icon name="trophy" solid /> 评论排行榜</h2>
-                <span className="sy-dash-note">{currentYear} 年 · 访客</span>
               </header>
               {commentRanking.length === 0 ? (
                 <p className="sy-dash-empty">今年还没有访客留言，榜单等着第一位。</p>
@@ -419,7 +414,6 @@ export default function DashboardPage({
                   ))}
                 </ol>
               )}
-              <p className="sy-dash-note-line">按当年的评论次数与留言次数合计排名，每年 1 月 1 日重新开始（不含博主本人）。</p>
             </section>
         </aside>
       </div>
