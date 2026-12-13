@@ -11,6 +11,7 @@ import { startAiQueueRecovery } from './ai/comments';
 import { handleStartRequest, preloadStartServer, warmStartFrontend } from './web/start';
 import { legacyArchiveRedirect } from './http/legacy-redirect';
 import { uploadsResponse } from './static/uploads';
+import { applyContentSecurityPolicy, buildContentSecurityPolicy } from '../server/csp';
 
 if (Bun.which('git')) {
   const revision = Bun.spawnSync(['git', 'rev-parse', 'HEAD'], { stderr: 'ignore' });
@@ -38,6 +39,8 @@ await preloadStartServer().catch((err) => {
 
 console.log(`Utterlog Bun server listening on :${config.port} (${ready ? 'full' : 'setup-only'} mode)`);
 
+const cspPolicy = buildContentSecurityPolicy();
+
 const server = Bun.serve({
   port: config.port,
   ...(config.host ? { hostname: config.host } : {}),
@@ -54,8 +57,12 @@ const server = Bun.serve({
     // 编号重排前留下的旧链接：301 到现在的文章（只跳当前没人用的旧编号）。
     const legacy = await legacyArchiveRedirect(pathname, new URL(request.url).search);
     if (legacy) return legacy;
-    return await handleStartRequest(request)
+    const response = await handleStartRequest(request)
       || new Response('TanStack Start service unavailable', { status: 503 });
+    // CSP 挂在最外层：SSR 的响应在 web/start.ts 里被重新包装过一次，
+    // 只有这里看得到最终要发给客户端的 content-type（只有 text/html 才加头，
+    // 静态资源与 API 不加）。策略文本在进程启动时算一次，别每个请求重拼。
+    return applyContentSecurityPolicy(response, config.cspMode, cspPolicy);
   },
 });
 

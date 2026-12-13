@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { runtimePaths } from './paths';
+import { normalizeCspMode, type CspMode } from '../server/csp';
 
 export type AppConfig = {
   nodeEnv: string;
@@ -26,6 +27,13 @@ export type AppConfig = {
   adminDistDir: string;
   uploadDir: string;
   contentDir: string;
+  /**
+   * Content-Security-Policy 的落地方式：
+   *   enforce（默认）加 `Content-Security-Policy`
+   *   report              只加 `Content-Security-Policy-Report-Only`（先观察不拦）
+   *   off                 完全不加
+   */
+  cspMode: CspMode;
 };
 
 function loadEnvFile(path = '.env') {
@@ -100,6 +108,8 @@ export const config: AppConfig = {
   adminDistDir: runtimePaths.adminDistDir,
   uploadDir: env('UPLOAD_DIR', 'uploads'),
   contentDir: env('CONTENT_DIR', 'content'),
+  // 线上出问题时改这一个环境变量就能退回：report（只报告不拦）→ off（完全关）。
+  cspMode: normalizeCspMode(env('UTTERLOG_CSP_MODE', 'enforce')),
 };
 
 export function table(name: string) {
