@@ -146,6 +146,12 @@ test('走 XHR 的第三方域名必须同时出现在 connect-src（script-src �
   expect(connectSrc).toContain('https://stats.ficor.net');
 });
 
+test('frame-src 放行通行证脚本的身份检查 iframe', () => {
+  // passport.js 会创建 id.utterlog.com/passport/check 的隐藏 iframe。
+  // 拦了它，通行证识别静默失效：能留言，但「已验证身份」徽标不出现。
+  expect(directive(policy, 'frame-src')).toContain('https://id.utterlog.com');
+});
+
 test('extractInjectedOrigins 从后台注入内容里取出第三方 origin', () => {
   const html = '<script defer src="https://stats.ficor.net/script.js" data-domain="ficor.net"></script>';
   expect(extractInjectedOrigins(html)).toContain('https://stats.ficor.net');

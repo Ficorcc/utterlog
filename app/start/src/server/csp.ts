@@ -119,6 +119,10 @@ const FRAME_HOSTS = [
   'https://www.youtube.com',
   'https://player.bilibili.com',
   'https://platform.twitter.com',
+  // 通行证脚本会创建一个隐藏的 iframe（id.utterlog.com/passport/check）
+  // 做身份检查 —— 拦了它，通行证识别静默失效：访客照样能留言，
+  // 但「已验证身份」的徽标与免填字段全都不出现。
+  'https://id.utterlog.com',
 ];
 
 /**
