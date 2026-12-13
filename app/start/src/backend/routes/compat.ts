@@ -1,4 +1,4 @@
-import { decodeJwt, jwtVerify, SignJWT } from 'jose';
+import { jwtVerify, SignJWT } from 'jose';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { normalizeSiteHost } from '@shared/link-match';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -12,6 +12,8 @@ import { createNotification } from '../services/notifications';
 import { assignNextDisplayId, contentWordCount } from '../services/posts';
 import { findFeedIcon, refreshFeedIcons } from '../services/feed-icons';
 import { assertPublicHttpUrl, normalizePublicHttpUrl } from '../http/public-url';
+import { resolveFederatedAuth, type FederatedRequestContext } from '../federation/comment-auth';
+import { verifyFederationRequest, signFederationRequest, FEDERATION_SIGNATURE_HEADER, FEDERATION_TIMESTAMP_HEADER } from '../federation/signature';
 import { ephemeral } from '../store/ephemeral';
 import { appVersion } from '../system/metrics';
 import { secretMatches } from '../system/secret';
@@ -2439,9 +2441,33 @@ export class FederationServiceError extends Error {
   }
 }
 
-export async function acceptFederationFollow(input: Record<string, unknown>) {
+export async function acceptFederationFollow(input: Record<string, unknown>, context: FederatedRequestContext) {
   const followerSite = normalizedSiteUrl(input.follower_site || input.site_url || input.follower_url);
   if (!followerSite) throw new FederationServiceError(400, 'VALIDATION_ERROR', 'follower_site 不能为空');
+
+  // 同一个信任模型：只有持有共享密钥的对端才能关注。
+  //
+  // 这个入口以前完全无鉴权 —— 任何人 POST 一下就能往 followers 里插一行、
+  // 往站长通知列表里塞一条「XX 关注了你」，互关时还会往友链表里插一条
+  // **status=1 的可见友链**。
+  //
+  // 注意：出站那一侧（followSocialSite）目前还不能签名 —— 双方要能互通，
+  // 需要一份「对端知道本站密钥」的约定，而目前每个站的密钥只在自己这儿。
+  // 所以严格模式会让这个功能在对端配好密钥之前一直是关着的；这比留一个
+  // 匿名可写的入口强。
+  const secret = (await optionValue('federation_webhook_secret', '')).trim();
+  const check = verifyFederationRequest(secret, {
+    method: context.method,
+    path: context.path,
+    timestamp: context.timestamp,
+    body: context.body,
+    signature: context.signature,
+    now: nowUnix(),
+  });
+  if (!check.ok) {
+    throw new FederationServiceError(403, 'FORBIDDEN', '联邦关注请求未通过身份校验，已拒绝');
+  }
+
   const now = nowUnix();
   await exec(
     `insert into ${table('followers')} (user_id, following_id, source_site, status, mutual, created_at, updated_at)
@@ -2482,44 +2508,52 @@ export async function verifyFederationToken(input: Record<string, unknown>) {
   }
 }
 
-export async function createFederatedComment(input: Record<string, unknown>) {
+/** 联邦评论的正文上限 */
+const MAX_FEDERATED_COMMENT_LENGTH = 5_000;
+
+export async function createFederatedComment(input: Record<string, unknown>, context: FederatedRequestContext) {
   const postId = intParam(String(input.post_id || ''));
   const content = String(input.content || '').trim();
   if (!postId || !content) throw new FederationServiceError(400, 'VALIDATION_ERROR', 'post_id 和 content 不能为空');
-  let author = '匿名';
-  let email = '';
-  let url = '';
-  let verified = false;
-  const token = String(input.federation_token || input.token || '').trim();
-  if (token) {
-    try {
-      const payload = decodeJwt(token) as Record<string, any>;
-      if (payload.iss && payload.iss !== config.appUrl) {
-        const issuer = await assertPublicHttpUrl(String(payload.iss));
-        const response = await fetch(`${issuer}/api/v1/federation/verify`, {
-          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }),
-          signal: AbortSignal.timeout(5000),
-        }).catch(() => null);
-        const remote = response?.ok ? await response.json().catch(() => null) as any : null;
-        verified = Boolean(remote?.success && remote?.data?.valid);
-      } else {
-        await verifyFederationTokenLocal(token);
-        verified = true;
-      }
-      author = String(payload.nickname || payload.username || author);
-      email = String(payload.email || '');
-      url = String(payload.site || payload.iss || '');
-    } catch {
-      verified = false;
-    }
+  if (content.length > MAX_FEDERATED_COMMENT_LENGTH) {
+    throw new FederationServiceError(400, 'VALIDATION_ERROR', `联邦评论不能超过 ${MAX_FEDERATED_COMMENT_LENGTH} 字`);
   }
+
+  // 身份判定：本地验签。
+  //
+  // 以前这里是：拿 JWT 里对端**自填**的 iss，去对端自己的服务器上问一句
+  // 「这令牌有效吗」。那个服务器是攻击者自己的 —— 他回一句
+  // {"success":true,"data":{"valid":true}}，站点就认为对方验过了，把评论
+  // 直接以「已通过」放出去，昵称、邮箱、主页全是他编的。
+  //
+  // 现在只有两条路能过：①本站自己签发的令牌（管理员授权过）②对端用共享
+  // 密钥签名的请求。两条都要在本地验签，**不再去问对端自己的服务器**。
+  const auth = await resolveFederatedAuth(input, context, {
+    localJwtSecret: config.jwtSecret,
+    peerSecret: (await optionValue('federation_webhook_secret', '')).trim(),
+    appUrl: config.appUrl,
+    now: nowUnix(),
+  });
+  if (!auth.ok) {
+    throw new FederationServiceError(403, 'FORBIDDEN', '联邦评论未通过身份校验，已拒绝');
+  }
+
+  // 文章得存在，否则插入会撞外键，报出来是个看不懂的 500
+  const post = await one<{ id: number }>(
+    `select id from ${table('posts')} where id = $1 and type = 'post' limit 1`, [postId],
+  ).catch(() => null);
+  if (!post) throw new FederationServiceError(404, 'NOT_FOUND', '文章不存在');
+
   const row = await one<{ id: number }>(
     `insert into ${table('comments')} (post_id, author_name, author_email, author_url, content, status, source, created_at, updated_at)
      values ($1,$2,$3,$4,$5,$6,'federated',$7,$7) returning id`,
-    [postId, author, email, url, content, verified ? 'approved' : 'pending', nowUnix()],
+    [postId, auth.author, auth.email, auth.url, content, auth.status, nowUnix()],
   );
-  if (verified) await exec(`update ${table('posts')} set comment_count = comment_count + 1 where id = $1`, [postId]).catch(() => {});
-  return { id: row?.id || 0, author, verified };
+  // 只有本站令牌授权过的评论才算已通过，才动计数
+  if (auth.status === 'approved') {
+    await exec(`update ${table('posts')} set comment_count = comment_count + 1 where id = $1`, [postId]).catch(() => {});
+  }
+  return { id: row?.id || 0, author: auth.author, verified: true, status: auth.status };
 }
 
 export async function receiveFederationWebhook(input: Record<string, unknown>, providedSecret = '') {
@@ -2583,11 +2617,42 @@ export async function followSocialSite(userId: number, input: Record<string, unk
     `select username, nickname, avatar from ${table('users')} where id = $1`, [userId],
   ).catch(() => null);
   const ownMeta = await siteMetadata();
-  void assertPublicHttpUrl(siteUrl).then((safeSiteUrl) => fetch(`${safeSiteUrl}/api/v1/federation/follow`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ follower_site: config.appUrl, follower_name: user?.nickname || user?.username || ownMeta.name || config.appUrl,
-      follower_avatar: user?.avatar || ownMeta.logo || '', follower_url: config.appUrl }), signal: AbortSignal.timeout(10000),
-  })).catch(() => {});
+  // 出站这一侧也要签名 —— 接收端现在严格验签（fail-closed），不签名的话
+  // 对端会直接拒掉这个关注请求。
+  //
+  // 签名用的是本站的 federation_webhook_secret，所以**两个站必须配同一个
+  // 密钥值**，否则对端验不过。这是「双方互信」的前提，跟接收端校验的
+  // 是同一把钥匙。
+  void (async () => {
+    const secret = (await optionValue('federation_webhook_secret', '')).trim();
+    if (!secret) {
+      console.warn('[federation] 未配置 federation_webhook_secret，跳过向对端发送关注请求');
+      return;
+    }
+    const path = '/api/v1/federation/follow';
+    const payload = JSON.stringify({
+      follower_site: config.appUrl,
+      follower_name: user?.nickname || user?.username || ownMeta.name || config.appUrl,
+      follower_avatar: user?.avatar || ownMeta.logo || '',
+      follower_url: config.appUrl,
+    });
+    const timestamp = String(nowUnix());
+    const signature = signFederationRequest(secret, { method: 'POST', path, timestamp, body: payload });
+    const safeSiteUrl = await assertPublicHttpUrl(siteUrl);
+    const response = await fetch(`${safeSiteUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        [FEDERATION_TIMESTAMP_HEADER]: timestamp,
+        [FEDERATION_SIGNATURE_HEADER]: signature,
+      },
+      body: payload,
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      console.warn(`[federation] 对端拒绝了关注请求：HTTP ${response.status}（多半是两边配的密钥不一致）`);
+    }
+  })().catch(() => {});
   const now = nowUnix();
   await exec(
     `insert into ${table('followers')} (user_id, follower_id, source_site, status, mutual, created_at, updated_at)

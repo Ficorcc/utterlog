@@ -11,12 +11,22 @@ import { PublicWriteError } from '@backend/services/public-write';
  * 与以前 request.json().catch(() => ({})) 的行为一致。
  */
 export async function readJsonBody(request: Request, limit: number): Promise<Record<string, unknown>> {
+  const raw = await readRawText(request, limit);
+  return parseJsonBody(raw);
+}
+
+/**
+ * 读原始请求体（限长），返回文本。
+ *
+ * 联邦签名要把**原始请求体**算进哈希，所以需要拿到未经解析的原文。
+ */
+export async function readRawText(request: Request, limit: number): Promise<string> {
   // 有 content-length 时先看声明值，能在读之前就拒掉
   const declared = Number(request.headers.get('content-length') || 0);
   if (declared > limit) throw new PublicWriteError(413, 'PAYLOAD_TOO_LARGE', '请求体太大');
 
   const body = request.body;
-  if (!body) return {};
+  if (!body) return '';
 
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
@@ -40,8 +50,13 @@ export async function readJsonBody(request: Request, limit: number): Promise<Rec
     offset += chunk.byteLength;
   }
 
+  return new TextDecoder().decode(merged);
+}
+
+/** 解析 JSON；不是对象（含非法 JSON）时返回空对象。 */
+export function parseJsonBody(raw: string): Record<string, unknown> {
   try {
-    const parsed = JSON.parse(new TextDecoder().decode(merged));
+    const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
   } catch {
     return {};
