@@ -350,10 +350,29 @@ export async function getOwnerPublic() {
   return ownerPublicPayload(user);
 }
 
-export async function listMetas(type: MetaType, includeEmpty = false) {
-  const where = includeEmpty ? 'type = $1' : 'type = $1 and count > 0';
+/**
+ * 取分类 / 标签。
+ *
+ * fields 传了就只取那几列 —— 主题上下文会把这批行原样序列化进 SSR 注水载荷，
+ * 每行 18 列（seo_* / source_* / created_at 之类前台一处都不读）会白白撑大首屏。
+ */
+export async function listMetas(type: MetaType, includeEmpty = false, fields?: readonly string[]) {
+  // 列名来自代码里的常量，不是用户输入；这里再挡一道，避免以后有人把
+  // 外部字符串拼进来。
+  const safeFields = fields?.filter((field) => /^[a-z_][a-z0-9_]*$/.test(field)) ?? [];
+  if (fields && safeFields.length !== fields.length) return [];
+  if (!safeFields.length) {
+    const where = includeEmpty ? 'type = $1' : 'type = $1 and count > 0';
+    return many<Record<string, unknown>>(
+      `select * from ${table('metas')} where ${where} order by order_num asc, count desc, name asc`,
+      [type],
+    ).catch(() => []);
+  }
+  const columns = safeFields.map((field) => `m.${field}`).join(', ');
+  const where = includeEmpty ? 'm.type = $1' : 'm.type = $1 and m.count > 0';
   return many<Record<string, unknown>>(
-    `select * from ${table('metas')} where ${where} order by order_num asc, count desc, name asc`,
+    `select ${columns} from ${table('metas')} m where ${where}
+     order by m.order_num asc, m.count desc, m.name asc`,
     [type],
   ).catch(() => []);
 }

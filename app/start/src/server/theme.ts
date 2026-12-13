@@ -1,4 +1,10 @@
 import { archiveStatsPayload, getOptionsMap, getOwnerPublic, listMetas } from '@backend/public-read';
+import {
+  pickThemeMetas,
+  pickThemeOptions,
+  THEME_CATEGORY_FIELDS,
+  THEME_TAG_FIELDS,
+} from '@backend/theme-context-fields';
 import type { MenuItem, ThemeContextData } from '@/lib/theme-context';
 import { DEFAULT_THEME, getThemeManifest, resolveBlogTheme } from '@/lib/theme';
 import { resolveSiteTimeZone } from '@/lib/timezone';
@@ -55,8 +61,9 @@ function expandSocialLinks(opts: Record<string, string>) {
 export async function loadStartThemeContextDirect(): Promise<ThemeContextData> {
   const [opts, categories, tags, stats, ownerData] = await Promise.all([
     getOptionsMap(),
-    listMetas('category'),
-    listMetas('tag'),
+    // 只取白名单里的列：整行 18 列里有一多半前台一处都不读。
+    listMetas('category', false, THEME_CATEGORY_FIELDS),
+    listMetas('tag', false, THEME_TAG_FIELDS),
     archiveStatsPayload(),
     getOwnerPublic(),
   ]);
@@ -107,12 +114,11 @@ export async function loadStartThemeContextDirect(): Promise<ThemeContextData> {
       bio: owner.bio || opts.owner_bio || opts.site_description || '',
       avatar: ownerAvatar,
       url: owner.url || opts.owner_url || '',
-      email: String(owner.email || ''),
       socials,
     },
     menus,
-    categories: categories as ThemeContextData['categories'],
-    tags: tags as ThemeContextData['tags'],
+    categories: pickThemeMetas(categories, THEME_CATEGORY_FIELDS) as unknown as ThemeContextData['categories'],
+    tags: pickThemeMetas(tags, THEME_TAG_FIELDS) as unknown as ThemeContextData['tags'],
     locale: opts.site_locale || 'zh-CN',
     timeZone: resolveSiteTimeZone(opts),
     archiveStats: {
@@ -126,8 +132,11 @@ export async function loadStartThemeContextDirect(): Promise<ThemeContextData> {
     theme: {
       name: themeName,
       accent: resolved.accent,
-      manifest: getThemeManifest(themeName),
+      // 主题清单只有 version 一处被读（styles.css 的缓存版本号），
+      // 其余字段不下发。
+      manifest: { version: getThemeManifest(themeName).version },
     },
-    options: opts,
+    // 整表 201 键里只有一小部分会被前台读到，其余是后台与机器人专用键。
+    options: pickThemeOptions(opts),
   };
 }

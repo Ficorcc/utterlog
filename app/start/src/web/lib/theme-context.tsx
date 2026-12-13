@@ -54,7 +54,6 @@ export interface ThemeContextData {
     bio: string;
     avatar: string;
     url: string;
-    email?: string;
     socials: Record<string, string>;
   };
   menus: Record<string, MenuItem[]>;
@@ -66,7 +65,9 @@ export interface ThemeContextData {
   theme: {
     name: string;
     accent?: BlogThemeAccent;
-    manifest?: import('./theme').ThemeManifest;
+    // 主题清单里只有 version 一处被读（样式表的缓存版本号），
+    // 所以下发时只带这一个字段。
+    manifest?: { version: string };
   };
   options: Record<string, string>;
   visitorWeather?: {
