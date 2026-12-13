@@ -313,7 +313,7 @@ export default function DashboardPage({
                         <strong>{comment.author || '访客'}</strong>
                         <time suppressHydrationWarning>{relativeTime(comment.created_at) || ''}</time>
                       </span>
-                      <span className="sy-dash-comment-excerpt">{plainText(comment.content).slice(0, 90)}</span>
+                      <span className="sy-dash-comment-excerpt">{plainText(comment.content)}</span>
                     </span>
                   </Link>
                 ))}
@@ -349,7 +349,7 @@ export default function DashboardPage({
                         </time>
                       </span>
                       <span className="sy-dash-featured-excerpt">{plainText(item.content).slice(0, 110)}</span>
-                      <span className="sy-dash-featured-post">{item.post_title || '站内评论'}</span>
+                      <span className="sy-dash-featured-post">·《{item.post_title || '站内评论'}》</span>
                     </span>
                   </Link>
                 ))}
