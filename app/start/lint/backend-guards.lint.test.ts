@@ -340,7 +340,10 @@ describe('全新安装用的 schema.sql 不带清理语句', () => {
     .filter((line) =>
       /^DROP (INDEX|TABLE|SEQUENCE|EXTENSION|VIEW|MATERIALIZED VIEW|FUNCTION|TRIGGER|TYPE|AGGREGATE|CAST|DOMAIN|POLICY) /.test(line) ||
       /^ALTER TABLE (IF EXISTS )?ONLY .* DROP CONSTRAINT /.test(line) ||
-      /^ALTER TABLE (IF EXISTS )?.* ALTER COLUMN .* DROP DEFAULT;$/.test(line),
+      /^ALTER TABLE (IF EXISTS )?.* ALTER COLUMN .* DROP DEFAULT;$/.test(line) ||
+      // 给扩展写注释也要是扩展的属主才能做 —— 应用角色不是属主，
+      // 这条语句会让全新安装在最后一步失败。
+      /^COMMENT ON EXTENSION /.test(line),
     );
 
   test('没有 DROP / DROP CONSTRAINT / DROP DEFAULT 这类清理语句', () => {

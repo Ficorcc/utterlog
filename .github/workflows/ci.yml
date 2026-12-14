@@ -70,19 +70,27 @@ jobs:
           sudo pg_ctlcluster "${PG_MAJOR}" main start || sudo pg_ctlcluster "${PG_MAJOR}" main status
           sudo pg_isready -h 127.0.0.1 -p 5432
           psql --version
-          # 测试角色用普通权限（不是超级用户）：这是应用真正需要的权限级别。
-          # 前提是 schema.sql 里不能带 pg_dump 的「先 DROP 再 CREATE」清理语句 ——
-          # 带了的话，删除扩展就得超级用户（pgvector 不是 trusted 扩展）。
+          # 两个角色，两种权限，各自对应一条安装路径：
+          #
+          # utterlog_test（普通权限）：当前版本的安装路径。schema.sql 是纯 CREATE
+          # 的安装脚本，pgvector 由管理员预装，应用角色全程不需要超级用户 ——
+          # 备份恢复测试也会断言这一点（rolsuper 必须是 false）。
+          #
+          # utterlog_upgrade（超级用户）：上一版的安装路径。v1.6.0 那份 schema.sql
+          # 带 pg_dump 的清理语句，会删掉 pgvector 再重建 —— pgvector 不是 trusted
+          # 扩展，只有超级用户能重建。升级测试要装的正是那一版，所以这个角色必须
+          # 是超级用户。
           sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
           create role utterlog_test with login password 'utterlog_test';
+          create role utterlog_upgrade with login password 'utterlog_upgrade' superuser;
           create database utterlog_test owner utterlog_test;
           create database utterlog_restore_test owner utterlog_test;
-          create database utterlog_upgrade_test owner utterlog_test;
+          create database utterlog_upgrade_test owner utterlog_upgrade;
           SQL
           # pgvector 不是 trusted 扩展，只有超级用户能建 —— 生产上也是管理员
           # 先把扩展装好，应用再用 `create extension if not exists` 兜底。
-          # 这里照同样的分工：扩展由 postgres 装，测试角色保持普通权限。
-          for database in utterlog_test utterlog_restore_test utterlog_upgrade_test; do
+          # 升级用的那个库不预装：上一版的 schema.sql 会自己建（用的是超级用户角色）。
+          for database in utterlog_test utterlog_restore_test; do
             sudo -u postgres psql -d "$database" -v ON_ERROR_STOP=1 -c 'create extension vector'
           done
 
@@ -140,8 +148,10 @@ jobs:
           DB_HOST: 127.0.0.1
           DB_PORT: 5432
           DB_NAME: utterlog_upgrade_test
-          DB_USER: utterlog_test
-          DB_PASSWORD: utterlog_test
+          # 上一版（v1.6.0）的安装路径要重建 pgvector，普通角色没这个权限，
+          # 所以这里用超级用户角色 —— 装的正是那一版，用的也得是那一版的权限。
+          DB_USER: utterlog_upgrade
+          DB_PASSWORD: utterlog_upgrade
         run: bash scripts/test-host-update.sh 2>&1 | tee /tmp/ci-logs/test-host-update.log
 
       - name: Audit API coverage
