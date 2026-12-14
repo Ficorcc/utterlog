@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { config, table } from '../config';
 import { exec, many, nowUnix, one } from '../db/helpers';
@@ -79,8 +79,17 @@ export async function applyForLink(input: unknown) {
 /** 匿名评论的编辑窗口：上一次编辑之后 60 秒。 */
 export const EDIT_WINDOW_SECONDS = 60;
 
+/**
+ * 归属凭证的签名密钥。
+ *
+ * 生产环境由 assertSecureConfig 保证 JWT_SECRET 非空。开发与测试环境没配时，
+ * 用一个**进程级随机值**，而不是写死在源码里的常量 —— 写死的常量等于把
+ * 签名密钥公开给所有读到源码的人，任何人都能伪造出别人的评论编辑凭证。
+ */
+const FALLBACK_OWNER_SECRET = randomBytes(32).toString('hex');
+
 function ownerSecret() {
-  return config.jwtSecret || 'utterlog-comment-owner';
+  return config.jwtSecret || FALLBACK_OWNER_SECRET;
 }
 
 function signValue(value: string) {
@@ -184,10 +193,26 @@ export const LIKE_GUARD_WINDOW_MS = 10_000;
 
 const likeGuards = new Map<string, number>();
 
+/**
+ * 去重表最多留多少条。
+ *
+ * 之前的写法是「不到 2000 条就不清理」：一旦表里塞满 2000 条**全是新鲜的**
+ * 记录，清理逻辑一次也不会触发，表就无限涨下去 —— 每次点赞请求都往里写一条，
+ * 这是个不需要鉴权就能把内存撑爆的口子。
+ */
+const LIKE_GUARD_MAX_ENTRIES = 2000;
+
 function purgeLikeGuards(now: number) {
-  if (likeGuards.size < 2000) return;
+  if (likeGuards.size < LIKE_GUARD_MAX_ENTRIES) return;
+  // 先删过期的
   for (const [key, at] of likeGuards) {
     if (now - at >= LIKE_GUARD_WINDOW_MS) likeGuards.delete(key);
+  }
+  // 还超上限就丢最老的。Map 按插入顺序迭代，最早写入的排在最前面。
+  while (likeGuards.size > LIKE_GUARD_MAX_ENTRIES) {
+    const oldest = likeGuards.keys().next();
+    if (oldest.done) break;
+    likeGuards.delete(oldest.value);
   }
 }
 

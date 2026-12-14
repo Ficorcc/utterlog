@@ -3877,10 +3877,12 @@ html[data-theme='ShanYing'] .post-related-empty {
 
 /* ═══ 8. 悬浮阅读工具条（feng-reading-tools） ═══════════════════════ */
 
+/* 底部固定层要避开设备的底部指示条：底距 = 原值 + 安全区内边距。
+   安全区在没开 viewport-fit=cover 的页面上恒为 0，取值保持原样。 */
 html[data-theme='ShanYing'] .sy-reading-tools {
   position: fixed;
   left: 50%;
-  bottom: 22px;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
   z-index: 55;
   display: flex;
   align-items: center;
@@ -5395,7 +5397,9 @@ html[data-theme='ShanYing'] .sy-footer-inner {
    *     法务行 padding-top 22 → 12（-10，见 .sy-footer-legal）
    * 合计 -56 → 185 - 56 = 129px，正好 -30%。 */
   gap: 12px;
-  padding: 28px 34px 16px;
+  /* 页脚是页面最后一块内容：底部留白再叠一层安全区，
+     免得法务行被设备的底部指示条压住。 */
+  padding: 28px 34px calc(16px + env(safe-area-inset-bottom, 0px));
   color: #eef1f5;
 }
 
@@ -5695,7 +5699,7 @@ html[data-theme='ShanYing'] .sy-footer-legal .sy-auth-dock {
 html[data-theme='ShanYing'] .sy-top {
   position: fixed;
   right: 26px;
-  bottom: 26px;
+  bottom: calc(26px + env(safe-area-inset-bottom, 0px));
   z-index: 54;
   display: grid;
   place-items: center;
@@ -6162,12 +6166,12 @@ html[data-theme='ShanYing'] .sy-hub-tabs a {
   }
 
   html[data-theme='ShanYing'] .sy-reading-tools {
-    bottom: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   }
 
   html[data-theme='ShanYing'] .sy-top {
     right: 14px;
-    bottom: 74px;
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
   }
 
   /* 页脚里的博主入口：「登录」两个字得留着（未登录时没有头像可认），
@@ -6191,7 +6195,7 @@ html[data-theme='ShanYing'] .sy-hub-tabs a {
    * 合计 -21 → 188 - 21 = 167px，相对改前的 235px 是 -29%。 */
   html[data-theme='ShanYing'] .sy-footer-inner {
     gap: 8px;
-    padding: 16px 18px 10px;
+    padding: 16px 18px calc(10px + env(safe-area-inset-bottom, 0px));
   }
 
   html[data-theme='ShanYing'] .sy-footer-main {
@@ -7157,12 +7161,13 @@ html[data-theme='ShanYing'][data-shanying-mode='dark'] {
 }
 
 /* 只有「返回顶部」还是 fixed 浮层，需要被 --sy-footer-clearance 顶上去；
-   博主入口已经收进页脚，不再参与。Footer.tsx 里的观察器仍然保留。 */
+   博主入口已经收进页脚，不再参与。Footer.tsx 里的观察器仍然保留。
+   底距再叠一层安全区，避免被设备的底部指示条压住。 */
 html[data-theme='ShanYing'] .sy-top {
-  bottom: max(26px, var(--sy-footer-clearance, 0px));
+  bottom: calc(max(26px, var(--sy-footer-clearance, 0px)) + env(safe-area-inset-bottom, 0px));
 }
 @media (max-width: 767px) {
-  html[data-theme='ShanYing'] .sy-top { bottom: max(74px, var(--sy-footer-clearance, 0px)); }
+  html[data-theme='ShanYing'] .sy-top { bottom: calc(max(74px, var(--sy-footer-clearance, 0px)) + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* Fine white weather outline, matching the reference's upper-right placement. */

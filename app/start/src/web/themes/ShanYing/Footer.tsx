@@ -23,6 +23,7 @@ import { resolveSiteTimeZone } from '@/lib/timezone';
 import { resolveScene, sceneImageUrl, sceneImageSmallUrl, sceneImageAvifUrl, sceneImageAvifSmallUrl } from './shanying-scene';
 import { hourInTimeZone } from './shanying-shared';
 import HomeAuthDock from './HomeAuthDock';
+import { useFocusTrap } from '@/components/ui/Modal';
 
 type FooterStatus = {
   count: number;
@@ -122,6 +123,10 @@ function FooterPresence() {
     };
   }, [open]);
 
+  // 焦点陷阱：在线访客面板是个只读浮层（里面没有可交互元素），
+  // 所以打开时不抢焦点；关闭时把焦点还给触发它的按钮。
+  useFocusTrap({ active: open, containerRef: panelRef, autoFocus: false, pullFocus: false });
+
   if (!status?.enabled) return <span className="sy-footer-presence-slot" aria-hidden="true" />;
   const latest = status.latest;
   const locationParts = [latest?.region, latest?.city].map((part) => String(part || '').trim()).filter(Boolean);
@@ -151,7 +156,7 @@ function FooterPresence() {
         </span>
       )}
       {open && typeof document !== 'undefined' && createPortal(
-        <div ref={panelRef} className="sy-footer-online-panel" role="dialog" aria-label="当前在线访客">
+        <div ref={panelRef} className="sy-footer-online-panel" role="dialog" aria-label="当前在线访客" tabIndex={-1}>
           <header>
             <span><i className="sy-footer-presence-dot" aria-hidden="true" />当前在线</span>
             <small>{visitors.length} 人</small>

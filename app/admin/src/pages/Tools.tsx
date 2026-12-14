@@ -50,9 +50,17 @@ export default function ToolsPage({ initialTab = 'wp-sync' }: { initialTab?: Too
   useEffect(() => { if (activeTab === 'backup') { fetchBackupData(); fetchBackupSettings(); } }, [activeTab]);
 
   // Backup handlers
-  const fetchBackupData = () => {
-    api.get('/backup/stats').then((r: any) => setStats(r.data || r)).catch(() => {});
-    api.get('/backup/list').then((r: any) => setBackups(r.data || [])).catch(() => {});
+  const fetchBackupData = async () => {
+    try {
+      const [statsRes, listRes]: any[] = await Promise.all([
+        api.get('/backup/stats'),
+        api.get('/backup/list'),
+      ]);
+      setStats(statsRes.data || statsRes);
+      setBackups(listRes.data || []);
+    } catch {
+      toast.error('读取备份信息失败');
+    }
   };
 
   const createBackup = async () => {
@@ -102,7 +110,9 @@ export default function ToolsPage({ initialTab = 'wp-sync' }: { initialTab?: Too
       setBackupSchedule(opts.backup_schedule || 'off');
       setBackupKeep(opts.backup_keep || '10');
       setS3Configured(!!(opts.s3_endpoint && opts.s3_bucket && opts.s3_access_key));
-    } catch {}
+    } catch {
+      toast.error('读取备份设置失败');
+    }
   };
 
   const saveBackupSettings = async () => {

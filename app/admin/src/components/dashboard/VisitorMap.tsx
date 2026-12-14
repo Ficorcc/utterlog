@@ -28,7 +28,11 @@ export default function VisitorMap({ period }: { period: string }) {
       const options = r.data || r || {};
       setMapboxToken(String(options.mapbox_access_token || options.footprint_mapbox_token || '').trim());
       setMapboxApiUrl(String(options.mapbox_api_url || '').trim() || 'https://api.mapbox.com');
-    }).catch(() => {});
+    }).catch((error) => {
+      // Mapbox token 读不到时地图降级成没有底图的样子，不影响其它面板；
+      // 记一笔到控制台，方便排查为什么没渲染底图。
+      console.error('读取地图配置失败：', error);
+    });
   }, []);
 
   useEffect(() => {
@@ -36,11 +40,19 @@ export default function VisitorMap({ period }: { period: string }) {
       const payload = r.data || r || {};
       const points = Array.isArray(payload) ? payload : payload.points;
       setPoints(Array.isArray(points) ? points : []);
-    }).catch(() => {});
+    }).catch((error) => {
+      // 地图点位是面板之一，取不到就留空地图，记一笔到控制台。
+      console.error('读取访客点位失败：', error);
+    });
   }, [period]);
 
   useEffect(() => {
-    const fetchOnline = () => api.get('/analytics/online').then((r: any) => setOnlineUsers(Array.isArray(r.data?.online) ? r.data.online : [])).catch(() => {});
+    const fetchOnline = () => api.get('/analytics/online')
+      .then((r: any) => setOnlineUsers(Array.isArray(r.data?.online) ? r.data.online : []))
+      .catch((error) => {
+        // 在线人数是每 30 秒轮询一次的辅助指标，失败不打扰用户，只记日志。
+        console.error('读取在线人数失败：', error);
+      });
     fetchOnline();
     const timer = setInterval(fetchOnline, 30000);
     return () => clearInterval(timer);

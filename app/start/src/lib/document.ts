@@ -23,49 +23,33 @@ export function startDocumentLinks(ctx: ThemeContextData | null | undefined): Do
     // 位置放在 manifest 之后：前三个 link 是 favicon / apple-touch-icon /
     // manifest 的固定顺序（有测试断言），主题样式表又必须排在最后。
     { rel: 'me', href: 'https://amber.pub/u/ficor' },
-    // 上游 v3.0.0 把这一段整块换成了 static.bluecdn.com（它自己的 CDN），
-    // 并且只预加载 solid 与 light 两个 FontAwesome 字族。
-    // 本站继续用自建的 img.ficor.net 镜像，并且预加载四个字族
-    // （solid / regular / brands / light）—— 覆盖范围是上游的超集，
-    // 所以上游那两项预加载（solid、light）在这里已经覆盖到了，不会丢。
+    // 上游 v3.0.0 把 FontAwesome 换成了 static.bluecdn.com（它自己的 CDN），
+    // 并且只预加载 solid 与 light 两个字族。本站继续用自建的 img.ficor.net
+    // 镜像，预加载覆盖范围是上游的超集，上游那两项在这里已经覆盖到了。
     { rel: 'preconnect', href: 'https://img.ficor.net', crossOrigin: 'anonymous' },
-    // Most article images are served from the site's upload host. Warm its
-    // DNS/TCP/TLS connection while the document is parsed so the first image
-    // can start transferring immediately when it enters the viewport.
-    { rel: 'preconnect', href: 'https://img.ficor.net', crossOrigin: 'anonymous' },
+    // 评论头像走外部平台，首页就有二十来处引用。这两个域名只用来取 DNS，
+    // 提前解析能让头像请求少等一个往返；没有连接预建立，隐私面也不扩大。
+    { rel: 'dns-prefetch', href: 'https://weavatar.com' },
+    { rel: 'dns-prefetch', href: 'https://cravatar.cn' },
     // FontAwesome uses font-display:block, so every family that actually renders
     // on the first screen must be preloaded or its glyphs pop in a later wave.
-    // regular(全站 111 处) 与 brands(22 处，首页社交图标) 的用量不比 solid/light
-    // 少，之前只预备了两个族，导致图标分两波出现。
+    // 预加载的是子集字体：整包 7.x 里几千个图标字形里，本站实际用到的只有
+    // 两百来个，子集化后单个字族从几百 KB 降到二十几 KB。
     { rel: 'preload', as: 'font', type: 'font/woff2', crossOrigin: 'anonymous',
-      href: 'https://img.ficor.net/libs/fontawesome/7.3.1/webfonts/fa-solid-900.woff2' },
+      href: 'https://img.ficor.net/libs/fontawesome/7.3.1-subset/fa-subset-fa-solid-900.woff2' },
     { rel: 'preload', as: 'font', type: 'font/woff2', crossOrigin: 'anonymous',
-      href: 'https://img.ficor.net/libs/fontawesome/7.3.1/webfonts/fa-regular-400.woff2' },
+      href: 'https://img.ficor.net/libs/fontawesome/7.3.1-subset/fa-subset-fa-regular-400.woff2' },
     { rel: 'preload', as: 'font', type: 'font/woff2', crossOrigin: 'anonymous',
-      href: 'https://img.ficor.net/libs/fontawesome/7.3.1/webfonts/fa-brands-400.woff2' },
+      href: 'https://img.ficor.net/libs/fontawesome/7.3.1-subset/fa-subset-fa-brands-400.woff2' },
     { rel: 'preload', as: 'font', type: 'font/woff2', crossOrigin: 'anonymous',
-      href: 'https://img.ficor.net/libs/fontawesome/7.3.1/webfonts/fa-light-300.woff2' },
-    { rel: 'stylesheet', href: 'https://img.ficor.net/libs/fontawesome/7.3.1/css/all.min.css' },
+      href: 'https://img.ficor.net/libs/fontawesome/7.3.1-subset/fa-subset-fa-light-300.woff2' },
+    // 字体样式表用的是子集版：只保留本站真正会用到的图标规则，其余字节
+    // 与官方整包一致（@font-face / @supports / @media 原样保留）。
+    { rel: 'stylesheet', href: 'https://img.ficor.net/libs/fontawesome/7.3.1-subset/fa-subset.css' },
+    // 中文正文字体与标题字体，两份都是实打实的 @font-face 源，保留。
     { rel: 'stylesheet', href: 'https://img.ficor.net/fonts/noto-sans-sc.css' },
     { rel: 'stylesheet', href: 'https://img.ficor.net/fonts/alimama-fangyuanti.css' },
-    { rel: 'stylesheet', href: 'https://img.ficor.net/fonts/luo.css' },
-    // 下面三份原先写在 globals.css 的 `@import url(...)` 里。CSS @import 必须等
-    // 宿主样式表下载并解析完才会发起请求，等于给首屏多串一截关键路径；
-    // 提到这里由 <link> 与其它样式表并行发起。
-    { rel: 'stylesheet', href: 'https://img.ficor.net/fonts/fugaz-one.css' },
-    { rel: 'stylesheet', href: 'https://img.ficor.net/fonts/ubuntu.css' },
-    { rel: 'stylesheet', href: 'https://img.ficor.net/fonts/google-sans-code.css' },
     ...(ctx ? [{ rel: 'stylesheet', href: `/themes/${ctx.theme.name}/styles.css?v=${ctx.theme.manifest?.version || '0'}` }] : []),
   ];
-  if (ctx?.theme.name !== 'ShanYing') return links;
-
-  // ShanYing uses system UI text, Alimama headings and Noto article text, so
-  // the four Latin webfont stylesheets below are dead weight here. But the
-  // FontAwesome woff2 preloads must stay: the icon families are all rendered
-  // on the first screen (solid / regular / brands / light), and FontAwesome
-  // ships font-display:block — without the preload the glyphs stay invisible
-  // until the font lands, which is the blank-square window the preload
-  // exists to prevent.
-  const unusedFonts = new Set(['luo.css', 'fugaz-one.css', 'ubuntu.css', 'google-sans-code.css']);
-  return links.filter((link) => !unusedFonts.has(link.href.split('/').pop() || ''));
+  return links;
 }

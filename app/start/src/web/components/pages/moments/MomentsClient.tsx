@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useState, useRef, memo } from 'react';
 import { momentsApi, mediaApi, geoApi } from '@/lib/api';
 import { useAuthStore } from '@/lib/store';
 import { useThemeContext } from '@/lib/theme-context';
@@ -9,6 +9,7 @@ import { formatRelativeTime } from '@/lib/relative-time';
 import PageTitle from '@/components/blog/PageTitle';
 import Lightbox from '@/components/blog/Lightbox';
 import ResilientImage from '@/components/blog/ResilientImage';
+import { useFocusTrap } from '@/components/ui/Modal';
 import { MomentCommentRow, MomentReplyCard } from './MomentComments';
 import { ShanYingRecentHeatmap } from '@/themes/ShanYing/shanying-shared';
 import toast from 'react-hot-toast';
@@ -82,11 +83,17 @@ function formatMomentSource(source?: string | null) {
 }
 
 function momentCardHeight(moment: any) {
-  const imageCount = parseImages(moment).length;
+  return momentCardHeightForImages(parseImages(moment).length);
+}
+
+function momentCardHeightForImages(imageCount: number) {
   if (imageCount >= 3) return 440;
   if (imageCount > 0) return 330;
   return 310;
 }
+
+/** 没有评论时的占位数组：必须复用同一个引用，否则 memo 每次都失效。 */
+const NO_COMMENTS: any[] = [];
 
 function getMomentPositions(moments: any[], cols = 4) {
   const cardW = 250;
@@ -129,6 +136,204 @@ type MomentsPageProps = {
   initialComposerOpen?: boolean;
 };
 
+type MomentCardProps = {
+  moment: any;
+  index: number;
+  /** 散落布局（桌面）还是竖排（移动端） */
+  scattered: boolean;
+  /** 这张卡是不是当前激活的那张 */
+  isActive: boolean;
+  /** 点赞请求在途 */
+  liking: boolean;
+  /** 评论面板是否展开 */
+  commentsOpen: boolean;
+  /** 评论是否在加载 */
+  commentsLoading: boolean;
+  /** 已加载的评论（空数组用共享常量，保证引用稳定） */
+  comments: any[];
+  onTagClick: (event: React.MouseEvent, tag: string) => void;
+  onLike: (event: React.MouseEvent<HTMLButtonElement>, moment: any) => void;
+  onToggleComments: (event: React.MouseEvent, moment: any, index: number) => void;
+  onOpenComment: (event: React.MouseEvent | undefined, momentId: number, target?: any) => void;
+  onOpenLightbox: (imgs: string[], index: number, originRect: DOMRect | null) => void;
+};
+
+/**
+ * 单张说说卡片。
+ *
+ * memo 化是这里的关键：底栏避让要跟着滚动改一个 state，那次重渲染会把
+ * 整页几十张卡片全部带一遍。props 只带「跟这张卡有关」的数据，
+ * 回调一律是稳定的 useCallback，所以无关卡片的重渲染会被直接跳过。
+ */
+const MomentCard = memo(function MomentCard({
+  moment,
+  index,
+  scattered,
+  isActive,
+  liking,
+  commentsOpen,
+  commentsLoading,
+  comments,
+  onTagClick,
+  onLike,
+  onToggleComments,
+  onOpenComment,
+  onOpenLightbox,
+}: MomentCardProps) {
+  const tag = moment.mood || null;
+  const tagColor = tag ? getTagColor(tag) : null;
+  const imgs = useMemo(() => parseImages(moment), [moment]);
+  const sourceLabel = useMemo(() => formatMomentSource(moment.source), [moment]);
+  const compactHeight = momentCardHeightForImages(imgs.length);
+  const momentId = Number(moment.id);
+
+  // 散落布局里卡片不许跨行覆盖：未激活时硬限制总高度并裁
+  // 掉超长内容（文字配合 line-clamp 平滑截断），激活时解除
+  // 限制看全部，z-index 升到最顶不会再压到任何邻居。
+  // 外层 frame 不裁切，保留 tag badge 突出在卡角的设计；
+  // 内层 clip 才是真正的内容容器并加 overflow: hidden。
+  return (
+    <div style={{ position: 'relative' }}>
+      {/* Tag badge — 在 frame 之外，不被 inner clip 裁掉 */}
+      {tag && tagColor && (
+        <button
+          onClick={(e) => onTagClick(e, tag)}
+          style={{
+            position: 'absolute', top: '-6px', right: '-6px', zIndex: 2,
+            background: tagColor.bg, color: tagColor.text,
+            fontSize: '10px', fontWeight: 600,
+            padding: '3px 10px 3px 8px', borderRadius: '4px',
+            letterSpacing: '0.03em', border: 'none', cursor: 'pointer',
+            boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+            display: 'flex', alignItems: 'center', gap: '3px',
+          }}
+        >
+          <span style={{ fontSize: '11px' }}>+</span> {tag}
+        </button>
+      )}
+
+      <div className="moment-card" style={{
+        background: 'var(--community-surface, #fff)',
+        borderRadius: '2px',
+        boxShadow: isActive ? '0 12px 40px rgba(0,0,0,0.15)' : '0 2px 12px rgba(0,0,0,0.06)',
+        maxHeight: scattered && !isActive ? `${compactHeight}px` : 'none',
+        overflow: scattered && !isActive ? 'hidden' : 'visible',
+      }}>
+        {/* Text content */}
+        <div style={{ padding: '20px 24px' }}>
+          <div style={{ marginBottom: '12px' }}>
+            <span suppressHydrationWarning style={{ fontSize: '10px', color: 'var(--community-muted, #9e9a93)', letterSpacing: '0.08em' }}>{formatRelativeTime(moment.created_at)}</span>
+          </div>
+          {moment.content && (
+            <p style={{
+              fontSize: '14px', lineHeight: 1.85, color: 'var(--community-text, #2b2a28)',
+              whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+              margin: 0,
+              ...(scattered && !isActive ? {
+                display: '-webkit-box',
+                WebkitLineClamp: imgs.length > 0 ? 2 : 6,
+                WebkitBoxOrient: 'vertical' as const,
+                overflow: 'hidden',
+              } : {}),
+            }}>{moment.content}</p>
+          )}
+          {(moment.location || sourceLabel) && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '14px', fontSize: '11px', color: 'var(--community-muted, #b8b4ad)' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                {moment.location && <><i className="fa-regular fa-location-dot" style={{ fontSize: '10px' }} />{moment.location}</>}
+              </span>
+              {sourceLabel && <span style={{ fontSize: '10px', color: 'var(--community-muted, #c4c0b8)' }}>via {sourceLabel}</span>}
+            </div>
+          )}
+        </div>
+
+        {/* Images */}
+        {imgs.length === 1 && (
+          <ResilientImage src={imgs[0]} alt="" onClick={(e) => { e.stopPropagation(); onOpenLightbox(imgs, 0, e.currentTarget.getBoundingClientRect()); }}
+            style={{ width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', cursor: 'zoom-in', display: 'block' }} />
+        )}
+        {imgs.length >= 2 && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px' }}>
+            {imgs.map((url, idx) => (
+              <ResilientImage key={idx} src={url} alt="" onClick={(e) => { e.stopPropagation(); onOpenLightbox(imgs, idx, e.currentTarget.getBoundingClientRect()); }}
+                style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', cursor: 'zoom-in', display: 'block' }} />
+            ))}
+          </div>
+        )}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', minHeight: '54px', padding: '10px 16px 14px', borderTop: '1px solid var(--community-border, #eee)' }}>
+          <button
+            type="button"
+            onClick={(event) => onLike(event, moment)}
+            disabled={liking}
+            aria-pressed={Boolean(moment.liked)}
+            aria-label={moment.liked ? '取消点赞' : '点赞'}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '6px', minHeight: '30px', padding: '4px 10px',
+              border: `1px solid ${moment.liked ? '#d94f66' : 'var(--community-border, #dedad4)'}`,
+              borderRadius: '999px', background: moment.liked ? '#d94f66' : 'transparent',
+              color: moment.liked ? '#fff' : 'var(--community-muted, #7a7670)', cursor: liking ? 'wait' : 'pointer',
+              font: 'inherit', fontSize: '12px', fontWeight: 600, opacity: liking ? 0.7 : 1,
+            }}
+          >
+            <i className={moment.liked ? 'fa-solid fa-heart' : 'fa-regular fa-heart'} aria-hidden="true" />
+            <span>{Number(moment.like_count || 0)}</span>
+          </button>
+          <button
+            type="button"
+            onClick={(event) => onToggleComments(event, moment, index)}
+            aria-expanded={commentsOpen}
+            aria-label={commentsOpen ? '收起评论' : '展开评论'}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '6px', minHeight: '30px', padding: '4px 10px',
+              border: `1px solid ${commentsOpen ? '#4a9e8e' : 'var(--community-border, #dedad4)'}`,
+              borderRadius: '999px', background: commentsOpen ? '#4a9e8e' : 'transparent',
+              color: commentsOpen ? '#fff' : 'var(--community-muted, #7a7670)', cursor: 'pointer',
+              font: 'inherit', fontSize: '12px', fontWeight: 600,
+            }}
+          >
+            <i className="fa-regular fa-comment" aria-hidden="true" />
+            <span>{Number(moment.comment_count || 0)}</span>
+          </button>
+        </div>
+        {commentsOpen && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ borderTop: '1px solid var(--community-border, #eee)', padding: '14px 20px 16px', background: 'var(--community-soft, #faf9f6)' }}
+          >
+            {commentsLoading ? (
+              <p style={{ margin: 0, fontSize: '12px', color: 'var(--community-muted, #9e9a93)', textAlign: 'center', padding: '10px 0' }}>评论加载中…</p>
+            ) : comments.length === 0 ? (
+              <p style={{ margin: '0 0 10px', fontSize: '12px', color: 'var(--community-muted, #9e9a93)', textAlign: 'center', padding: '6px 0' }}>还没有评论，来抢沙发～</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
+                {comments.map((c: any) => (
+                  <MomentCommentRow
+                    key={c.id}
+                    comment={c}
+                    timeText={formatRelativeTime(Number(c.created_at))}
+                    onReply={(target) => onOpenComment(undefined, momentId, target)}
+                  />
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={(event) => onOpenComment(event, momentId)}
+              style={{
+                width: '100%', padding: '7px 0', fontSize: '12px', fontWeight: 600,
+                border: '1px dashed var(--community-border, #dedad4)', borderRadius: '8px',
+                background: 'transparent', color: 'var(--community-muted, #7a7670)', cursor: 'pointer',
+              }}
+            >
+              <i className="fa-regular fa-pen-to-square" aria-hidden="true" style={{ marginRight: '5px' }} />写评论
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
+
 export default function MomentsPage({
   boot: _boot,
   initialLoaded = false,
@@ -164,8 +369,17 @@ export default function MomentsPage({
   const [commentFormError, setCommentFormError] = useState('');
   const [commentSubmitting, setCommentSubmitting] = useState(false);
 
-  const loadMomentComments = async (momentId: number) => {
-    if (commentLoadingIds.includes(momentId)) return;
+  // 供 useCallback 稳定引用读取的镜像：评论缓存与加载中的 id 集合
+  // 会被卡片回调读到，放进 ref 就不会让回调每次渲染都换身份。
+  const commentsCacheRef = useRef(commentsCache);
+  commentsCacheRef.current = commentsCache;
+  const commentLoadingIdsRef = useRef(commentLoadingIds);
+  commentLoadingIdsRef.current = commentLoadingIds;
+  const likingIdsRef = useRef(likingIds);
+  likingIdsRef.current = likingIds;
+
+  const loadMomentComments = useCallback(async (momentId: number) => {
+    if (commentLoadingIdsRef.current.includes(momentId)) return;
     setCommentLoadingIds((ids) => [...ids, momentId]);
     try {
       const r: any = await momentsApi.comments(momentId);
@@ -173,9 +387,9 @@ export default function MomentsPage({
     } catch {} finally {
       setCommentLoadingIds((ids) => ids.filter((x) => x !== momentId));
     }
-  };
+  }, []);
 
-  const toggleMomentComments = (event: React.MouseEvent, m: any, index: number) => {
+  const toggleMomentComments = useCallback((event: React.MouseEvent, m: any, index: number) => {
     event.stopPropagation();
     const id = Number(m.id);
     if (!Number.isInteger(id)) return;
@@ -185,13 +399,13 @@ export default function MomentsPage({
       if (next.has(id)) next.delete(id);
       else {
         next.add(id);
-        if (!commentsCache[id]) void loadMomentComments(id);
+        if (!commentsCacheRef.current[id]) void loadMomentComments(id);
       }
       return next;
     });
-  };
+  }, [loadMomentComments]);
 
-  const openCommentModal = (event: React.MouseEvent | undefined, momentId: number, target?: any) => {
+  const openCommentModal = useCallback((event: React.MouseEvent | undefined, momentId: number, target?: any) => {
     event?.stopPropagation();
     setCommentFormError('');
     try {
@@ -206,12 +420,12 @@ export default function MomentsPage({
       content: String(target.content || ''),
     } : null);
     setCommentModal(momentId);
-  };
+  }, []);
 
-  const closeCommentModal = () => {
+  const closeCommentModal = useCallback(() => {
     setCommentModal(null);
     setReplyTarget(null);
-  };
+  }, []);
 
   const submitMomentComment = async () => {
     if (commentModal === null || commentSubmitting) return;
@@ -258,6 +472,7 @@ export default function MomentsPage({
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [commentModal]);
+
   const source = '网页'; // Auto-detected: 网页 for web, Telegram for bot
   const [tags, setTags] = useState<string[]>(seededTags);
   const [filterTag, setFilterTag] = useState<string | null>(null);
@@ -265,6 +480,14 @@ export default function MomentsPage({
   const fileInputRef = useRef<HTMLInputElement>(null);
   // 发布说说弹窗的表单本体：回车提交时用它 requestSubmit()
   const composerFormRef = useRef<HTMLFormElement>(null);
+  // 两个弹窗的容器：焦点陷阱挂在这上面
+  const composerRef = useRef<HTMLDivElement>(null);
+  const commentModalRef = useRef<HTMLDivElement>(null);
+
+  // 焦点陷阱：发布弹窗与评论弹窗打开时把焦点锁在里面，
+  // 关闭时还给打开前那个按钮。
+  useFocusTrap({ active: showComposer, containerRef: composerRef, initialFocusRef: textareaRef });
+  useFocusTrap({ active: commentModal !== null, containerRef: commentModalRef });
 
   // Lightbox state —— 用全站共享 <Lightbox> 组件（FLIP 缩放、键盘导航、
   // 滚动锁定、UI 按钮等全部由组件负责）。state 形态对齐 Lightbox 的
@@ -280,6 +503,13 @@ export default function MomentsPage({
   const [activeCard, setActiveCard] = useState<number | null>(null);
   const [topZ, setTopZ] = useState(100);
   const [cardZs, setCardZs] = useState<Record<number, number>>({});
+  // 给稳定的 useCallback 回调读取最新值用（避免回调每次渲染换身份）
+  const activeCardRef = useRef(activeCard);
+  activeCardRef.current = activeCard;
+  const topZRef = useRef(topZ);
+  topZRef.current = topZ;
+  const cardZsRef = useRef(cardZs);
+  cardZsRef.current = cardZs;
   const [isMobile, setIsMobile] = useState(false);
   // 列数随视口宽度自适应：<640=1, <960=2, <1280=3, 否则 4
   // ShanYing 内容区较窄，最多 3 列；其余主题按视口断点自适应。
@@ -339,22 +569,36 @@ export default function MomentsPage({
   }, [theme?.name]);
 
   // 工具栏避让 footer：监听 .blog-main 滚动，footer 露出多少 toolbar 就上抬多少
+  //
+  // scroll 事件的触发频率远高于渲染帧率（一帧能来十几次），每次都读
+  // 4 个布局属性会强制重排，再 setState 把整页几十张卡片带一遍重渲染。
+  // 这里用 requestAnimationFrame 把同一帧内的多次滚动合并成一次计算，
+  // 卸载时把还没跑的那一帧撤掉。
   useEffect(() => {
     const scrollEl = document.querySelector('.blog-main') as HTMLElement | null;
     if (!scrollEl) return;
-    const onScroll = () => {
+    let frame = 0;
+    const read = () => {
+      frame = 0;
       const footer = scrollEl.querySelector('footer') as HTMLElement | null;
       if (!footer) { setToolbarLift(0); return; }
       const fh = footer.offsetHeight;
       const scrollBottom = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
       // footer 顶边距视口底的距离 = scrollBottom（footer 完全在下方时 = fh）
       // 当 scrollBottom < fh 表示 footer 已露出 (fh - scrollBottom) 高度
-      setToolbarLift(Math.max(0, fh - scrollBottom));
+      const lift = Math.max(0, fh - scrollBottom);
+      // 量化到整像素：变化不足 1px 不值得触发一次重渲染
+      setToolbarLift((prev) => (Math.round(lift) === prev ? prev : Math.round(lift)));
+    };
+    const onScroll = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(read);
     };
     scrollEl.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll);
-    onScroll();
+    read();
     return () => {
+      if (frame) window.cancelAnimationFrame(frame);
       scrollEl.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onScroll);
     };
@@ -466,10 +710,10 @@ export default function MomentsPage({
     else form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   };
 
-  const handleMomentLike = async (event: React.MouseEvent<HTMLButtonElement>, moment: any) => {
+  const handleMomentLike = useCallback(async (event: React.MouseEvent<HTMLButtonElement>, moment: any) => {
     event.stopPropagation();
     const id = Number(moment.id);
-    if (!Number.isInteger(id) || likingIds.includes(id)) return;
+    if (!Number.isInteger(id) || likingIdsRef.current.includes(id)) return;
     setLikingIds((ids) => [...ids, id]);
     try {
       const response: any = await momentsApi.toggleLike(id);
@@ -484,7 +728,7 @@ export default function MomentsPage({
     } finally {
       setLikingIds((ids) => ids.filter((value) => value !== id));
     }
-  };
+  }, []);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -538,14 +782,60 @@ export default function MomentsPage({
     );
   };
 
-  const openLightbox = (imgs: string[], index: number, originRect: DOMRect | null) => {
+  const openLightbox = useCallback((imgs: string[], index: number, originRect: DOMRect | null) => {
     // Honour Settings → 图片处理 → 启用灯箱; ImageEffects.tsx writes
     // data-img-lightbox on <html> so we can early-return when admin
     // has the toggle off.
     if (document.documentElement.dataset.imgLightbox === '0') return;
     const list = imgs.map((src) => ({ src, alt: '' }));
     setLightbox({ list, index, originRect });
-  };
+  }, []);
+
+  // 点标签徽章 → 按该标签筛选（点同一个标签取消筛选）
+  const handleTagClick = useCallback((event: React.MouseEvent, tag: string) => {
+    event.stopPropagation();
+    setFilterTag((prev) => prev === tag ? null : tag);
+  }, []);
+
+  // 筛选后的列表：只有筛选条件或数据变了才重算
+  const filteredMoments = useMemo(() => {
+    let list = filterTag ? moments.filter(m => m.mood === filterTag) : [...moments];
+    if (filterYear !== null) {
+      list = list.filter(m => {
+        const parts = datePartsInTimeZone(m.created_at, timeZone);
+        if (parts.year !== filterYear) return false;
+        if (filterMonth !== null && parts.month - 1 !== filterMonth) return false;
+        return true;
+      });
+    }
+    return list;
+  }, [moments, filterTag, filterYear, filterMonth, timeZone]);
+
+  // 散落布局的坐标与容器高度：只跟列表和列数有关
+  const { positions, height: containerH } = useMemo(
+    () => getMomentPositions(filteredMoments, cols),
+    [filteredMoments, cols],
+  );
+  // 容器宽度随列数收口，少几列时不留大片右侧空白：cols*250 + (cols-1)*35 + 50 噪声余量
+  const containerW = cols * 250 + (cols - 1) * 35 + 50;
+
+  const handleCardClick = useCallback((e: React.MouseEvent, i: number) => {
+    e.stopPropagation();
+    if (activeCardRef.current === i) return; // already active, do nothing (no navigation for moments)
+    const newZ = topZRef.current + 1;
+    setTopZ(newZ);
+    setCardZs(prev => ({ ...prev, [i]: newZ }));
+    setActiveCard(i);
+  }, []);
+
+  // 鼠标进入时把这张卡升到最顶，离开后保留升过的 z（用户视线扫到哪张
+  // 就看清哪张），避免散落布局里的图片或长文字视觉上被相邻卡片压住。
+  const handleCardHover = useCallback((i: number) => {
+    if ((cardZsRef.current[i] || 0) >= topZRef.current) return;
+    const newZ = topZRef.current + 1;
+    setTopZ(newZ);
+    setCardZs(prev => ({ ...prev, [i]: newZ }));
+  }, []);
 
   return (
     <div
@@ -598,241 +888,87 @@ export default function MomentsPage({
             </div>
           )}
 
-          {(() => {
-            let filtered = filterTag ? moments.filter(m => m.mood === filterTag) : [...moments];
-            if (filterYear !== null) {
-              filtered = filtered.filter(m => {
-                const parts = datePartsInTimeZone(m.created_at, timeZone);
-                if (parts.year !== filterYear) return false;
-                if (filterMonth !== null && parts.month - 1 !== filterMonth) return false;
-                return true;
-              });
-            }
-            const { positions, height: containerH } = getMomentPositions(filtered, cols);
-            // 容器宽度随列数收口，少几列时不留大片右侧空白：cols*250 + (cols-1)*35 + 50 噪声余量
-            const containerW = cols * 250 + (cols - 1) * 35 + 50;
-
-            const handleCardClick = (e: React.MouseEvent, i: number) => {
-              e.stopPropagation();
-              if (activeCard === i) return; // already active, do nothing (no navigation for moments)
-              const newZ = topZ + 1;
-              setTopZ(newZ);
-              setCardZs(prev => ({ ...prev, [i]: newZ }));
-              setActiveCard(i);
-            };
-
-            const renderCard = (m: any, i: number, scattered: boolean) => {
-              const tag = m.mood || null;
-              const tagColor = tag ? getTagColor(tag) : null;
-              const imgs = parseImages(m);
-              const isActive = activeCard === i;
-              const sourceLabel = formatMomentSource(m.source);
-              const compactHeight = momentCardHeight(m);
-
-              // 散落布局里卡片不许跨行覆盖：未激活时硬限制总高度并裁
-                // 掉超长内容（文字配合 line-clamp 平滑截断），激活时解除
-                // 限制看全部，z-index 升到最顶不会再压到任何邻居。
-                // 外层 frame 不裁切，保留 tag badge 突出在卡角的设计；
-                // 内层 clip 才是真正的内容容器并加 overflow: hidden。
+          {isMobile ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '500px', margin: '0 auto' }}>
+              {filteredMoments.map((m: any, i: number) => (
+                <div key={m.id}>
+                  <MomentCard
+                    moment={m}
+                    index={i}
+                    scattered={false}
+                    isActive={activeCard === i}
+                    liking={likingIds.includes(Number(m.id))}
+                    commentsOpen={openComments.has(Number(m.id))}
+                    commentsLoading={commentLoadingIds.includes(Number(m.id))}
+                    comments={commentsCache[Number(m.id)] || NO_COMMENTS}
+                    onTagClick={handleTagClick}
+                    onLike={handleMomentLike}
+                    onToggleComments={toggleMomentComments}
+                    onOpenComment={openCommentModal}
+                    onOpenLightbox={openLightbox}
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div
+              onClick={() => setActiveCard(null)}
+              style={{ position: 'relative', isolation: 'isolate', maxWidth: `${containerW}px`, margin: '0 auto', height: containerH }}
+            >
+              {filteredMoments.map((m: any, i: number) => {
+                const pos = positions[i];
+                const isActive = activeCard === i;
+                const z = cardZs[i] || (filteredMoments.length - i);
                 return (
-                <div style={{ position: 'relative' }}>
-                  {/* Tag badge — 在 frame 之外，不被 inner clip 裁掉 */}
-                  {tag && tagColor && (
-                    <button
-                      onClick={(e) => { e.stopPropagation(); setFilterTag(filterTag === tag ? null : tag); }}
-                      style={{
-                        position: 'absolute', top: '-6px', right: '-6px', zIndex: 2,
-                        background: tagColor.bg, color: tagColor.text,
-                        fontSize: '10px', fontWeight: 600,
-                        padding: '3px 10px 3px 8px', borderRadius: '4px',
-                        letterSpacing: '0.03em', border: 'none', cursor: 'pointer',
-                        boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-                        display: 'flex', alignItems: 'center', gap: '3px',
-                      }}
-                    >
-                      <span style={{ fontSize: '11px' }}>+</span> {tag}
-                    </button>
-                  )}
-
-                  <div className="moment-card" style={{
-                    background: 'var(--community-surface, #fff)',
-                    borderRadius: '2px',
-                    boxShadow: isActive ? '0 12px 40px rgba(0,0,0,0.15)' : '0 2px 12px rgba(0,0,0,0.06)',
-                    maxHeight: scattered && !isActive ? `${compactHeight}px` : 'none',
-                    overflow: scattered && !isActive ? 'hidden' : 'visible',
-                  }}>
-                    {/* Text content */}
-                    <div style={{ padding: '20px 24px' }}>
-                      <div style={{ marginBottom: '12px' }}>
-                        <span suppressHydrationWarning style={{ fontSize: '10px', color: 'var(--community-muted, #9e9a93)', letterSpacing: '0.08em' }}>{formatRelativeTime(m.created_at)}</span>
-                      </div>
-                      {m.content && (
-                        <p style={{
-                          fontSize: '14px', lineHeight: 1.85, color: 'var(--community-text, #2b2a28)',
-                          whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-                          margin: 0,
-                          ...(scattered && !isActive ? {
-                            display: '-webkit-box',
-                            WebkitLineClamp: imgs.length > 0 ? 2 : 6,
-                            WebkitBoxOrient: 'vertical' as const,
-                            overflow: 'hidden',
-                          } : {}),
-                        }}>{m.content}</p>
-                      )}
-                      {(m.location || sourceLabel) && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '14px', fontSize: '11px', color: 'var(--community-muted, #b8b4ad)' }}>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                            {m.location && <><i className="fa-regular fa-location-dot" style={{ fontSize: '10px' }} />{m.location}</>}
-                          </span>
-                          {sourceLabel && <span style={{ fontSize: '10px', color: 'var(--community-muted, #c4c0b8)' }}>via {sourceLabel}</span>}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Images */}
-                    {imgs.length === 1 && (
-                      <ResilientImage src={imgs[0]} alt="" onClick={(e) => { e.stopPropagation(); openLightbox(imgs, 0, e.currentTarget.getBoundingClientRect()); }}
-                        style={{ width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', cursor: 'zoom-in', display: 'block' }} />
-                    )}
-                    {imgs.length >= 2 && (
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px' }}>
-                        {imgs.map((url, idx) => (
-                          <ResilientImage key={idx} src={url} alt="" onClick={(e) => { e.stopPropagation(); openLightbox(imgs, idx, e.currentTarget.getBoundingClientRect()); }}
-                            style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', cursor: 'zoom-in', display: 'block' }} />
-                        ))}
-                      </div>
-                    )}
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', minHeight: '54px', padding: '10px 16px 14px', borderTop: '1px solid var(--community-border, #eee)' }}>
-                      <button
-                        type="button"
-                        onClick={(event) => handleMomentLike(event, m)}
-                        disabled={likingIds.includes(Number(m.id))}
-                        aria-pressed={Boolean(m.liked)}
-                        aria-label={m.liked ? '取消点赞' : '点赞'}
-                        style={{
-                          display: 'inline-flex', alignItems: 'center', gap: '6px', minHeight: '30px', padding: '4px 10px',
-                          border: `1px solid ${m.liked ? '#d94f66' : 'var(--community-border, #dedad4)'}`,
-                          borderRadius: '999px', background: m.liked ? '#d94f66' : 'transparent',
-                          color: m.liked ? '#fff' : 'var(--community-muted, #7a7670)', cursor: likingIds.includes(Number(m.id)) ? 'wait' : 'pointer',
-                          font: 'inherit', fontSize: '12px', fontWeight: 600, opacity: likingIds.includes(Number(m.id)) ? 0.7 : 1,
-                        }}
-                      >
-                        <i className={m.liked ? 'fa-solid fa-heart' : 'fa-regular fa-heart'} aria-hidden="true" />
-                        <span>{Number(m.like_count || 0)}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(event) => toggleMomentComments(event, m, i)}
-                        aria-expanded={openComments.has(Number(m.id))}
-                        aria-label={openComments.has(Number(m.id)) ? '收起评论' : '展开评论'}
-                        style={{
-                          display: 'inline-flex', alignItems: 'center', gap: '6px', minHeight: '30px', padding: '4px 10px',
-                          border: `1px solid ${openComments.has(Number(m.id)) ? '#4a9e8e' : 'var(--community-border, #dedad4)'}`,
-                          borderRadius: '999px', background: openComments.has(Number(m.id)) ? '#4a9e8e' : 'transparent',
-                          color: openComments.has(Number(m.id)) ? '#fff' : 'var(--community-muted, #7a7670)', cursor: 'pointer',
-                          font: 'inherit', fontSize: '12px', fontWeight: 600,
-                        }}
-                      >
-                        <i className="fa-regular fa-comment" aria-hidden="true" />
-                        <span>{Number(m.comment_count || 0)}</span>
-                      </button>
-                    </div>
-                    {openComments.has(Number(m.id)) && (
-                      <div
-                        onClick={(e) => e.stopPropagation()}
-                        style={{ borderTop: '1px solid var(--community-border, #eee)', padding: '14px 20px 16px', background: 'var(--community-soft, #faf9f6)' }}
-                      >
-                        {commentLoadingIds.includes(Number(m.id)) ? (
-                          <p style={{ margin: 0, fontSize: '12px', color: 'var(--community-muted, #9e9a93)', textAlign: 'center', padding: '10px 0' }}>评论加载中…</p>
-                        ) : (commentsCache[Number(m.id)] || []).length === 0 ? (
-                          <p style={{ margin: '0 0 10px', fontSize: '12px', color: 'var(--community-muted, #9e9a93)', textAlign: 'center', padding: '6px 0' }}>还没有评论，来抢沙发～</p>
-                        ) : (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '12px' }}>
-                            {(commentsCache[Number(m.id)] || []).map((c: any) => (
-                              <MomentCommentRow
-                                key={c.id}
-                                comment={c}
-                                timeText={formatRelativeTime(Number(c.created_at))}
-                                onReply={(target) => openCommentModal(undefined, Number(m.id), target)}
-                              />
-                            ))}
-                          </div>
-                        )}
-                        <button
-                          type="button"
-                          onClick={(event) => openCommentModal(event, Number(m.id))}
-                          style={{
-                            width: '100%', padding: '7px 0', fontSize: '12px', fontWeight: 600,
-                            border: '1px dashed var(--community-border, #dedad4)', borderRadius: '8px',
-                            background: 'transparent', color: 'var(--community-muted, #7a7670)', cursor: 'pointer',
-                          }}
-                        >
-                          <i className="fa-regular fa-pen-to-square" aria-hidden="true" style={{ marginRight: '5px' }} />写评论
-                        </button>
-                      </div>
-                    )}
+                  <div
+                    key={m.id}
+                    onClick={(e) => handleCardClick(e, i)}
+                    onMouseEnter={() => handleCardHover(i)}
+                    style={{
+                      position: 'absolute',
+                      left: pos.x + 30,
+                      top: pos.y + 10,
+                      width: '250px',
+                      transform: `rotate(${isActive ? 0 : pos.rotation}deg) scale(${isActive ? 1.03 : 1})`,
+                      zIndex: z,
+                      cursor: 'default',
+                      transition: 'transform 0.25s ease, box-shadow 0.25s ease',
+                    }}
+                  >
+                    <MomentCard
+                      moment={m}
+                      index={i}
+                      scattered
+                      isActive={isActive}
+                      liking={likingIds.includes(Number(m.id))}
+                      commentsOpen={openComments.has(Number(m.id))}
+                      commentsLoading={commentLoadingIds.includes(Number(m.id))}
+                      comments={commentsCache[Number(m.id)] || NO_COMMENTS}
+                      onTagClick={handleTagClick}
+                      onLike={handleMomentLike}
+                      onToggleComments={toggleMomentComments}
+                      onOpenComment={openCommentModal}
+                      onOpenLightbox={openLightbox}
+                    />
                   </div>
-                </div>
-              );
-            };
-
-            if (isMobile) {
-              return (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '500px', margin: '0 auto' }}>
-                  {filtered.map((m: any, i: number) => (
-                    <div key={m.id}>{renderCard(m, i, false)}</div>
-                  ))}
-                </div>
-              );
-            }
-
-            return (
-              <div
-                onClick={() => setActiveCard(null)}
-                style={{ position: 'relative', isolation: 'isolate', maxWidth: `${containerW}px`, margin: '0 auto', height: containerH }}
-              >
-                {filtered.map((m: any, i: number) => {
-                  const pos = positions[i];
-                  const isActive = activeCard === i;
-                  const z = cardZs[i] || (filtered.length - i);
-                  // 鼠标进入时把这张卡升到最顶，离开后保留升过的 z（用户视
-                  // 线扫到哪张就看清哪张），避免散落布局里的图片或长文字
-                  // 视觉上被相邻卡片压住。
-                  const handleHover = () => {
-                    if ((cardZs[i] || 0) >= topZ) return;
-                    const newZ = topZ + 1;
-                    setTopZ(newZ);
-                    setCardZs(prev => ({ ...prev, [i]: newZ }));
-                  };
-                  return (
-                    <div
-                      key={m.id}
-                      onClick={(e) => handleCardClick(e, i)}
-                      onMouseEnter={handleHover}
-                      style={{
-                        position: 'absolute',
-                        left: pos.x + 30,
-                        top: pos.y + 10,
-                        width: '250px',
-                        transform: `rotate(${isActive ? 0 : pos.rotation}deg) scale(${isActive ? 1.03 : 1})`,
-                        zIndex: z,
-                        cursor: 'default',
-                        transition: 'transform 0.25s ease, box-shadow 0.25s ease',
-                      }}
-                    >
-                      {renderCard(m, i, true)}
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })()}
+                );
+              })}
+            </div>
+          )}
         </>
       )}
       </div>
 
-      {/* ==================== Floating Bottom Toolbar ==================== */}
-      <div style={{ position: 'fixed', bottom: `${32 + toolbarLift}px`, left: '50%', transform: 'translateX(-50%)', zIndex: 1000, transition: 'bottom 0.18s ease-out' }}>
+      {/* ==================== Floating Bottom Toolbar ====================
+          bottom 叠了安全区：viewport meta 开了 viewport-fit=cover 之后，
+          env(safe-area-inset-bottom) 才是 iPhone 底部指示条的真实高度，
+          不叠的话底栏会被系统指示条压住、点不到最下面那排按钮。
+          toolbarLift（footer 避让上移量）照旧加在同一个 calc 里。 */}
+      <div style={{
+        position: 'fixed',
+        bottom: `calc(32px + ${toolbarLift}px + env(safe-area-inset-bottom, 0px))`,
+        left: '50%', transform: 'translateX(-50%)', zIndex: 1000, transition: 'bottom 0.18s ease-out',
+      }}>
         <div className="moments-toolbar" style={{
           display: 'flex', alignItems: 'center', gap: '8px', height: '54px',
           background: 'var(--community-glass, rgba(255,255,255,0.88))', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)',
@@ -1049,7 +1185,15 @@ export default function MomentsPage({
           style={{ position: 'fixed', inset: 0, zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.15)', backdropFilter: 'blur(4px)' }}
           onClick={(e) => { if (e.target === e.currentTarget) setShowComposer(false); }}
         >
-          <div className="moments-composer" style={{ width: '520px', maxWidth: '90vw', background: 'var(--community-surface, #fff)', borderRadius: '12px', boxShadow: '0 20px 60px rgba(0,0,0,0.12)', position: 'relative', overflow: 'hidden' }}>
+          <div
+            ref={composerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="moments-composer-title"
+            tabIndex={-1}
+            className="moments-composer"
+            style={{ width: '520px', maxWidth: '90vw', background: 'var(--community-surface, #fff)', borderRadius: '12px', boxShadow: '0 20px 60px rgba(0,0,0,0.12)', position: 'relative', overflow: 'hidden' }}
+          >
             {/* Badge */}
             <div className={`moments-composer-badge${mood ? '' : ' is-default'}`} style={{
               position: 'absolute', top: '-1px', right: '24px',
@@ -1064,7 +1208,7 @@ export default function MomentsPage({
             <div style={{ padding: '28px' }}>
               {/* Header */}
               <div style={{ marginBottom: '20px' }}>
-                <span style={{ fontSize: '14px', color: 'var(--community-muted, #9e9a93)' }}>写点什么？</span>
+                <span id="moments-composer-title" style={{ fontSize: '14px', color: 'var(--community-muted, #9e9a93)' }}>写点什么？</span>
               </div>
 
               {/* 输入区整体是一个真 <form>：回车提交与点「发布」按钮同一条路 */}
@@ -1190,9 +1334,12 @@ export default function MomentsPage({
           style={{ position: 'fixed', inset: 0, zIndex: 3000, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}
         >
           <div
+            ref={commentModalRef}
             onClick={(e) => e.stopPropagation()}
             role="dialog"
+            aria-modal="true"
             aria-label="评论说说"
+            tabIndex={-1}
             style={{ width: 'min(440px, 100%)', background: 'var(--community-surface, #fff)', borderRadius: '14px', boxShadow: '0 24px 80px rgba(0,0,0,0.3)', padding: '22px 24px 20px', maxHeight: '86vh', overflowY: 'auto' }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>

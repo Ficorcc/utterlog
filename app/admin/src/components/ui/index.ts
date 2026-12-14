@@ -18,3 +18,4 @@ export {
   MetricGrid,
   RatingStars,
 } from './admin-shared';
+export { ListPagination } from './list-pagination';

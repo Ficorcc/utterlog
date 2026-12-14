@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { normalizeSiteHost } from '@shared/link-match';
 import { config, table } from '../config';
@@ -95,29 +95,6 @@ export function findFeedIcon(host: string): string {
     if (hasFeedIcon(candidate)) return feedIconUrl(candidate);
   }
   return '';
-}
-
-/**
- * 已经抓到的图标清单：host → 本站地址。
- * 目录里存的文件名带了哈希，这里没法从文件名反推 host，改成读一份
- * index.json（host → file）来做映射。
- */
-export function cachedFeedIcons(): Map<string, string> {
-  const map = new Map<string, string>();
-  const dir = join(config.uploadDir, FEED_ICON_DIR);
-  try {
-    for (const file of readdirSync(dir)) {
-      if (!file.endsWith('.webp')) continue;
-      // 文件名形如 <host>-<hash>.webp，host 本身不含 '-' 结尾的哈希段，
-      // 直接去掉最后一段 8 位哈希 + 破折号即可还原。
-      const match = /^(.*)-[0-9a-f]{8}\.webp$/.exec(file);
-      if (!match) continue;
-      map.set(match[1], `/uploads/${FEED_ICON_DIR}/${file}`);
-    }
-  } catch {
-    // 目录还不存在，说明一个都没抓到，返回空表
-  }
-  return map;
 }
 
 /**

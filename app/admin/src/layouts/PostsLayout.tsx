@@ -10,7 +10,7 @@ export function usePostsToolbar() {
   return useContext(ToolbarContext);
 }
 
-const tabs: { to: string; label: string; key: string; icon: LucideIcon; end?: boolean }[] = [
+const tabs: { to: string; label: string; key: string; icon: LucideIcon; end?: boolean | undefined }[] = [
   { to: '/posts', label: '全部文章', key: 'admin.posts.tabs.all', icon: FileText, end: true },
   { to: '/posts/categories', label: '分类', key: 'admin.nav.categories', icon: Folder },
   { to: '/posts/tags', label: '标签', key: 'admin.nav.tags', icon: Tag },
@@ -52,7 +52,7 @@ export default function PostsLayout() {
                 <NavLink
                   key={tab.to}
                   to={tab.to}
-                  end={tab.end}
+                  end={tab.end ?? false}
                   role="tab"
                   className="no-underline"
                 >

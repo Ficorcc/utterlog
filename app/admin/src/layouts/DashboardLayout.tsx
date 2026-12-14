@@ -126,7 +126,7 @@ function resolveTitle(pathname: string): PageMeta {
   if (pathname.startsWith('/posts/edit/')) return { label: '编辑文章', en: 'Edit Post', icon: Pencil };
   if (pathname.startsWith('/pages/edit/')) return { label: '编辑页面', en: 'Edit Page', icon: Pencil };
   if (pathname.startsWith('/comments/')) {
-    const s = pathname.split('/')[2];
+    const s = pathname.split('/')[2] ?? '';
     const map: Record<string, PageMeta> = {
       pending: { label: '待审核评论', en: 'Pending Comments', icon: Clock },
       spam:    { label: '垃圾评论',   en: 'Spam',             icon: Ban },
@@ -138,7 +138,10 @@ function resolveTitle(pathname: string): PageMeta {
   // Longest-prefix fallback
   const sorted = Object.keys(pageTitleMap).sort((a, b) => b.length - a.length);
   for (const p of sorted) {
-    if (p !== '/' && pathname.startsWith(p)) return pageTitleMap[p];
+    if (p !== '/' && pathname.startsWith(p)) {
+      const meta = pageTitleMap[p];
+      if (meta) return meta;
+    }
   }
   return EMPTY;
 }

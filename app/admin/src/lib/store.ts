@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import toast from 'react-hot-toast';
 import { persist } from 'zustand/middleware';
 import { authApi } from './api';
 
@@ -123,13 +124,18 @@ export const useAuthStore = create<AuthState>()(
         //
         // axios 的请求拦截器是异步执行的，等它跑到时下面这行 clearSession()
         // 早就把 accessToken 清成 null 了 —— 请求不带 Authorization，服务端
-        // 收到 401、不会把令牌版本 +1，.catch(() => {}) 又把错误吞掉。
+        // 收到 401、不会把令牌版本 +1，错误又被吞掉。
         // 「登出」于是又变回纯粹的界面动作：别人捡到那把令牌照样能用满 30 天。
         //
         // 服务端把令牌版本 +1 之后，这个账号之前签发的令牌（access 和 refresh
         // 都算，含别的设备上还没退的那几把）全部作废。
         const token = get().accessToken;
-        authApi.logout(token).catch(() => {});
+        // 登出请求失败意味着服务端没有把令牌版本 +1，本地清掉的只是界面状态，
+        // 那把令牌在有效期内仍然能用。必须告诉用户，不能装作已经登出。
+        authApi.logout(token).catch((error) => {
+          toast.error('登出请求失败，服务端令牌可能仍然有效，请稍后重试');
+          console.error('登出请求失败：', error);
+        });
         get().clearSession();
       },
 

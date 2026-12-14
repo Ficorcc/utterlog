@@ -3,7 +3,9 @@ export function siteHostname(input: string): string {
   if (!raw) return '';
   try {
     if (/^https?:\/\//i.test(raw)) return new URL(raw).hostname;
-    return raw.replace(/^\/\//, '').split('/')[0].split(':')[0];
+    // split 永远至少返回一个元素，取不到时退回空串（实际不会发生）
+    const host = raw.replace(/^\/\//, '').split('/')[0] ?? '';
+    return host.split(':')[0] ?? '';
   } catch {
     return '';
   }

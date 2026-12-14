@@ -12,6 +12,7 @@ import {
 import { sendPostPublishedTelegram } from '../telegram';
 import { sendPostPublishedWechat } from '../wechat';
 import { readResolvedOptionMap } from './options';
+import { stripMarkdownExcerpt } from '../public-post-fields';
 import { publishedWallClockParts } from '../wall-clock';
 
 /**
@@ -47,29 +48,6 @@ function simpleSlug(input: unknown) {
     .replace(/^-+|-+$/g, '')
     .slice(0, 180);
   return slug || crypto.randomUUID().slice(0, 8);
-}
-
-function stripMarkdownExcerpt(content: string, maxLen = 200) {
-  let text = String(content || '');
-  while (text.includes('```')) {
-    const start = text.indexOf('```');
-    const end = text.indexOf('```', start + 3);
-    if (end < 0) {
-      text = text.slice(0, start);
-      break;
-    }
-    text = `${text.slice(0, start)}${text.slice(end + 3)}`;
-  }
-  text = text
-    .replace(/!\[[^\]]*]\([^)]*\)/g, '')
-    .replace(/\[([^\]]+)]\([^)]*\)/g, '$1')
-    .replace(/[*_~`]/g, '')
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith('#') && !line.startsWith('---') && !line.startsWith('>'))
-    .join(' ')
-    .trim();
-  return [...text].slice(0, maxLen).join('');
 }
 
 /**
@@ -642,7 +620,10 @@ async function notifyPublished(postId: number, wasPublished: boolean) {
   if (wasPublished) return;
   const options: Record<string, string> = await readResolvedOptionMap(false).catch(() => ({}));
   const post = await one<Record<string, unknown>>(
-    `select p.*, coalesce((select m.slug from ${table('relationships')} r join ${table('metas')} m on m.id = r.meta_id
+    // 显式列清单：发通知只需要标题与拼链接要用的几个字段。整行查会把
+    // embedding（1536 维向量）这些用不上的东西也一起捞出来。
+    `select p.id, p.title, p.slug, p.display_id, p.type, p.status, p.published_at, p.created_at,
+            coalesce((select m.slug from ${table('relationships')} r join ${table('metas')} m on m.id = r.meta_id
      where r.post_id = p.id and m.type = 'category' order by m.id asc limit 1), '') as category_slug
      from ${table('posts')} p where p.id = $1`, [postId],
   ).catch(() => null);

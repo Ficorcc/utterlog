@@ -44,11 +44,6 @@ function cacheSet(name: string, value: string) {
   cache.set(name, { value, expiresAt: Date.now() + OPTION_CACHE_TTL_MS });
 }
 
-/** 供测试用：清空选项缓存。 */
-export function resetOptionCache() {
-  cache.clear();
-}
-
 /**
  * 让某个选项的缓存立刻失效。
  *

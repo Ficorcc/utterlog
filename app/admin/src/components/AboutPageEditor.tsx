@@ -215,7 +215,11 @@ export default function AboutPageEditor({ open, onClose }: { open: boolean; onCl
       const next = [...prev[key]];
       const target = index + dir;
       if (target < 0 || target >= next.length) return prev;
-      [next[index], next[target]] = [next[target], next[index]];
+      const current = next[index];
+      const moved = next[target];
+      if (!current || !moved) return prev;
+      next[index] = moved;
+      next[target] = current;
       return { ...prev, [key]: next };
     });
   };

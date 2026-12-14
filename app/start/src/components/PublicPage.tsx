@@ -498,9 +498,6 @@ export function PublicPage({ data }: { data: PublicPageData }) {
           }
         }
         if (data.kind === 'about') {
-          // 主题可以接管关于页，没接管时用应用层默认页。
-          const Component = ctx ? getThemeComponents(ctx.theme.name).AboutPage : undefined;
-          if (Component) return <Component recentPosts={data.recentPosts} />;
           const C = pageComponent('about', AboutContent);
           return <C goodsItems={data.goodsItems} musicItems={data.musicItems} />;
         }
@@ -522,33 +519,18 @@ export function PublicPage({ data }: { data: PublicPageData }) {
           return <C initialRows={data.rows} options={ctx?.options || {}} />;
         }
         if (data.kind === 'moments') {
-          // 主题可以接管说说页，没接管时用应用层默认的散落式瀑布。
-          const Component = ctx ? getThemeComponents(ctx.theme.name).MomentsPage : undefined;
-          if (Component) return <Component initialMoments={data.moments} />;
           const C = pageComponent('moments', MomentsClient);
           return <C initialLoaded initialMoments={data.moments} initialTags={data.tags} initialFetchedAt={data.fetchedAt} />;
         }
         if (data.kind === 'client' && data.page === 'links') {
-          // 主题可以接管友链页，没接管时用应用层默认页。
-          const Component = ctx ? getThemeComponents(ctx.theme.name).LinksPage : undefined;
-          if (Component) return <Component initialLinks={data.items || []} initialOptions={ctx?.options || {}} />;
           const C = pageComponent('links', LinksClient);
           return <C initialLinks={data.items || []} initialOptions={ctx?.options || {}} />;
         }
         if (data.kind === 'client' && data.page === 'feeds') {
-          // 主题可以接管订阅页；没接管时先回退到主题的朋友圈视图，
-          // 再不行回到应用层默认时间线。
-          const Feeds = ctx ? getThemeComponents(ctx.theme.name).FeedsPage : undefined;
-          if (Feeds) return <Feeds friends={data.friends || []} total={data.total} withPosts={data.withPosts} />;
-          const Friends = ctx ? getThemeComponents(ctx.theme.name).FriendsPage : undefined;
-          if (Friends) return <Friends friends={data.friends || []} />;
           const C = pageComponent('feeds', FeedsClient);
           return <C />;
         }
         if (data.kind === 'friends') {
-          // 主题可以接管朋友圈页，没接管时用应用层默认页。
-          const Component = ctx ? getThemeComponents(ctx.theme.name).FriendsPage : undefined;
-          if (Component) return <Component friends={data.friends} total={data.total} withPosts={data.withPosts} />;
           const C = pageComponent('friends', FriendsClient);
           return <C friends={data.friends} />;
         }

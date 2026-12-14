@@ -136,7 +136,7 @@ export default function MediaTab({
         </div>
         {databaseCleanupResult && (
           <div className="mt-4 grid grid-cols-4 gap-2">
-            {[
+            {([
               ['media_missing_files', t('admin.settings.media.cleanup.mediaMissingFiles', '缺失媒体')],
               ['album_links_reset', t('admin.settings.media.cleanup.albumLinksReset', '相册关联')],
               ['album_covers_cleared', t('admin.settings.media.cleanup.albumCoversCleared', '失效封面')],
@@ -146,7 +146,7 @@ export default function MediaTab({
               ['expired_tokens_deleted', t('admin.settings.media.cleanup.expiredTokensDeleted', '过期令牌')],
               ['expired_bans_deleted', t('admin.settings.media.cleanup.expiredBansDeleted', '过期封禁')],
               ['total', t('admin.settings.media.cleanup.total', '合计')],
-            ].map(([key, label]) => (
+            ] as const).map(([key, label]) => (
               <div key={key} className={cn('rounded-md border border-border px-3 py-2.5', key === 'total' ? 'bg-primary/5' : 'bg-muted')}>
                 <div className={cn('font-mono text-lg leading-tight', key === 'total' ? 'text-primary' : 'text-foreground')}>{Number(databaseCleanupResult[key] || 0)}</div>
                 <div className="mt-1 text-2xs text-muted-foreground">{label}</div>

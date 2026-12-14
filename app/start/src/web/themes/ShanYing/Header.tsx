@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import NavMenu, { MenuTree } from './NavMenu';
 import { Icon, cycleMode, modeLabel, useShanYingMode } from './shanying-shared';
+import { useFocusTrap } from '@/components/ui/Modal';
 
 const API_BASE = '/api/v1';
 
@@ -43,6 +44,8 @@ export default function Header() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const gliderRef = useRef<HTMLSpanElement>(null);
+  // 搜索结果面板：焦点陷阱挂在这上面
+  const searchPanelRef = useRef<HTMLDivElement>(null);
 
   const siteName = site.title || 'Utterlog';
   const navItems: MenuItem[] = menus.header ?? [];
@@ -102,6 +105,17 @@ export default function Header() {
     const id = window.requestAnimationFrame(() => searchInputRef.current?.focus());
     return () => window.cancelAnimationFrame(id);
   }, [searchOpen]);
+
+  // 焦点陷阱：搜索结果面板是个非模态浮层（输入框在面板外），
+  // 所以不抢初始焦点、也不把外部焦点拉回来 —— 只在焦点进入面板后
+  // 让 Tab 在面板内的结果链接之间循环，关闭时把焦点还给输入框。
+  useFocusTrap({
+    active: searchOpen,
+    containerRef: searchPanelRef,
+    autoFocus: false,
+    pullFocus: false,
+    initialFocusRef: searchInputRef,
+  });
 
   // 菜单下划线滑块：跟随当前项，若没有匹配项就跟随被悬停/聚焦的项。
   const isActive = useCallback(
@@ -367,7 +381,7 @@ export default function Header() {
         </div>
 
         {searchOpen && (
-          <div className="sy-search-panel" role="dialog" aria-modal="false" aria-label="搜索结果">
+          <div ref={searchPanelRef} className="sy-search-panel" role="dialog" aria-modal="false" aria-label="搜索结果" tabIndex={-1}>
             {searching && <p className="sy-search-empty">搜索中…</p>}
             {!searching && query.trim().length < 2 && <p className="sy-search-empty">输入至少两个字符开始搜索</p>}
             {!searching && query.trim().length >= 2 && results.length === 0 && <p className="sy-search-empty">没有匹配文章</p>}

@@ -90,12 +90,29 @@ export async function updateAdminComment(id: number, input: Record<string, unkno
   });
 }
 
+/**
+ * 「按状态批量操作」一次最多处理多少条评论。
+ *
+ * 这个上限是必要的：一次 update 几千行会把整张表锁住。问题在于原来是
+ * `limit 5000` **静默截断** —— 库里有一万条待审评论时，后台点「全部通过」
+ * 只处理前五千条，界面上却显示成全部成功，没有任何提示。
+ *
+ * 现在的做法是：多取一条用来探测是否超限，超了就直接报错，
+ * 让操作者明确知道一次处理不完，而不是拿到一个残缺的结果。
+ */
+const BATCH_ALL_LIMIT = 5000;
+
 async function resolveBatchIds(tx: any, ids: number[], allStatus?: string) {
   if (allStatus && allowedStatuses.has(allStatus)) {
     const rows = await tx.unsafe(
-      `select id from ${table('comments')} where status = $1 order by id asc limit 5000`,
+      `select id from ${table('comments')} where status = $1 order by id asc limit ${BATCH_ALL_LIMIT + 1}`,
       [allStatus],
     ) as Array<{ id: number }>;
+    if (rows.length > BATCH_ALL_LIMIT) {
+      throw new Error(
+        `too many comments match status "${allStatus}" (more than ${BATCH_ALL_LIMIT}); narrow the selection first`,
+      );
+    }
     return rows.map((row) => Number(row.id));
   }
   return ids;

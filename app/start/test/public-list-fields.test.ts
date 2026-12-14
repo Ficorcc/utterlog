@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import {
   PUBLIC_EXCERPT_SOURCE,
   PUBLIC_POST_COLUMNS,
@@ -16,9 +15,6 @@ import {
  *   2. 主题预热只预热**激活**主题的 chunk，不兜底到别的主题；
  *   3. 语法高亮只注册本站会用到的语言，不再拖进 refractor 的 38 种。
  */
-
-const readSource = (relative: string) =>
-  readFileSync(new URL(relative, import.meta.url), 'utf8');
 
 const columns = SUMMARY_POST_COLUMNS.map((column) => column.replace(/^p\./, ''));
 
@@ -64,16 +60,6 @@ describe('列表场景的字段白名单', () => {
       .toEqual(['id', 'name', 'slug', 'icon', 'type']);
   });
 
-  test('列表模式不整行取；公开接口按白名单取，管理员仍整行取', () => {
-    const source = readSource('../src/backend/public-read.ts');
-    expect(source).toContain("params.fields === 'summary'");
-    // 公开接口（匿名访客）走自己的白名单：没有正文、没有同步来源标识。
-    expect(source).toContain('PUBLIC_POST_COLUMNS');
-    expect(source).toContain('PUBLIC_EXCERPT_SOURCE');
-    // 管理员仍然整行取 —— 后台要看得见同步来源与全部内部字段。
-    expect(source).toContain("? 'p.*'");
-  });
-
   test('公开接口的白名单里没有同步来源标识，也没有正文', () => {
     const publicColumns = PUBLIC_POST_COLUMNS.map((c) => c.replace(/^p\./, ''));
     expect(publicColumns).toContain('id');
@@ -94,33 +80,6 @@ describe('列表场景的字段白名单', () => {
     expect(stripSiteOrigin(row, true)).toBe(row);
     expect(stripSiteOriginList([row])[0].source_site_uuid).toBeUndefined();
     expect(stripSiteOriginList([row], true)[0].source_site_uuid).toBe('abc');
-  });
-
-  test('embedding 不再进任何响应体', () => {
-    const source = readSource('../src/backend/public-read.ts');
-    expect(source).toContain('delete next.embedding;');
-  });
-});
-
-describe('主题首屏预热', () => {
-  const source = readSource('../src/web/lib/theme.ts');
-
-  test('不再兜底到默认主题', () => {
-    // 原来的写法 `themeChunkFactories[active] || themeChunkFactories[DEFAULT_BLOG_THEME]`
-    // 在站点跑 ShanYing 时，会把 Azure 的四个 chunk（实测 54,598 字节）白拉下来。
-    expect(source).not.toContain('themeChunkFactories[DEFAULT_BLOG_THEME]');
-  });
-
-  test('两套内置主题都有首屏 chunk 表项', () => {
-    // Layout 是 Suspense 边界的直接子节点：它没就位，hydration 期间整页白屏。
-    expect(source).toMatch(/Azure:\s*\{\s*Layout:/);
-    expect(source).toMatch(/ShanYing:\s*\{\s*Layout:/);
-    expect(source).toMatch(/Azure:\s*\{[^}]*Header:/);
-    expect(source).toMatch(/ShanYing:\s*\{[^}]*Header:/);
-  });
-
-  test('首页卡片只在首页预热', () => {
-    expect(source).toContain("path === '/' || /^\\/page\\/\\d+$/.test(path)");
   });
 });
 

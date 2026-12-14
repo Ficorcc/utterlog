@@ -1,7 +1,7 @@
 
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useLocation, useSearchParams } from '@/lib/router';
-import { postsApi, categoriesApi, mediaApi, optionsApi } from '@/lib/api';
+import { postsApi, categoriesApi, mediaApi, optionsApi, readListResult } from '@/lib/api';
 import toast from 'react-hot-toast';
 import {
   Button, Input, Textarea, Label, Switch,
@@ -84,6 +84,8 @@ export default function CreatePostPage() {
   const [coverAiLoading, setCoverAiLoading] = useState(false);
   const [insertType, setInsertType] = useState<string | null>(null);
   const [insertItems, setInsertItems] = useState<any[]>([]);
+  // 插入内容弹窗一次只拿服务端允许的上限条数，真实条数更多时要说明白。
+  const [insertTotal, setInsertTotal] = useState(0);
   const [insertLoading, setInsertLoading] = useState(false);
 
   const [categories, setCategories] = useState<any[]>([]);
@@ -106,13 +108,19 @@ export default function CreatePostPage() {
         if (d.excerpt) setExcerpt(d.excerpt);
         if (Array.isArray(d.footprints)) setFootprints(d.footprints);
         if (d.footprintsEnabled) setFootprintsEnabled(true);
-      } catch {}
+      } catch {
+        // 本地草稿读不出来（不是合法 JSON 或已损坏）→ 当作没有草稿继续，
+        // 不能因为一份草稿坏了就拦住新建文章。
+      }
     }
-    categoriesApi.list().then((r: any) => setCategories(r.data || [])).catch(() => {});
+    // 分类是下拉候选项，不是列表页 —— 要的是候选项全集（服务端单次上限 500）。
+    categoriesApi.list({ per_page: 500 })
+      .then((r: any) => setCategories(r.data || []))
+      .catch(() => toast.error(t('admin.categories.toast.fetchFailed', '获取分类失败')));
     optionsApi.list().then((r: any) => {
       const o = r.data || r || {};
       setAiFlags({ summary: o.ai_summary_auto === 'true', image: o.ai_image_auto === 'true', slug: o.ai_slug_auto === 'true', keywords: o.ai_keywords_auto === 'true', polish: o.ai_polish_auto === 'true' });
-    }).catch(() => {});
+    }).catch(() => toast.error(t('admin.settings.toast.fetchFailed', '获取设置失败')));
     // 默认发布时间填"现在"，按 site_timezone 渲染（远程站长 / 跨时区
      // admin 都能看到跟站点一致的时间）。
     setPublishAt(adminDateYMDHM(new Date()));
@@ -275,7 +283,10 @@ export default function CreatePostPage() {
                     const endpoint = type === '音乐' ? '/music' : type === '图书' ? '/books' : type === '电影' ? '/movies' : '/moments';
                     const r: any = await api.get(endpoint, { params: { per_page: 500 } });
                     setInsertItems(r.data || []);
-                  } catch {}
+                    setInsertTotal(readListResult(r).total);
+                  } catch {
+                    toast.error(t('admin.common.loadFailed', '加载失败'));
+                  }
                   setInsertLoading(false);
                 }}
               />
@@ -551,6 +562,11 @@ export default function CreatePostPage() {
             {!insertLoading && insertItems.length === 0 && (
               <p className="py-5 text-center text-xs-plus text-muted-foreground">
                 {t('admin.postEditor.noInsertData', '暂无{type}数据，请先在对应页面添加', { type: insertType ?? '' })}
+              </p>
+            )}
+            {!insertLoading && insertTotal > insertItems.length && (
+              <p className="mb-3 text-xs text-muted-foreground">
+                共 {insertTotal} 条，当前只列出了前 {insertItems.length} 条。
               </p>
             )}
             {insertItems.map((item: any) => (

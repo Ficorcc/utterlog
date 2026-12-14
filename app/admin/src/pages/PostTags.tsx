@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { tagsApi } from '@/lib/api';
+import { tagsApi, readListResult } from '@/lib/api';
+import { usePagedList } from '@/lib/use-paged-list';
 import toast from 'react-hot-toast';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -10,6 +11,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '@/components/ui/shadcn';
 import { RowAction } from '@/components/ui/row-actions';
+import { ListPagination } from '@/components/ui';
 import { usePostsToolbar } from '@/layouts/PostsLayout';
 import { useI18n } from '@/lib/i18n';
 
@@ -23,9 +25,10 @@ type TagForm = z.infer<typeof tagSchema>;
 
 export default function TagsPage() {
   const { t } = useI18n();
-  const [tags, setTags] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  // 检索词分两层：输入框里的 search 是草稿，回车 / 点检索后才成为 keyword，
+  // keyword 变了才重新拉数据（服务端本身支持标签检索）。
+  const [keyword, setKeyword] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
@@ -48,10 +51,10 @@ export default function TagsPage() {
             placeholder={t('admin.tags.searchPlaceholder', '搜索标签…')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && fetchTags()}
+            onKeyDown={(e) => e.key === 'Enter' && setKeyword(search.trim())}
             className="w-56"
           />
-          <Button variant="outline" size="icon" title={t('common.search', '搜索')} onClick={fetchTags}>
+          <Button variant="outline" size="icon" title={t('common.search', '搜索')} onClick={() => setKeyword(search.trim())}>
             <Search />
           </Button>
         </div>
@@ -60,16 +63,14 @@ export default function TagsPage() {
     return () => setToolbar(null);
   }, [search, t]);
 
-  useEffect(() => { fetchTags(); }, []);
-
-  const fetchTags = async () => {
-    setLoading(true);
-    try {
-      const response: any = await tagsApi.list({ page: 1, limit: 500, search });
-      setTags(response.data || []);
-    } catch { toast.error(t('admin.tags.toast.fetchFailed', '获取标签失败')); }
-    finally { setLoading(false); }
-  };
+  // 标签列表走服务端分页 + 服务端检索：总数与当前区间由页脚显示，翻页能看到全部标签。
+  const {
+    rows: tags, total, page, pageSize, loading, goToPage, reload: fetchTags,
+  } = usePagedList<any>(async (targetPage, perPage) => {
+    const response: any = await tagsApi.list({ page: targetPage, per_page: perPage, search: keyword });
+    const result = readListResult(response);
+    return { rows: result.rows, total: result.total };
+  }, { deps: [keyword], onError: () => toast.error(t('admin.tags.toast.fetchFailed', '获取标签失败')) });
 
   const openCreate = () => { setEditingId(null); reset({ name: '', slug: '', description: '' }); setIsModalOpen(true); };
   const openEdit = (tag: any) => { setEditingId(tag.id); reset({ name: tag.name, slug: tag.slug, description: tag.description || '' }); setIsModalOpen(true); };
@@ -126,6 +127,8 @@ export default function TagsPage() {
           ))}
         </div>
       )}
+
+      <ListPagination page={page} pageSize={pageSize} total={total} onPageChange={goToPage} />
 
       {/* Create / edit modal */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>

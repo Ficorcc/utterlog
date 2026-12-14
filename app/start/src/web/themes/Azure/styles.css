@@ -300,12 +300,18 @@
   flex: 0 0 34px;
 }
 [data-theme="Azure"] .azure-header-button:hover,
-[data-theme="Azure"] .azure-header-button:focus-visible,
 [data-theme="Azure"] .azure-search.open .azure-search-button {
   color: var(--color-primary);
   background: var(--color-bg-card);
   border-color: var(--color-primary);
   outline: none;
+}
+/* 键盘焦点要看得见：焦点环单独声明，不跟 :hover / .open 混在一条里。
+   上面那条把 outline 清掉了，焦点环写在它后面、同等特异性，键盘用户
+   才能在顶栏按钮上看到当前焦点落在哪儿。 */
+[data-theme="Azure"] .azure-header-button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 [data-theme="Azure"] .azure-header-button:disabled {
   opacity: 0.55;

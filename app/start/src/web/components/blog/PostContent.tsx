@@ -27,6 +27,19 @@ interface PostContentProps {
   content: string;
 }
 
+/**
+ * react-markdown 的插件数组。
+ *
+ * 提到模块作用域：写在 JSX 里的话每次渲染都是新数组，
+ * react-markdown 会把它当成「插件配置变了」而整篇重新解析。
+ */
+const REMARK_PLUGINS = [remarkGfm];
+const REHYPE_PLUGINS = [
+  rehypeRaw,
+  [rehypePrism, { showLineNumbers: true, ignoreMissing: true }] as any,
+  rehypeSlug,
+];
+
 // Code block with copy button + collapse for >20 lines
 function CodeBlock({ children, className, ...props }: React.HTMLAttributes<HTMLPreElement>) {
   const [copied, setCopied] = useState(false);
@@ -414,19 +427,31 @@ export default function PostContent({ content }: PostContentProps) {
     },
   }), []);
 
+  // 短代码展开 + 图片网格分组：只跟正文内容有关，
+  // 正文没变就不重算（这段是纯字符串处理，正文长了很吃 CPU）。
+  const processedContent = useMemo(
+    () => processShortcodes(processImageGrids(content)),
+    [content],
+  );
+
+  // 整个 markdown 元素也缓存住：react-markdown 每次渲染都会
+  // 重新 parse + runSync 整篇正文（7 KB 正文实测 ~6.8 ms/次）。
+  // 元素引用不变时 React 会直接跳过这棵子树，连带解析一起省掉。
+  // exifMap 进依赖：EXIF 到位后要重渲一次，正文里的图片才能拿到
+  // 相机参数（components 工厂读的是 exifMapRef，父组件渲染时已更新）。
+  const markdown = useMemo(() => (
+    <ReactMarkdown
+      remarkPlugins={REMARK_PLUGINS}
+      rehypePlugins={REHYPE_PLUGINS}
+      components={components}
+    >
+      {processedContent}
+    </ReactMarkdown>
+  ), [processedContent, components, exifMap]);
+
   return (
     <div className="blog-prose" ref={setProseRef}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[
-          rehypeRaw,
-          [rehypePrism, { showLineNumbers: true, ignoreMissing: true }] as any,
-          rehypeSlug,
-        ]}
-        components={components}
-      >
-        {processShortcodes(processImageGrids(content))}
-      </ReactMarkdown>
+      {markdown}
     </div>
   );
 }

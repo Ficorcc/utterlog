@@ -1,7 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { SlotHead } from '../src/web/lib/slots';
 
 /**
  * 自定义 <head> 代码是 head 注入的**唯一入口**，不许再长出第二条并行的路。
@@ -20,40 +18,39 @@ import { fileURLToPath } from 'node:url';
  *   或者手工往 options 里塞一条），custom_head_code 会被**静默丢弃** ——
  *   统计脚本就这么无声无息地消失了。所以这条分支连同它的一整套兄弟
  *   （slot_* 六个键、从未被挂载的 Slot 组件）一起清掉了。
+ *
+ * 这里断言的是 SlotHead **交出去的内容**：自定义代码原样送达注入组件，
+ * 没有被任何东西顶掉。
  */
 
-const __dirname = resolve(fileURLToPath(import.meta.url), '..');
-const REPO_ROOT = resolve(__dirname, '..', '..', '..');
-
-const SLOTS = join(REPO_ROOT, 'app/start/src/web/lib/slots.tsx');
-const SETTINGS = join(REPO_ROOT, 'app/admin/src/pages/Settings.tsx');
+/** SlotHead 不含 hook，可以直接调用，拿到它交给注入组件的那段 HTML。 */
+function injectedHtml(options: Record<string, string>): string {
+  const element = SlotHead({ options }) as { props?: { html?: string } } | null;
+  if (!element) return '';
+  return String(element.props?.html ?? '');
+}
 
 describe('head 注入：自定义 <head> 代码是唯一入口', () => {
-  const slots = readFileSync(SLOTS, 'utf8');
-  /** 只看代码行 —— 注释里会提到这些名字（解释历史），那是给人看的。 */
-  const code = slots
-    .split('\n')
-    .filter((line) => !line.trim().startsWith('*') && !line.trim().startsWith('//'))
-    .join('\n');
-
-  test('没有 slot_head_scripts 这个键了', () => {
-    expect(code).not.toContain('slot_head_scripts');
+  test('自定义代码原样交给注入组件', () => {
+    const html = injectedHtml({ custom_head_code: '<script src="https://stats.test/a.js"></script>' });
+    expect(html).toContain('<script src="https://stats.test/a.js"></script>');
   });
 
-  test('custom_head_code 无条件注入，不再被任何东西短路', () => {
-    expect(code).toContain("if (options.custom_head_code) parts.push(options.custom_head_code);");
-    expect(code).not.toMatch(/!slotContent|!slot_content/);
+  test('没有自定义代码时不注入任何东西', () => {
+    expect(injectedHtml({})).toBe('');
   });
 
-  test('slot_* 那一整套键在后台表单里也不再挂着', () => {
-    const settings = readFileSync(SETTINGS, 'utf8');
-    for (const key of ['slot_head_scripts', 'slot_footer_scripts', 'slot_before_content', 'slot_after_content', 'slot_sidebar_top', 'slot_sidebar_bottom']) {
-      expect(settings).not.toContain(key);
-    }
+  test('自定义代码不会被任何别的键顶掉', () => {
+    // 以前这里并联着一个 slot_head_scripts 分支，那边有值时自定义代码就被丢掉。
+    const html = injectedHtml({
+      custom_head_code: '<meta name="probe" content="kept">',
+      slot_head_scripts: '<meta name="probe" content="dropped">',
+    });
+    expect(html).toContain('kept');
+    expect(html).not.toContain('dropped');
   });
 
-  test('从未被挂载的 Slot 组件与它的定义表已经删掉', () => {
-    expect(code).not.toContain('SLOT_DEFINITIONS');
-    expect(code).not.toMatch(/export function Slot\(/);
+  test('自定义代码是空串时按没有内容处理', () => {
+    expect(injectedHtml({ custom_head_code: '' })).toBe('');
   });
 });

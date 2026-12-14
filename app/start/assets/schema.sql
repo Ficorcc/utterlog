@@ -2878,6 +2878,34 @@ CREATE INDEX idx_access_country ON public.ul_access_logs USING btree (country);
 
 
 --
+-- Name: idx_access_browser; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_access_browser ON public.ul_access_logs USING btree (browser);
+
+
+--
+-- Name: idx_access_os; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_access_os ON public.ul_access_logs USING btree (os);
+
+
+--
+-- Name: idx_access_device_type; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_access_device_type ON public.ul_access_logs USING btree (device_type);
+
+
+--
+-- Name: idx_access_referer_host; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_access_referer_host ON public.ul_access_logs USING btree (referer_host);
+
+
+--
 -- Name: idx_access_created; Type: INDEX; Schema: public; Owner: -
 --
 

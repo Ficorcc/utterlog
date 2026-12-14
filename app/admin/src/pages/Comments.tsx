@@ -209,7 +209,10 @@ export default function CommentsPage({ initialStatus }: { initialStatus?: string
       // 通知顶部铃铛立刻同步红点（不等 60s 轮询）。审批 / 拒绝 /
       // 删除评论后都会调 fetchCounts，所以一处 dispatch 全场景覆盖
       window.dispatchEvent(new Event('admin:notifications-changed'));
-    } catch {}
+    } catch (error) {
+      // 待处理计数只是顶栏角标，取不到就保持旧值，不能因此打断评论列表操作。
+      console.error('读取待处理评论计数失败：', error);
+    }
   }, []);
 
   // 列表总数统一放在 header badge（五个列表页同一落位），表格页脚只留

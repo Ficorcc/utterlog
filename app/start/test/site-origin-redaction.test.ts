@@ -132,20 +132,3 @@ describe('友链的同步来源标识', () => {
     expect(row.source_site_uuid).toBe('site-uuid-1');
   });
 });
-
-describe('路由接线', () => {
-  test('四个分类标签接口都按登录角色决定要不要保留同步来源', async () => {
-    const { readFileSync } = await import('node:fs');
-    const files = [
-      '../src/routes/api/v1/categories.ts',
-      '../src/routes/api/v1/tags.ts',
-      '../src/routes/api/v1/categories/$id.ts',
-      '../src/routes/api/v1/tags/$id.ts',
-    ];
-    for (const file of files) {
-      const source = readFileSync(new URL(file, import.meta.url), 'utf8');
-      expect(source).toContain('authenticateRequest');
-      expect(source).toContain("session?.role === 'admin'");
-    }
-  });
-});

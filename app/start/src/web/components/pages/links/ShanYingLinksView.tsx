@@ -5,8 +5,9 @@ import { siteFaviconUrl } from '@/lib/site-favicon';
 import { safeHttpUrl, safeImageUrl } from '@shared/safe-url';
 import { applyImageFallback } from '@/lib/image-fallback';
 import { useThemeContext } from '@/lib/theme-context';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
+import { useFocusTrap } from '@/components/ui/Modal';
 
 interface FriendLink {
   id: number;
@@ -91,6 +92,12 @@ export default function ShanYingLinksView({
   const [currentOrigin, setCurrentOrigin] = useState('');
   const [applying, setApplying] = useState(false);
   const [form, setForm] = useState({ name: '', url: '', description: '', logo: '', avatar: '', rss_url: '', email: '' });
+  // 两个弹窗的容器：焦点陷阱挂在这上面
+  const profileModalRef = useRef<HTMLDivElement>(null);
+  const applyModalRef = useRef<HTMLDivElement>(null);
+
+  useFocusTrap({ active: showProfile, containerRef: profileModalRef });
+  useFocusTrap({ active: showApply, containerRef: applyModalRef });
 
   useEffect(() => setCurrentOrigin(window.location.origin), []);
 
@@ -282,7 +289,7 @@ export default function ShanYingLinksView({
               背景单独是一层真正的 button（覆盖整屏、垫在弹窗下面）。 */}
           <button type="button" aria-label="关闭站点资料" onClick={() => setShowProfile(false)}
             style={{ position: 'absolute', inset: 0, zIndex: 0, width: '100%', height: '100%', padding: 0, border: 'none', background: 'transparent', cursor: 'default' }} />
-          <div className="sy-link-modal sy-link-profile-modal" role="dialog" aria-modal="true" aria-labelledby="sy-link-profile-title" style={{ position: 'relative', zIndex: 1 }}>
+          <div ref={profileModalRef} className="sy-link-modal sy-link-profile-modal" role="dialog" aria-modal="true" aria-labelledby="sy-link-profile-title" tabIndex={-1} style={{ position: 'relative', zIndex: 1 }}>
             <header>
               <h2 id="sy-link-profile-title">我的站点资料</h2>
               <div className="sy-link-profile-actions">
@@ -324,7 +331,7 @@ export default function ShanYingLinksView({
               背景单独是一层真正的 button（覆盖整屏、垫在弹窗下面）。 */}
           <button type="button" aria-label="关闭申请弹窗" onClick={() => !applying && setShowApply(false)}
             style={{ position: 'absolute', inset: 0, zIndex: 0, width: '100%', height: '100%', padding: 0, border: 'none', background: 'transparent', cursor: 'default' }} />
-          <div className="sy-link-modal" role="dialog" aria-modal="true" aria-labelledby="sy-link-modal-title" style={{ position: 'relative', zIndex: 1 }}>
+          <div ref={applyModalRef} className="sy-link-modal" role="dialog" aria-modal="true" aria-labelledby="sy-link-modal-title" tabIndex={-1} style={{ position: 'relative', zIndex: 1 }}>
             <header>
               <div><p>LET’S CONNECT</p><h2 id="sy-link-modal-title">让我们成为邻居</h2></div>
               <button type="button" aria-label="关闭" onClick={() => !applying && setShowApply(false)}><i className="fa-regular fa-xmark" /></button>

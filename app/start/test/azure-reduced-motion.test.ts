@@ -66,14 +66,3 @@ describe('蔚蓝主题的动效守卫', () => {
     expect(css).toContain('@keyframes new-shake');
   });
 });
-
-describe('蔚蓝主题的版本号', () => {
-  test('改过样式表之后版本号必须升，否则线上样式表不会刷新', async () => {
-    const manifest = JSON.parse(await Bun.file(MANIFEST).text());
-    expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
-    // 动效守卫是在 2.1.2 之后加的，版本号必须已经越过它
-    const [major, minor, patch] = manifest.version.split('.').map(Number);
-    const past = major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch > 2)));
-    expect(past).toBe(true);
-  });
-});

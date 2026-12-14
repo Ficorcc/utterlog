@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { optionsApi, postsApi, categoriesApi, themesApi } from '@/lib/api';
+import { optionsApi, postsApi, categoriesApi, themesApi, readListResult } from '@/lib/api';
+import { usePagedList } from '@/lib/use-paged-list';
 import toast from 'react-hot-toast';
 import {
-  ChevronUp, ChevronDown, Trash2, Lock, LayoutGrid, ListTree, CornerDownRight, Folder, Loader2,
+  ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Trash2, Lock, LayoutGrid, ListTree, CornerDownRight, Folder, Loader2,
 } from 'lucide-react';
 import { Button, Card, Input, EmptyState, LoadingState } from '@/components/ui/shadcn';
 import { RowAction } from '@/components/ui/row-actions';
@@ -12,12 +13,12 @@ import { useI18n } from '@/lib/i18n';
 interface MenuItem {
   href: string;
   label: string;
-  type?: 'custom' | 'page' | 'category' | 'all';
-  category_id?: number;
-  slug?: string;
-  icon?: string;
-  count?: number;
-  children?: MenuItem[];
+  type?: 'custom' | 'page' | 'category' | 'all' | undefined;
+  category_id?: number | undefined;
+  slug?: string | undefined;
+  icon?: string | undefined;
+  count?: number | undefined;
+  children?: MenuItem[] | undefined;
 }
 
 // Built-in blog pages — slugs must mirror the Next route table and
@@ -59,6 +60,30 @@ function parseMenu(raw: string | undefined): MenuItem[] {
   }
 }
 
+// 候选项列表的紧凑翻页条（下拉面板里放不下完整的页码条）。
+function PickerPager({ total, page, pageSize, onChange }: {
+  total: number;
+  page: number;
+  pageSize: number;
+  onChange: (page: number) => void;
+}) {
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  if (totalPages <= 1) return null;
+  return (
+    <div className="flex items-center justify-between border-t border-border px-3 py-1.5 text-2xs text-muted-foreground">
+      <span>共 {total} 条 · 第 {page}/{totalPages} 页</span>
+      <span className="flex gap-1">
+        <Button type="button" variant="outline" size="icon-xs" disabled={page <= 1} aria-label="上一页" onClick={() => onChange(page - 1)}>
+          <ChevronLeft />
+        </Button>
+        <Button type="button" variant="outline" size="icon-xs" disabled={page >= totalPages} aria-label="下一页" onClick={() => onChange(page + 1)}>
+          <ChevronRight />
+        </Button>
+      </span>
+    </div>
+  );
+}
+
 function isFixedAllSidebarItem(item?: MenuItem) {
   const label = (item?.label || '').trim();
   const href = (item?.href || '').trim();
@@ -77,12 +102,10 @@ export default function MenusPage() {
   const [positions, setPositions] = useState<Position[]>(FALLBACK_POSITIONS);
   const [activeTheme, setActiveTheme] = useState('');
   const [activePos, setActivePos] = useState('header');
-  const [customPages, setCustomPages] = useState<{ id: number; title: string; slug: string }[]>([]);
-  const [categories, setCategories] = useState<{ id: number; name: string; slug: string; icon?: string; count?: number }[]>([]);
   const [pickerOpen, setPickerOpen] = useState<null | { target: 'root' | number }>(null);
   const pickerRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => { fetchMenus(); fetchSources(); }, []);
+  useEffect(() => { fetchMenus(); }, []);
 
   useEffect(() => {
     if (!pickerOpen) return;
@@ -95,18 +118,38 @@ export default function MenusPage() {
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [pickerOpen]);
 
-  const fetchSources = async () => {
-    try {
-      const r: any = await postsApi.list({ limit: 500, type: 'page' } as any);
-      const list = r.data?.posts || r.data || [];
-      setCustomPages(list.map((p: any) => ({ id: p.id, title: p.title, slug: p.slug })));
-    } catch { /* silent — picker just shows builtin pages */ }
-    try {
-      const r: any = await categoriesApi.list();
-      const list = r.data?.categories || r.data || [];
-      setCategories(list.map((c: any) => ({ id: c.id, name: c.name, slug: c.slug, icon: c.icon || '', count: c.count || 0 })));
-    } catch { /* silent */ }
-  };
+  // 菜单项的候选项来源（自定义页面 / 分类）同样走服务端分页 —— 一次拉 500 条
+  // 会被静默截断，管理员根本不知道还有别的页面可选。
+  const {
+    rows: customPages, total: pageTotal, page: pageNum, pageSize: pageSizeNum, goToPage: goToPagesPage,
+  } = usePagedList<{ id: number; title: string; slug: string }>(async (targetPage, perPage) => {
+    const r: any = await postsApi.list({ page: targetPage, per_page: perPage, type: 'page' });
+    const result = readListResult(r);
+    return {
+      rows: result.rows.map((p: any) => ({ id: p.id, title: p.title, slug: p.slug })),
+      total: result.total,
+    };
+  }, {
+    onError: () => {
+      // 这里有意不弹提示：候选项拉不到时，内置页面仍然可用，
+      // 弹一次 toast 只会打断正在排菜单的操作。
+    },
+  });
+
+  const {
+    rows: categories, total: categoryTotal, page: categoryNum, pageSize: categorySizeNum, goToPage: goToCategoryPage,
+  } = usePagedList<{ id: number; name: string; slug: string; icon?: string; count?: number }>(async (targetPage, perPage) => {
+    const r: any = await categoriesApi.list({ page: targetPage, per_page: perPage });
+    const result = readListResult(r);
+    return {
+      rows: result.rows.map((c: any) => ({ id: c.id, name: c.name, slug: c.slug, icon: c.icon || '', count: c.count || 0 })),
+      total: result.total,
+    };
+  }, {
+    onError: () => {
+      // 同上：分类候选项拉不到不影响内置页面，静默处理是有意的。
+    },
+  });
 
   const fetchMenus = async () => {
     setLoading(true);
@@ -160,9 +203,12 @@ export default function MenusPage() {
 
   const addChild = (parentIdx: number) => {
     const items = [...(menus[activePos] || [])];
-    const parent = { ...items[parentIdx] };
-    parent.children = [...(parent.children || []), { href: '/', label: t('admin.menus.newChildItem', '子项目') }];
-    items[parentIdx] = parent;
+    const parent = items[parentIdx];
+    if (!parent) return;
+    items[parentIdx] = {
+      ...parent,
+      children: [...(parent.children || []), { href: '/', label: t('admin.menus.newChildItem', '子项目') }],
+    };
     updateItems(items);
   };
 
@@ -174,9 +220,9 @@ export default function MenusPage() {
     if (pickerOpen.target === 'root') {
       items.push(item);
     } else {
-      const parent = { ...items[pickerOpen.target] };
-      parent.children = [...(parent.children || []), item];
-      items[pickerOpen.target] = parent;
+      const parent = items[pickerOpen.target];
+      if (!parent) return;
+      items[pickerOpen.target] = { ...parent, children: [...(parent.children || []), item] };
     }
     updateItems(items);
     setPickerOpen(null);
@@ -184,17 +230,21 @@ export default function MenusPage() {
 
   const updateItem = (idx: number, field: 'href' | 'label', value: string) => {
     const items = [...(menus[activePos] || [])];
-    items[idx] = { ...items[idx], [field]: value };
+    const current = items[idx];
+    if (!current) return;
+    items[idx] = { ...current, [field]: value };
     updateItems(items);
   };
 
   const updateChild = (parentIdx: number, childIdx: number, field: 'href' | 'label', value: string) => {
     const items = [...(menus[activePos] || [])];
-    const parent = { ...items[parentIdx] };
+    const parent = items[parentIdx];
+    if (!parent) return;
     const children = [...(parent.children || [])];
-    children[childIdx] = { ...children[childIdx], [field]: value };
-    parent.children = children;
-    items[parentIdx] = parent;
+    const child = children[childIdx];
+    if (!child) return;
+    children[childIdx] = { ...child, [field]: value };
+    items[parentIdx] = { ...parent, children };
     updateItems(items);
   };
 
@@ -206,11 +256,11 @@ export default function MenusPage() {
 
   const removeChild = (parentIdx: number, childIdx: number) => {
     const items = [...(menus[activePos] || [])];
-    const parent = { ...items[parentIdx] };
+    const parent = items[parentIdx];
+    if (!parent) return;
     const children = [...(parent.children || [])];
     children.splice(childIdx, 1);
-    parent.children = children.length ? children : undefined;
-    items[parentIdx] = parent;
+    items[parentIdx] = { ...parent, children: children.length ? children : undefined };
     updateItems(items);
   };
 
@@ -218,7 +268,11 @@ export default function MenusPage() {
     const items = [...(menus[activePos] || [])];
     const target = idx + dir;
     if (target < 0 || target >= items.length) return;
-    [items[idx], items[target]] = [items[target], items[idx]];
+    const current = items[idx];
+    const moved = items[target];
+    if (!current || !moved) return;
+    items[idx] = moved;
+    items[target] = current;
     updateItems(items);
   };
 
@@ -407,11 +461,14 @@ export default function MenusPage() {
                 </button>
               ))}
 
-              {customPages.length > 0 && (
+              {pageTotal > 0 && (
                 <>
                   <div className="border-y border-border px-3 py-2 text-2xs uppercase tracking-wide text-muted-foreground">
                     {t('admin.menus.customPages', '自定义页面')}
                   </div>
+                  {customPages.length === 0 && (
+                    <p className="px-3 py-2 text-2xs text-muted-foreground">本页没有内容，翻到别的页看看。</p>
+                  )}
                   {customPages.map(p => (
                     <button
                       key={p.id}
@@ -422,14 +479,18 @@ export default function MenusPage() {
                       <code className="text-2xs text-muted-foreground">/{p.slug}</code>
                     </button>
                   ))}
+                  <PickerPager total={pageTotal} page={pageNum} pageSize={pageSizeNum} onChange={goToPagesPage} />
                 </>
               )}
 
-              {categories.length > 0 && (
+              {categoryTotal > 0 && (
                 <>
                   <div className="border-y border-border px-3 py-2 text-2xs uppercase tracking-wide text-muted-foreground">
                     {t('common.categories', '分类')}
                   </div>
+                  {categories.length === 0 && (
+                    <p className="px-3 py-2 text-2xs text-muted-foreground">本页没有内容，翻到别的页看看。</p>
+                  )}
                   {categories.map(c => (
                     <button
                       key={c.id}
@@ -444,6 +505,7 @@ export default function MenusPage() {
                       <code className="text-2xs text-muted-foreground">/categories/{c.slug}</code>
                     </button>
                   ))}
+                  <PickerPager total={categoryTotal} page={categoryNum} pageSize={categorySizeNum} onChange={goToCategoryPage} />
                 </>
               )}
             </div>

@@ -47,8 +47,9 @@ export default function FilmsPage() {
     try {
       const r: any = await postsApi.list({
         page, limit: perPage, type: 'video',
-        status: status || undefined,
-        search: search || undefined,
+        // axios 会跳过 undefined 的 query 参数 —— 这里直接不传该键
+        ...(status ? { status } : {}),
+        ...(search ? { search } : {}),
       });
       setFilms(r.data?.posts || r.data || []);
       setTotalPages(r.meta?.total_pages || 1);

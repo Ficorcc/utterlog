@@ -3,7 +3,9 @@ export function firstMarkdownH1(content: string): { title: string; content: stri
   let inFence = false;
 
   for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i].replace(/^[ \t]+/, '');
+    const line = lines[i];
+    if (line === undefined) continue;
+    const trimmed = line.replace(/^[ \t]+/, '');
     if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
       inFence = !inFence;
       continue;
@@ -13,7 +15,7 @@ export function firstMarkdownH1(content: string): { title: string; content: stri
     const match = trimmed.match(/^#(?!#)[ \t]+(.+?)\s*#*\s*$/);
     if (!match) continue;
 
-    const title = match[1].trim();
+    const title = (match[1] ?? '').trim();
     if (!title) continue;
 
     const body = [...lines.slice(0, i), ...lines.slice(i + 1)].join('\n').trim();

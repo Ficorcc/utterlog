@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { config } from '../config';
 import { optionValue } from '../db/options';
+import { gravatarUrl } from '../public-post-fields';
 
 /**
  * 邮件模板。
@@ -153,17 +153,6 @@ function actionButton(href: string, label: string, color: string) {
 function quote(content: string, accent = '#c8d3e0', postedAt = '', color = MUTED) {
   return `<div style="background:${SOFT_BG};border-left:3px solid ${accent};padding:14px 16px;margin:8px 0 16px;font-size:13px;line-height:1.7;color:${color};">${htmlEscape(content)}${
     postedAt ? `<div style="font-size:11px;color:#aebbcb;line-height:1.4;margin-top:8px;text-align:right;">${htmlEscape(postedAt)}</div>` : ''}</div>`;
-}
-
-/**
- * Gravatar 头像地址。走 gravatar.bluecdn.com 镜像 —— 全站其它地方
- * （analytics / tracking 的在线访客、评论作者）用的都是这个域，保持一致。
- * d=mp 让没注册过 Gravatar 的邮箱也能拿到一张默认头像，不会是破图。
- */
-export function gravatarUrl(email: string, size = 256) {
-  const normalized = String(email || '').trim().toLowerCase();
-  if (!normalized) return '';
-  return `https://gravatar.bluecdn.com/avatar/${createHash('md5').update(normalized).digest('hex')}?s=${size}&d=mp`;
 }
 
 /**

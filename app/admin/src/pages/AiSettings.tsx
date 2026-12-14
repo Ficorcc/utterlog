@@ -83,7 +83,7 @@ function Section({
 }
 
 // Labelled field wrapper — label on top, control below, optional hint.
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+function Field({ label, hint, children }: { label: string; hint?: string | undefined; children: ReactNode }) {
   return (
     <div>
       <Label className="mb-1.5 block text-xs-plus text-foreground">{label}</Label>
@@ -98,11 +98,11 @@ function SelectField({
   label, hint, value, onChange, options, triggerClassName,
 }: {
   label: string;
-  hint?: string;
+  hint?: string | undefined;
   value: string;
   onChange: (v: string) => void;
   options: { value: string; label: string }[];
-  triggerClassName?: string;
+  triggerClassName?: string | undefined;
 }) {
   return (
     <Field label={label} hint={hint}>
@@ -123,7 +123,7 @@ function ToggleRow({
   label, hint, checked, onCheckedChange,
 }: {
   label: string;
-  hint?: string;
+  hint?: string | undefined;
   checked: boolean;
   onCheckedChange: (v: boolean) => void;
 }) {
@@ -288,7 +288,9 @@ export default function AiSettingsPage() {
       }
 
       setConfig(newConfig);
-    } catch {}
+    } catch {
+      toast.error(t('admin.settings.toast.fetchFailed', '获取设置失败'));
+    }
     setLoading(false);
   };
 
@@ -299,7 +301,11 @@ export default function AiSettingsPage() {
     try {
       const r: any = await api.get(`/ai/batch-status?type=${type}`);
       setBatchJobs((prev) => ({ ...prev, [type]: r.data || r }));
-    } catch {}
+    } catch (error) {
+      // 批量任务状态是后台轮询的辅助信息，失败不该打断当前操作；
+      // 记到控制台，页面上的状态保持上一次的值。
+      console.error('读取批量任务状态失败：', error);
+    }
   };
 
   useEffect(() => {
@@ -462,7 +468,7 @@ export default function AiSettingsPage() {
   };
 
   // Data permissions
-  const dataPerms = (() => { try { return JSON.parse(config.ai_data_permissions); } catch { return {}; } })();
+  const dataPerms = (() => { try { return JSON.parse(config.ai_data_permissions ?? ''); } catch { return {}; } })();
   const togglePerm = (key: string) => {
     const next = { ...dataPerms, [key]: !dataPerms[key] };
     updateConfig('ai_data_permissions', JSON.stringify(next));
@@ -724,7 +730,7 @@ export default function AiSettingsPage() {
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <SelectField
                   label={t('admin.aiSettings.posts.imageRatio', '图片比例')}
-                  value={config.ai_image_ratio}
+                  value={config.ai_image_ratio ?? ''}
                   onChange={v => updateConfig('ai_image_ratio', v)}
                   options={[
                     { value: '16:9', label: t('admin.aiSettings.posts.ratioRecommended', '16:9（推荐）') },
@@ -735,7 +741,7 @@ export default function AiSettingsPage() {
                 />
                 <SelectField
                   label={t('admin.aiSettings.posts.imageStyle', '图片风格')}
-                  value={config.ai_image_style}
+                  value={config.ai_image_style ?? ''}
                   onChange={v => updateConfig('ai_image_style', v)}
                   options={[
                     { value: 'editorial',    label: t('admin.aiSettings.posts.styleEditorial', '编辑风格') },
@@ -748,7 +754,7 @@ export default function AiSettingsPage() {
                 />
                 <SelectField
                   label={t('admin.aiSettings.posts.imageFormat', '图片格式')}
-                  value={config.ai_image_format}
+                  value={config.ai_image_format ?? ''}
                   onChange={v => updateConfig('ai_image_format', v)}
                   options={[
                     { value: 'webp', label: t('admin.aiSettings.posts.formatWebpRecommended', 'WebP（推荐）') },
@@ -762,7 +768,7 @@ export default function AiSettingsPage() {
               </div>
               <SelectField
                 label={t('admin.aiSettings.posts.textPolicy', '文字策略')}
-                value={config.ai_image_text}
+                value={config.ai_image_text ?? ''}
                 onChange={v => updateConfig('ai_image_text', v)}
                 options={[
                   { value: 'no_text',        label: t('admin.aiSettings.posts.noText', '不包含文字') },
@@ -853,7 +859,7 @@ export default function AiSettingsPage() {
             </Field>
             <SelectField
               label={t('admin.aiSettings.profile.memoryStorage', '记忆存储方式')}
-              value={config.ai_memory_storage}
+              value={config.ai_memory_storage ?? ''}
               onChange={v => updateConfig('ai_memory_storage', v)}
               options={[
                 { value: 'local', label: t('admin.aiSettings.profile.storageLocal', '本地文件') },

@@ -40,10 +40,11 @@ export default function FriendsClient({ friends = [] }: { friends?: FriendItem[]
       {list.length === 0 ? (
         <p style={{ color: 'var(--text-light)' }}>暂无好友动态</p>
       ) : (
-        <div style={{ display: 'grid', gap: 16 }}>
+        <div className="friends-feed" style={{ display: 'grid', gap: 16 }}>
           {list.map((friend) => (
             <section
               key={friend.id}
+              className="friends-feed__card"
               style={{
                 border: '1px solid var(--border)',
                 borderRadius: 12,
@@ -57,6 +58,9 @@ export default function FriendsClient({ friends = [] }: { friends?: FriendItem[]
                     alt={friend.name}
                     width={40}
                     height={40}
+                    // 一屏放不下这么多张头像，全部 eager 加载等于首屏多下几十 KB。
+                    loading="lazy"
+                    decoding="async"
                     style={{ borderRadius: '50%', objectFit: 'cover' }}
                   />
                 ) : null}

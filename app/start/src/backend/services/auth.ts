@@ -9,6 +9,7 @@ import { createPasswordResetToken, hashPasswordResetToken } from '../auth/passwo
 import { sendConfiguredEmail } from '../email';
 import { emailSite, passwordResetEmail, verifyCodeEmail } from '../email/templates';
 import { ephemeral } from '../store/ephemeral';
+import { gravatarUrl } from '../public-post-fields';
 
 export class AuthServiceError extends Error {
   constructor(public readonly status: 400 | 401, public readonly code: string, message: string) {
@@ -122,7 +123,7 @@ async function authUser(user: AuthUserRow) {
     ...publicAuthUser(user),
     avatar: source === 'utterlog'
       ? `https://id.utterlog.com/avatar/${hash}`
-      : `https://gravatar.bluecdn.com/avatar/${hash}?s=256&d=mp`,
+      : gravatarUrl(user.email, 256),
   };
 }
 
@@ -219,7 +220,7 @@ export async function getProfile(request: Request) {
     ...profile,
     avatar: user.avatar || '',
     avatar_source: avatarSource || 'gravatar',
-    gravatar_url: profile.email ? `https://gravatar.bluecdn.com/avatar/${emailHash(profile.email)}?s=256&d=mp` : '',
+    gravatar_url: gravatarUrl(profile.email, 256),
     utterlog_avatar: user.utterlog_avatar || '',
   };
 }

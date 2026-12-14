@@ -1,6 +1,7 @@
 
-import { useEffect, useMemo, useState } from 'react';
-import { musicApi } from '@/lib/api';
+import { useMemo, useState } from 'react';
+import { musicApi, readListResult } from '@/lib/api';
+import { usePagedList } from '@/lib/use-paged-list';
 import { useI18n } from '@/lib/i18n';
 import toast from 'react-hot-toast';
 import { Search, Link2, Plus, Music as MusicIcon, Eye, EyeOff, Loader2 } from 'lucide-react';
@@ -16,7 +17,7 @@ import {
   Select, SelectTrigger, SelectValue, SelectContent, SelectItem,
   Textarea,
 } from '@/components/ui/shadcn';
-import { AdminToolbar, CoverInput, DialogActions, MediaItemGrid, RatingStars } from '@/components/ui';
+import { AdminToolbar, CoverInput, DialogActions, ListPagination, MediaItemGrid, RatingStars } from '@/components/ui';
 import { RowAction } from '@/components/ui/row-actions';
 import { ImportUrlModal } from '@/components/ui/import-url-modal';
 
@@ -34,8 +35,6 @@ export default function MusicPage() {
     baidu: t('admin.music.platform.baidu', '百度'),
     local: t('admin.common.local', '本地'),
   }), [t]);
-  const [items, setItems] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
@@ -43,21 +42,21 @@ export default function MusicPage() {
   const [submitting, setSubmitting] = useState(false);
   const [showImport, setShowImport] = useState(false);
 
+  // 列表走服务端分页：总数与当前区间由页脚显示，翻页能看到全部歌曲。
+  const {
+    rows: items, total, page, pageSize, loading, goToPage, reload: fetchData,
+  } = usePagedList<any>(async (targetPage, perPage) => {
+    const r: any = await musicApi.list({ page: targetPage, per_page: perPage });
+    const result = readListResult(r);
+    return { rows: result.rows, total: result.total };
+  }, { onError: () => toast.error('获取失败') });
+
   // Search state
   const [showSearch, setShowSearch] = useState(false);
   const [keyword, setKeyword] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [searching, setSearching] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
-
-  useEffect(() => { fetchData(); }, []);
-
-  const fetchData = async () => {
-    setLoading(true);
-    try { const r: any = await musicApi.list(); setItems(r.data || []); }
-    catch { toast.error('获取失败'); }
-    finally { setLoading(false); }
-  };
 
   const openCreate = () => { setEditingId(null); setForm({ title: '', cover_url: '', rating: 0, comment: '', status: 'publish' }); setIsModalOpen(true); };
   const openEdit = (item: any) => { setEditingId(item.id); setForm({ ...item }); setIsModalOpen(true); };
@@ -138,7 +137,7 @@ export default function MusicPage() {
   return (
     <div>
       <AdminToolbar
-        meta={`${items.length} 首歌曲`}
+        meta={`共 ${total} 首歌曲`}
         actions={
           <>
             <Button variant="outline" onClick={() => setShowSearch(!showSearch)}>
@@ -244,6 +243,8 @@ export default function MusicPage() {
           )}
         />
       )}
+
+      <ListPagination page={page} pageSize={pageSize} total={total} onPageChange={goToPage} />
 
       <Dialog open={isModalOpen} onOpenChange={(o) => !o && setIsModalOpen(false)}>
         <DialogContent className="max-h-[calc(100vh-32px)] max-w-130 overflow-y-auto">

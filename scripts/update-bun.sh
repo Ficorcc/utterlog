@@ -35,6 +35,10 @@ REQUEST_FILE="${UTTERLOG_UPDATE_REQUEST_FILE:-$(env_value UTTERLOG_UPDATE_REQUES
 # 升级日志不写发布目录：那里是代码，不是日志的归宿；写进去的话，
 # 它既不在 rsync 范围内、也不会被任何清理规则碰到，只会一直长。
 LOG_FILE="${UTTERLOG_UPDATE_LOG:-/var/log/utterlog/upgrade.log}"
+# 机器可读的结果文件：升级成功 / 版本没变 / 回滚成功 / 回滚失败。
+# 日志是给人看的，文案一改就断；这个文件给脚本和测试读，
+# 断言它而不是断言日志里的某句话。
+RESULT_FILE="${UTTERLOG_UPDATE_RESULT_FILE:-$ROOT/.runtime/last-update.result}"
 LOCK_FILE="${UTTERLOG_UPDATE_LOCK:-$ROOT/.runtime/update.lock}"
 
 case "$SERVICE" in (*[!a-zA-Z0-9_.@-]*|'') printf 'Invalid systemd service name: %s\n' "$SERVICE" >&2; exit 1 ;; esac
@@ -44,6 +48,7 @@ case "$APP_USER" in (*[!a-zA-Z0-9_-]*|'') printf 'Invalid service user: %s\n' "$
 [ -d "$ROOT/.git" ] || { printf 'Utterlog install is not a Git checkout: %s\n' "$ROOT" >&2; exit 1; }
 
 mkdir -p "$ROOT/.runtime" "$(dirname "$REQUEST_FILE")" "$(dirname "$LOCK_FILE")"
+mkdir -p "$(dirname "$RESULT_FILE")" 2>/dev/null || true
 # 日志目录没权限就退回安装目录里的 .runtime —— 宁可位置不标准，也不能没有日志。
 if ! mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || ! touch "$LOG_FILE" 2>/dev/null; then
   LOG_FILE="$ROOT/.runtime/upgrade.log"
@@ -59,6 +64,19 @@ exec > >(tee -a "$LOG_FILE") 2>&1
 
 ts() { date '+%Y/%m/%d %H:%M:%S'; }
 log() { printf '%s %s\n' "$(ts)" "$*"; }
+
+# 写下机器可读的结果：result=updated|up_to_date|rolled_back|rollback_failed|failed
+# 先写临时文件再改名，避免读到写了一半的内容。
+write_result() {
+  local state="$1" tmp=""
+  tmp="$(mktemp "${RESULT_FILE}.XXXXXX" 2>/dev/null || true)"
+  if [ -n "$tmp" ] && printf 'result=%s\n' "$state" > "$tmp" 2>/dev/null; then
+    mv -f "$tmp" "$RESULT_FILE" 2>/dev/null || rm -f "$tmp" 2>/dev/null || true
+  else
+    rm -f "$tmp" 2>/dev/null || true
+  fi
+  return 0
+}
 
 app_home() {
   getent passwd "$APP_USER" 2>/dev/null | cut -d: -f6
@@ -95,7 +113,7 @@ systemd() {
 
 cleanup_stage() {
   if [ -n "$STAGE" ]; then
-    run_as_app git worktree remove --force "$STAGE" >/dev/null 2>&1 || true
+    git worktree remove --force "$STAGE" >/dev/null 2>&1 || true
   fi
 }
 
@@ -107,7 +125,7 @@ failed() {
   if [ "$SWITCHING" -eq 1 ]; then
     log "恢复上一版本 [$OLD_REV]"
     if systemd stop; then
-      run_as_app git reset --keep "$OLD_REV" || rollback_ok=0
+      git reset --keep "$OLD_REV" || rollback_ok=0
       for path in "${SWITCHED[@]}"; do
         if [ -e "$ROOT/$path" ] || [ -L "$ROOT/$path" ]; then
           run_as_app mkdir -p "$STAGE/$(dirname "$path")"
@@ -125,7 +143,15 @@ failed() {
     else
       rollback_ok=0
     fi
-    if [ "$rollback_ok" -eq 1 ]; then log '上一版本已恢复'; else log "ERROR 自动回退未完成，上一版本产物保存在 $PREVIOUS"; fi
+    if [ "$rollback_ok" -eq 1 ]; then
+      log '上一版本已恢复'
+      write_result rolled_back
+    else
+      log "ERROR 自动回退未完成，上一版本产物保存在 $PREVIOUS"
+      write_result rollback_failed
+    fi
+  else
+    write_result failed
   fi
   if [ "$rollback_ok" -eq 1 ]; then cleanup_stage; fi
   rm -f "$REQUEST_FILE"
@@ -143,23 +169,23 @@ log "安装目录 [$ROOT]"
 log "Bun [$($BUN_BIN --version)]"
 
 case "$ATTEMPTS" in (*[!0-9]*|''|0) log 'ERROR invalid UTTERLOG_HEALTH_ATTEMPTS'; false ;; esac
-OLD_REV="$(run_as_app git rev-parse HEAD)"
-BRANCH="$(run_as_app git symbolic-ref --quiet --short HEAD || true)"
+OLD_REV="$(git rev-parse HEAD)"
+BRANCH="$(git symbolic-ref --quiet --short HEAD || true)"
 
 # 源码树可能带着另一条发布路径写进来的改动（rsync 部署把本地工作树的内容
 # 同步进了同一个目录）。这条路径本来就是「以远端为准」的更新，所以这里
 # 不再拒绝执行 —— 原来直接报错退出，等于 rsync 部署一次就废掉一次
 # 一键升级，而且报错信息对使用者毫无意义（他没改任何东西）。
 # 先把工作树还原到当前版本，后面的快进合并才有干净的起点。
-if [ -n "$(run_as_app git status --porcelain --untracked-files=no)" ]; then
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   log '工作树有另一条发布路径留下的改动，先还原到当前版本'
-  run_as_app git reset --hard "$OLD_REV"
+  git reset --hard "$OLD_REV"
 fi
 
 if [ -n "$BRANCH" ]; then
-  run_as_app git fetch origin "$BRANCH"
-  NEW_REV="$(run_as_app git rev-parse FETCH_HEAD)"
-  run_as_app git merge-base --is-ancestor "$OLD_REV" "$NEW_REV"
+  git fetch origin "$BRANCH"
+  NEW_REV="$(git rev-parse FETCH_HEAD)"
+  git merge-base --is-ancestor "$OLD_REV" "$NEW_REV"
 else
   TAG="${UTTERLOG_UPDATE_TAG:-}"
   if [ -z "$TAG" ]; then
@@ -170,8 +196,8 @@ else
     ')"
   fi
   [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { log 'ERROR 无效的发布版本'; false; }
-  run_as_app git fetch origin "refs/tags/$TAG"
-  NEW_REV="$(run_as_app git rev-parse 'FETCH_HEAD^{commit}')"
+  git fetch origin "refs/tags/$TAG"
+  NEW_REV="$(git rev-parse 'FETCH_HEAD^{commit}')"
 fi
 
 # 版本没变就别重跑一遍：装依赖 + 编译 + 验证 + 切产物 + 重启，
@@ -179,6 +205,7 @@ fi
 if [ "$NEW_REV" = "$OLD_REV" ]; then
   log "源码版本未变 [${OLD_REV:0:12}]，跳过构建与重启"
   trap - ERR INT TERM
+  write_result up_to_date
   log '升级应用 [Utterlog] 成功 [TASK-END]'
   if [ "$RUNTIME_REQUEST" -eq 0 ]; then
     printf 'Utterlog is already up to date.\n'
@@ -188,23 +215,28 @@ fi
 
 log "源码版本 [${OLD_REV:0:12} -> ${NEW_REV:0:12}]"
 
-STAGE="$(run_as_app mktemp -d "$ROOT/.runtime/build.XXXXXX")"
-run_as_app git worktree add --detach "$STAGE" "$NEW_REV"
+STAGE="$(mktemp -d "$ROOT/.runtime/build.XXXXXX")"
+# git 操作一律以 root 跑：.git 目录不再交给服务用户，
+# 服务用户能写 .git 就等于能往 .git/hooks 里塞东西。
+git worktree add --detach "$STAGE" "$NEW_REV"
+# 构建目录交给服务用户 —— 装依赖、跑构建都以服务用户的身份进行。
+chown -R "$APP_USER:$APP_GROUP" "$STAGE"
 log '在独立目录安装依赖、构建和验证'
 (cd "$STAGE" && run_as_app "$BUN_BIN" install --frozen-lockfile && \
   run_as_app env UTTERLOG_INTEGRATION_DB=0 UTTERLOG_RESTORE_INTEGRATION_DB=0 "$BUN_BIN" run verify) || failed $?
 for path in "${ARTIFACTS[@]}"; do [ -d "$STAGE/$path" ]; done
 
-PREVIOUS="$(run_as_app mktemp -d "$ROOT/.runtime/previous.XXXXXX")"
+PREVIOUS="$(mktemp -d "$ROOT/.runtime/previous.XXXXXX")"
+chown -R "$APP_USER:$APP_GROUP" "$PREVIOUS"
 CHECK_HOST="$PREVIOUS/check-host.sh"
 run_as_app cp "$STAGE/scripts/check-host.sh" "$CHECK_HOST"
 printf '%s\n' "$OLD_REV" > "$PREVIOUS/commit"
 SWITCHING=1
 systemd stop
 if [ -n "$BRANCH" ]; then
-  run_as_app git merge --ff-only "$NEW_REV"
+  git merge --ff-only "$NEW_REV"
 else
-  run_as_app git checkout --detach "$NEW_REV"
+  git checkout --detach "$NEW_REV"
 fi
 for path in "${ARTIFACTS[@]}"; do
   run_as_app mkdir -p "$PREVIOUS/$(dirname "$path")"
@@ -219,8 +251,13 @@ done
 # 跑），改完的文件就归 root 了 —— 服务用户 utterlog 随即失去对
 # package.json / bun.lock 的写权限，而下一次部署的第 2 步正是以 utterlog
 # 身份跑 bun install，写不进去就直接失败。这里把属主整回来。
+#
+# .git 与 .env 除外：服务用户能写 .git 就等于能往 .git/hooks 里塞东西，
+# 下一次以 root 跑的 git 操作会把它当钩子执行。
 APP_GROUP="$(id -gn "$APP_USER" 2>/dev/null || echo "$APP_USER")"
-chown -R "$APP_USER:$APP_GROUP" "$ROOT" 2>/dev/null || true
+find "$ROOT" -mindepth 1 -maxdepth 1 \
+  ! -name '.git' ! -name '.env' \
+  -exec chown -R "$APP_USER:$APP_GROUP" {} + 2>/dev/null || true
 
 systemd start
 
@@ -237,6 +274,7 @@ done
 SWITCHING=0
 cleanup_stage
 trap - ERR INT TERM
+write_result updated
 # Keep the immediate previous version and discard older snapshots created here.
 for old in "$ROOT"/.runtime/previous.*; do
   if [ "$old" != "$PREVIOUS" ] && [ -f "$old/commit" ]; then run_as_app rm -rf -- "$old"; fi

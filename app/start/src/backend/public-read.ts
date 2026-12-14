@@ -1,10 +1,21 @@
 import { createHash } from 'node:crypto';
 import { table } from './config';
-import { PUBLIC_EXCERPT_SOURCE, PUBLIC_POST_COLUMNS, SUMMARY_CATEGORY_FIELDS, SUMMARY_EXCERPT_SOURCE, SUMMARY_POST_COLUMNS, stripSiteOrigin, stripSiteOriginList } from './public-post-fields';
+import {
+  DETAIL_POST_COLUMNS,
+  PUBLIC_EXCERPT_SOURCE,
+  PUBLIC_META_COLUMNS,
+  PUBLIC_POST_COLUMNS,
+  SUMMARY_CATEGORY_FIELDS,
+  SUMMARY_EXCERPT_SOURCE,
+  SUMMARY_POST_COLUMNS,
+  stripMarkdownExcerpt,
+  stripSiteOrigin,
+  stripSiteOriginList,
+} from './public-post-fields';
 import { intParam, many, nowUnix, one } from './db/helpers';
 import { optionValue } from './db/options';
 import { parsePermalinkPath } from './services/permalink';
-import { readOptionMap } from './services/options';
+import { readOptionMap, siteTimeZone } from './services/options';
 import { siteTotalViews } from './services/analytics';
 import { friendLinkAvatar, friendLinkIndex, lastPostAtByFeed, matchFriendBadge } from './services/friend-links';
 import { emailIdentityHashSql } from './services/comment-rankings';
@@ -48,6 +59,21 @@ type PublicPostListParams = {
    *   首页 / 控制面板 / 日期归档 / 影视页 / 关于页）走这条。
    */
   fields?: 'full' | 'summary';
+  /**
+   * 生效时间的下界 / 上界（epoch 秒，左闭右开）。
+   *
+   * 日期归档页用它把「按年月日过滤」下推到 SQL：以前是把最多 500 篇
+   * 文章全查回来在 JS 里筛，等于每次访问都搬一遍全站文章。
+   *
+   * 边界必须按**站点时区**算 —— published_at 存的是站点墙上时间，
+   * created_at 才是真正的 epoch，两者不在同一个基准上比。
+   */
+  dateFrom?: number;
+  dateTo?: number;
+  /** 站点时区（用于把墙上时间折算成时刻）。 */
+  timeZone?: string;
+  /** 超时信号：超时后底层查询会被真正取消。 */
+  signal?: AbortSignal;
 };
 
 function normalizeOrder(input: string | undefined, fallback: string) {
@@ -156,19 +182,6 @@ async function commentCountsByAuthor(rows: Array<Record<string, unknown>>) {
  * 拿到一份可反查本站同步拓扑的清单。脱敏只对匿名访客生效，登录后（后台评论
  * 管理）原样保留。
  */
-/**
- * 分类 / 标签在不指定字段时的默认列。
- *
- * 以前这里是 `select *` —— 18 列里带着 SEO 字段与同步来源标识，全仓唯一
- * 还在用这条路径的调用方（主题上下文）自己传了白名单，所以一直没出事；
- * 但它是个随时会被踩的坑：下一个人加一个不带 fields 的调用方，就又把
- * 整行直出去了。
- */
-const DEFAULT_META_COLUMNS = [
-  'id', 'name', 'slug', 'type', 'icon', 'color', 'description', 'parent_id', 'count',
-  'created_at', 'updated_at',
-] as const;
-
 const ANONYMOUS_COMMENT_REDACTIONS = {
   author_email: '',
   email: '',
@@ -223,44 +236,6 @@ function utterlogAvatarUrlForEmail(email: string) {
   if (!normalized) return '';
   const hash = createHash('md5').update(normalized).digest('hex');
   return `https://id.utterlog.com/avatar/${hash}`;
-}
-
-function stripMarkdownExcerpt(content: string, maxLen = 200) {
-  let text = String(content || '');
-  while (text.includes('```')) {
-    const start = text.indexOf('```');
-    const end = text.indexOf('```', start + 3);
-    if (end < 0) {
-      text = text.slice(0, start);
-      break;
-    }
-    text = `${text.slice(0, start)}${text.slice(end + 3)}`;
-  }
-  text = text
-    .replace(/!\[[^\]]*]\([^)]*\)/g, '')
-    .replace(/\[([^\]]+)]\([^)]*\)/g, '$1')
-    .replace(/[*_~`]/g, '');
-  text = text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith('#') && !line.startsWith('---') && !line.startsWith('>'))
-    .join(' ')
-    .trim();
-  return [...text].slice(0, maxLen).join('');
-}
-
-function isValidTimeZone(timeZone: string): boolean {
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function siteTimeZone() {
-  const configured = (await optionValue('site_timezone', 'Asia/Shanghai')).trim() || 'Asia/Shanghai';
-  return isValidTimeZone(configured) ? configured : 'Asia/Shanghai';
 }
 
 function sanitizePostForResponse(row: Record<string, unknown>, detail: boolean, timeZone: string) {
@@ -412,10 +387,13 @@ export async function getOwnerPublic() {
 }
 
 /**
- * 取分类 / 标签。
+ * 取分类 / 标签（匿名口径）。
  *
- * fields 传了就只取那几列 —— 主题上下文会把这批行原样序列化进 SSR 注水载荷，
- * 每行 18 列（seo_* / source_* / created_at 之类前台一处都不读）会白白撑大首屏。
+ * 传了 fields 就按那几列取 —— 主题上下文走这条。
+ * 不传 fields 时走公开列白名单（PUBLIC_META_COLUMNS）：分类标签接口以前
+ * 整行 15 列直出，实测 248 条标签 = 61,672 字节，其中一半是 null。
+ * 管理员要整行（后台的分类标签管理要看得见 SEO 字段与同步来源标识），
+ * 走 listMetasForAdmin。
  */
 export async function listMetas(type: MetaType, includeEmpty = false, fields?: readonly string[]) {
   // 列名来自代码里的常量，不是用户输入；这里再挡一道，避免以后有人把
@@ -427,7 +405,7 @@ export async function listMetas(type: MetaType, includeEmpty = false, fields?: r
     // 公开路径下没人读它们。
     const where = includeEmpty ? 'type = $1' : 'type = $1 and count > 0';
     return many<Record<string, unknown>>(
-      `select ${DEFAULT_META_COLUMNS.join(', ')} from ${table('metas')} where ${where} order by order_num asc, count desc, name asc`,
+      `select ${PUBLIC_META_COLUMNS.join(', ')} from ${table('metas')} where ${where} order by order_num asc, count desc, name asc`,
       [type],
     ).catch(() => []);
   }
@@ -436,6 +414,20 @@ export async function listMetas(type: MetaType, includeEmpty = false, fields?: r
   return many<Record<string, unknown>>(
     `select ${columns} from ${table('metas')} m where ${where}
      order by m.order_num asc, m.count desc, m.name asc`,
+    [type],
+  ).catch(() => []);
+}
+
+/**
+ * 管理员口径的分类 / 标签：整行返回。
+ *
+ * 后台的分类标签管理要看 SEO 字段与同步来源标识（排查同步来源要用），
+ * 所以管理员这条路不裁列。
+ */
+export async function listMetasForAdmin(type: MetaType, includeEmpty = false) {
+  const where = includeEmpty ? 'type = $1' : 'type = $1 and count > 0';
+  return many<Record<string, unknown>>(
+    `select * from ${table('metas')} where ${where} order by order_num asc, count desc, name asc`,
     [type],
   ).catch(() => []);
 }
@@ -505,8 +497,27 @@ export async function listPosts(params: PublicPostListParams = {}) {
     where.push(`p.status = $${queryParams.length}`);
   }
   if (params.search) {
-    queryParams.push(`%${params.search}%`);
-    where.push(`(p.title ilike $${queryParams.length} or coalesce(p.excerpt,'') ilike $${queryParams.length} or coalesce(p.content,'') ilike $${queryParams.length})`);
+    // 搜索词先占一个参数位（值稍后按「全文索引 / 子串匹配」两种写法替换），
+    // 两种写法的参数个数一致，占位符编号也就一致。
+    queryParams.push('');
+  }
+  const searchParamIndex = params.search ? queryParams.length : 0;
+  if (params.dateFrom != null || params.dateTo != null) {
+    // 生效时刻：published_at 是站点墙上时间，要按站点时区折算成时刻；
+    // 没有 published_at 时回落到 created_at（它本来就是 epoch）。
+    queryParams.push(params.timeZone || 'Asia/Shanghai');
+    const timeZoneParam = `$${queryParams.length}`;
+    const effectiveAt = `case when p.published_at is not null
+      then extract(epoch from (p.published_at at time zone ${timeZoneParam}))
+      else p.created_at end`;
+    if (params.dateFrom != null) {
+      queryParams.push(params.dateFrom);
+      where.push(`${effectiveAt} >= $${queryParams.length}`);
+    }
+    if (params.dateTo != null) {
+      queryParams.push(params.dateTo);
+      where.push(`${effectiveAt} < $${queryParams.length}`);
+    }
   }
   const categoryId = intParam(params.categoryId == null ? undefined : String(params.categoryId));
   if (params.category || categoryId > 0) {
@@ -551,8 +562,6 @@ export async function listPosts(params: PublicPostListParams = {}) {
         ? 'case when coalesce(p.display_id, 0) = 0 then 1 else 0 end asc, coalesce(p.display_id, 0)'
         : `p.${orderBy}`;
   const joinSql = joins.length ? ` ${joins.join(' ')}` : '';
-  const whereSql = where.length ? `where ${where.join(' and ')}` : '';
-  const total = await one<{ count: string }>(`select count(*)::text as count from ${table('posts')} p${joinSql} ${whereSql}`, queryParams).catch(() => null);
   const summary = params.fields === 'summary';
   // 匿名访客走字段白名单：公开接口不该整行返回（同步来源标识就是这么漏出去的）。
   // 管理员继续拿整行 —— 后台要看得见同步来源与全部内部字段。
@@ -561,15 +570,57 @@ export async function listPosts(params: PublicPostListParams = {}) {
     : params.authed
       ? 'p.*'
       : `${PUBLIC_POST_COLUMNS}, ${PUBLIC_EXCERPT_SOURCE}`;
-  const rows = await many<Record<string, unknown>>(
-    `select ${columns} from ${table('posts')} p${joinSql} ${whereSql}
-     order by ${orderExpr} ${orderBy === 'random' ? '' : direction}, p.id ${direction}
-     limit $${queryParams.length + 1} offset $${queryParams.length + 2}`,
-    [...queryParams, perPage, offset],
-  ).catch(() => []);
-  const count = Number(total?.count || 0);
+
+  /**
+   * 搜索的两种写法。
+   *
+   * 第一种走全文索引（idx_posts_search：to_tsvector('simple', title || ' ' ||
+   * coalesce(content,''))）—— 表达式必须与索引定义逐字一致，否则 Postgres
+   * 认不出来，索引就白建了。第二种是子串匹配（ilike 前导通配符），中文
+   * 短词只能靠它（'simple' 分词把一整串汉字当成一个词元）。
+   *
+   * 先走索引、查不到再退回子串：绝大多数搜索命中的是标题/正文里的词，
+   * 那条路是索引扫描；中文短词落到第二条路，行为与以前一致。
+   */
+  const searchVariants = params.search
+    ? [
+      {
+        predicate: `to_tsvector('simple', p.title || ' ' || coalesce(p.content,'')) @@ websearch_to_tsquery('simple', $${searchParamIndex})`,
+        value: params.search,
+      },
+      {
+        predicate: `(p.title ilike $${searchParamIndex} or coalesce(p.excerpt,'') ilike $${searchParamIndex} or coalesce(p.content,'') ilike $${searchParamIndex})`,
+        value: `%${params.search}%`,
+      },
+    ]
+    : [{ predicate: '', value: '' }];
+
+  const runQuery = async (variant: { predicate: string; value: string }) => {
+    if (searchParamIndex) queryParams[searchParamIndex - 1] = variant.value;
+    const parts = variant.predicate ? [...where, variant.predicate] : where;
+    const whereSql = parts.length ? `where ${parts.join(' and ')}` : '';
+    const total = await one<{ count: string }>(
+      `select count(*)::text as count from ${table('posts')} p${joinSql} ${whereSql}`,
+      queryParams,
+      params.signal,
+    ).catch(() => null);
+    const rows = await many<Record<string, unknown>>(
+      `select ${columns} from ${table('posts')} p${joinSql} ${whereSql}
+       order by ${orderExpr} ${orderBy === 'random' ? '' : direction}, p.id ${direction}
+       limit $${queryParams.length + 1} offset $${queryParams.length + 2}`,
+      [...queryParams, perPage, offset],
+      params.signal,
+    ).catch(() => []);
+    return { total: Number(total?.count || 0), rows };
+  };
+
+  let result = await runQuery(searchVariants[0]);
+  if (result.total === 0 && searchVariants.length > 1) {
+    result = await runQuery(searchVariants[1]);
+  }
+  const count = result.total;
   return {
-    data: await attachPostRelations(rows, false, summary, Boolean(params.authed)),
+    data: await attachPostRelations(result.rows, false, summary, Boolean(params.authed)),
     meta: { total: count, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(count / perPage)) },
     pagination: { total: count, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(count / perPage)) },
   };
@@ -635,13 +686,21 @@ function footprintCountriesFrom(footprints: Record<string, any>[]) {
  * 取一篇文章。
  *
  * `authed` 现在表示「是不是管理员」：草稿、未发布的内容只对管理员可见。
+ *
+ * 详情页的列是**显式列清单**（DETAIL_POST_COLUMNS），不是 `select *`：
+ * 整行里带着 embedding（1536 维向量）、ai_questions、seo_* 这些详情页
+ * 一处都不读的列。生产库里 embedding 目前非空行数是 0，所以当下没有
+ * 实际开销，但 AI 功能一启用，每篇详情就会白白多传十几 KB 的浮点数组。
+ * 管理员那条路仍然走整行（后台要看得见全部内部字段）。
  */
-async function getPostBy(column: 'id' | 'display_id' | 'slug', value: string | number, reader: ReadVisitor | null = null, postOnly = false, authed = false) {
-  const typeSql = postOnly ? ` and type = 'post'` : '';
-  const statusSql = authed ? '' : ` and status = 'publish'`;
+async function getPostBy(column: 'id' | 'display_id' | 'slug', value: string | number, reader: ReadVisitor | null = null, postOnly = false, authed = false, signal?: AbortSignal) {
+  const typeSql = postOnly ? ` and p.type = 'post'` : '';
+  const statusSql = authed ? '' : ` and p.status = 'publish'`;
+  const columns = authed ? 'p.*' : DETAIL_POST_COLUMNS.join(', ');
   const post = await one<Record<string, unknown>>(
-    `select * from ${table('posts')} where ${column} = $1${statusSql}${typeSql} limit 1`,
+    `select ${columns} from ${table('posts')} p where p.${column} = $1${statusSql}${typeSql} limit 1`,
     [value],
+    signal,
   ).catch(() => null);
   if (!post || post.type === 'guestbook' || (!authed && post.status !== 'publish')) return null;
   // 上游 v3.0.0：阅读量在读取的同一请求里 +1，并把 +1 后的值返回给 SSR 渲染，
@@ -655,16 +714,19 @@ async function getPostBy(column: 'id' | 'display_id' | 'slug', value: string | n
   const metas = await many<Record<string, unknown>>(
     `select m.* from ${table('relationships')} r join ${table('metas')} m on m.id = r.meta_id where r.post_id = $1 order by m.type, m.name`,
     [post.id],
+    signal,
   ).catch(() => []);
   const episodes = await many<Record<string, unknown>>(
     `select * from ${table('post_episodes')} where post_id = $1 order by sort_order asc, episode_no asc, id asc`,
     [post.id],
+    signal,
   ).catch(() => []);
   const footprints = await postFootprints(Number(post.id));
   const authorUser = post.author_id
     ? await one<Record<string, unknown>>(
       `select id, username, email, nickname, avatar, bio, url, role, utterlog_avatar from ${table('users')} where id = $1`,
       [post.author_id],
+      signal,
     ).catch(() => null)
     : null;
   return sanitizePostForResponse({
@@ -679,16 +741,16 @@ async function getPostBy(column: 'id' | 'display_id' | 'slug', value: string | n
   }, true, await siteTimeZone());
 }
 
-export async function getPostBySlug(slug: string, reader: ReadVisitor | null = null, authed = false) {
-  return getPostBy('slug', slug, reader, false, authed);
+export async function getPostBySlug(slug: string, reader: ReadVisitor | null = null, authed = false, signal?: AbortSignal) {
+  return getPostBy('slug', slug, reader, false, authed, signal);
 }
 
-export async function getPostById(id: number, reader: ReadVisitor | null = null, authed = false) {
-  return getPostBy('id', id, reader, false, authed);
+export async function getPostById(id: number, reader: ReadVisitor | null = null, authed = false, signal?: AbortSignal) {
+  return getPostBy('id', id, reader, false, authed, signal);
 }
 
-export async function getPostByDisplayId(displayId: number, reader: ReadVisitor | null = null, authed = false) {
-  return getPostBy('display_id', displayId, reader, true, authed);
+export async function getPostByDisplayId(displayId: number, reader: ReadVisitor | null = null, authed = false, signal?: AbortSignal) {
+  return getPostBy('display_id', displayId, reader, true, authed, signal);
 }
 
 export async function listPostEpisodes(postId: number, authed = false) {
@@ -834,25 +896,28 @@ export async function getPostNavigation(postId: number) {
   };
 }
 
-export async function resolvePublicPostPath(pathname: string, reader: ReadVisitor | null = null) {
+export async function resolvePublicPostPath(pathname: string, reader: ReadVisitor | null = null, signal?: AbortSignal) {
   const structure = await optionValue('permalink_structure', '/posts/%postname%');
   if (!structure || structure === '/posts/%postname%') return null;
   const target = parsePermalinkPath(pathname, structure);
   if (!target) return null;
-  if (target.displayId) return getPostBy('display_id', target.displayId, reader, true);
-  if (target.id) return getPostBy('id', target.id, reader, true);
-  if (target.slug) return getPostBy('slug', target.slug, reader, true);
+  if (target.displayId) return getPostBy('display_id', target.displayId, reader, true, false, signal);
+  if (target.id) return getPostBy('id', target.id, reader, true, false, signal);
+  if (target.slug) return getPostBy('slug', target.slug, reader, true, false, signal);
   return null;
 }
 
-export async function searchPublicPosts(query: string, limit = 20) {
+export async function searchPublicPosts(query: string, limit = 20, signal?: AbortSignal) {
   const term = query.trim();
   if (!term) return { results: [], total: 0, mode: 'keyword' };
-  const result = await listPosts({ search: term, perPage: Math.min(50, Math.max(1, limit)), status: 'publish' });
+  const result = await listPosts({ search: term, perPage: Math.min(50, Math.max(1, limit)), status: 'publish', signal });
   return { results: result.data, total: result.meta.total, mode: 'keyword' };
 }
 
-export async function listPublicContent(name: PublicContentTable, params: { page?: number; perPage?: number } = {}) {
+export async function listPublicContent(
+  name: PublicContentTable,
+  params: { page?: number; perPage?: number; signal?: AbortSignal } = {},
+) {
   const page = Math.max(1, params.page || 1);
   const perPage = Math.min(500, Math.max(1, params.perPage || 20));
   const offset = (page - 1) * perPage;
@@ -865,10 +930,12 @@ export async function listPublicContent(name: PublicContentTable, params: { page
   const total = await one<{ count: string }>(
     `select count(*)::text as count from ${table(name)} where status = $1`,
     [status],
+    params.signal,
   ).catch(() => null);
   const rows = await many<Record<string, unknown>>(
     `select * from ${table(name)} where status = $1 order by ${order} limit $2 offset $3`,
     [status, perPage, offset],
+    params.signal,
   ).catch(() => []);
   // 友链表里也有同步来源标识 —— 公开接口整行直出就会把它带出去。
   const cleanRows = stripSiteOriginList(rows);
@@ -893,7 +960,9 @@ export async function listPublicContent(name: PublicContentTable, params: { page
   };
 }
 
-export async function listPublicFootprints(filters: { city?: string; country?: string; route?: string; keyword?: string } = {}) {
+export async function listPublicFootprints(
+  filters: { city?: string; country?: string; route?: string; keyword?: string; signal?: AbortSignal } = {},
+) {
   const where = [`p.type = 'post'`, `p.status = 'publish'`, `pf.place_id is not null`];
   const params: unknown[] = [];
   const addIlike = (sql: string, value: string | undefined) => {
@@ -923,6 +992,7 @@ export async function listPublicFootprints(filters: { city?: string; country?: s
      order by coalesce(nullif(pf.visited_at,0), p.created_at) desc, pf.id desc
      limit 200`,
     params,
+    filters.signal,
   ).catch(() => []);
 }
 
@@ -1033,7 +1103,7 @@ export async function listPostComments(postId: number) {
  *
  * `authed` 现在表示「是不是管理员」：非公开的说说只对管理员可见。
  */
-export async function listMoments(params: { page?: number; perPage?: number; authed?: boolean; visibility?: string; likeVisitor?: string } = {}) {
+export async function listMoments(params: { page?: number; perPage?: number; authed?: boolean; visibility?: string; likeVisitor?: string; signal?: AbortSignal } = {}) {
   const page = Math.max(1, params.page || 1);
   const perPage = Math.min(500, Math.max(1, params.perPage || 20));
   const offset = (page - 1) * perPage;
@@ -1045,6 +1115,7 @@ export async function listMoments(params: { page?: number; perPage?: number; aut
   const total = await one<{ count: string }>(
     `select count(*)::text as count from ${table('moments')} ${whereSql}`,
     filterParams,
+    params.signal,
   ).catch(() => null);
   const rows = await many<Record<string, unknown>>(
     `select m.*,
@@ -1057,6 +1128,7 @@ export async function listMoments(params: { page?: number; perPage?: number; aut
      order by is_pinned desc, created_at desc, id desc
      limit $${queryParams.length + 1} offset $${queryParams.length + 2}`,
     [...queryParams, perPage, offset],
+    params.signal,
   ).catch(() => []);
   const count = Number(total?.count || 0);
   return {
@@ -1120,6 +1192,8 @@ export async function listComments(params: {
   viewerVisitorId?: string;
   /** 当前访客是不是站长 —— 站长能看所有私密评论。 */
   viewerIsAdmin?: boolean;
+  /** 超时信号：超时后底层查询会被真正取消。 */
+  signal?: AbortSignal;
 } = {}) {
   // A visitor may comment from another browser, so an authenticated account or
   // email takes precedence over the browser-local visitor id. Comments without
@@ -1183,6 +1257,7 @@ export async function listComments(params: {
      left join ${table('users')} u on u.id = c.user_id
      ${whereSql}`,
     queryParams,
+    params.signal,
   ).catch(() => null);
   // 点赞态要在 count 查询之后再加参数 —— count 用的是同一批 whereSql 占位符，
   // 提前塞参数会让两处的参数个数对不上。
@@ -1219,6 +1294,7 @@ export async function listComments(params: {
      order by c.created_at ${normalizeDirection(params.order)}, c.id ${normalizeDirection(params.order)}
      limit $${queryParams.length + 1} offset $${queryParams.length + 2}`,
     [...queryParams, perPage, offset],
+    params.signal,
   ).catch(() => []);
   const friendIndex = await friendLinkIndex();
   const viewerVisitorId = String(params.viewerVisitorId || '');
@@ -1282,12 +1358,12 @@ export async function listComments(params: {
   };
 }
 
-export async function loadHomePageDataDirect(page: number) {
+export async function loadHomePageDataDirect(page: number, signal?: AbortSignal) {
   const perPage = Number(await optionValue('posts_per_page', '10').catch(() => '10')) || 10;
   const [postsRes, momentsRes, commentsRes] = await Promise.all([
-    listPosts({ page, perPage, status: 'publish', fields: 'summary' }),
-    listMoments({ perPage: 12 }),
-    listComments({ perPage: 10, status: 'approved', excludeAdmin: true, order: 'desc' }),
+    listPosts({ page, perPage, status: 'publish', fields: 'summary', signal }),
+    listMoments({ perPage: 12, signal }),
+    listComments({ perPage: 10, status: 'approved', excludeAdmin: true, order: 'desc', signal }),
   ]);
   const moments = momentsRes.data.moments || [];
   return {

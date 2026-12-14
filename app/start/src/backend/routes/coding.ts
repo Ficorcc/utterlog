@@ -415,6 +415,64 @@ function activityDays(events: CodingActivity[], repos: CodingRepo[], selected: S
     });
 }
 
+/**
+ * Coding 页的缓存。
+ *
+ * 这个页面每次访问都要同步等 GitHub API（profile / repos / events /
+ * GraphQL 贡献日历 / following 列表，多轮往返），线上实测 TTFB 约 0.96 秒 ——
+ * 那不是冷启动，是缓存没命中。
+ *
+ * 现在缓存放在**进程内的模块级 Map** 里（不依赖 ephemeral 那张内存表）：
+ * ephemeral 有 5000 条的硬上限，写满了就静默失败，缓存就永远不生效。
+ * 两边都写：Map 保证本进程内一定命中，ephemeral 保留给将来跨进程复用。
+ *
+ * TTL：成功 10 分钟（GitHub 活动页，10 分钟完全够）；失败 60 秒
+ * （最短重试间隔：GitHub 挂了或限流时，别让每个访客都去打一轮）。
+ */
+const CODING_CACHE_TTL_SECONDS = 600;
+const CODING_CACHE_ERROR_TTL_SECONDS = 60;
+
+type CodingCacheEntry = {
+  payload: Record<string, unknown>;
+  expiresAt: number;
+  /** 上一次成功取到的数据：GitHub 出错时先拿它顶上，别让页面直接空掉。 */
+  stale?: Record<string, unknown>;
+};
+
+const codingCache = new Map<string, CodingCacheEntry>();
+
+/** 供测试用：清空 Coding 缓存。 */
+export function resetCodingCache() {
+  codingCache.clear();
+}
+
+function codingCacheGet(key: string): Record<string, unknown> | null {
+  const hit = codingCache.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    // 过期了，但还留着一份上次的成功结果：GitHub 出错时可以顶上去。
+    if (hit.stale) {
+      codingCache.set(key, { payload: hit.stale, stale: hit.stale, expiresAt: Date.now() + CODING_CACHE_ERROR_TTL_SECONDS * 1000 });
+      return hit.stale;
+    }
+    codingCache.delete(key);
+    return null;
+  }
+  return hit.payload;
+}
+
+function codingCacheSet(key: string, payload: Record<string, unknown>, failed: boolean) {
+  const ttl = failed ? CODING_CACHE_ERROR_TTL_SECONDS : CODING_CACHE_TTL_SECONDS;
+  const previous = codingCache.get(key);
+  codingCache.set(key, {
+    payload,
+    stale: failed ? previous?.stale : payload,
+    expiresAt: Date.now() + ttl * 1000,
+  });
+  // ephemeral 那张内存表满了会静默写不进去，写不进去也不影响本进程命中。
+  void ephemeral.set(key, JSON.stringify(payload), ttl);
+}
+
 export async function codingPayload(includeRepos = false) {
   const enabled = (await optionValue('page_coding', 'true')) !== 'false';
   const { source, raw } = await resolveCodingSources();
@@ -448,8 +506,19 @@ export async function codingPayload(includeRepos = false) {
   const optionSelected = parseSelectedRepos(await optionValue('coding_selected_repos', ''));
   const selected = new Set([...sourceRepos, ...optionSelected]);
   const cacheKey = `coding:v5:${owners.join(',').toLowerCase()}:${Array.from(selected).sort().join(',')}:${includeRepos ? 'with-repos' : 'public'}`;
-  const cached = await ephemeral.get(cacheKey);
-  if (cached) return JSON.parse(cached);
+  // 进程内缓存先查（一定命中）；命中就完全不碰 GitHub。
+  const cached = codingCacheGet(cacheKey);
+  if (cached) return cached;
+  const legacyCached = await ephemeral.get(cacheKey);
+  if (legacyCached) {
+    try {
+      const parsed = JSON.parse(legacyCached) as Record<string, unknown>;
+      codingCacheSet(cacheKey, parsed, false);
+      return parsed;
+    } catch {
+      // 缓存内容坏了就当没有。
+    }
+  }
 
   const profiles: GitHubProfile[] = [];
   const allRepos = new Map<string, CodingRepo>();
@@ -532,6 +601,7 @@ export async function codingPayload(includeRepos = false) {
     updated_at: nowUnix(),
     error: firstError || undefined,
   };
-  await ephemeral.set(cacheKey, JSON.stringify(payload), firstError ? 300 : 3600);
+  // 写缓存：成功 10 分钟，失败 60 秒（最短重试间隔，别让每个访客都去打 GitHub）。
+  codingCacheSet(cacheKey, payload as unknown as Record<string, unknown>, Boolean(firstError));
   return payload;
 }

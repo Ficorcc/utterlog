@@ -24,7 +24,10 @@ export const Route = createRootRoute({
   head: ({ loaderData }) => ({
     meta: [
       { charSet: 'utf-8' },
-      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+      // viewport-fit=cover：让页面的安全区内边距（env(safe-area-inset-*)）真正
+      // 拿到数值。不带它，iPhone 这类带刘海与底部指示条的设备上安全区恒为 0，
+      // 底部固定元素（阅读工具条、返回顶部、说说页底栏）会被指示条压住。
+      { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
       { title: loaderData?.site.subtitle ? `${loaderData.site.title} - ${loaderData.site.subtitle}` : loaderData?.site.title || 'Utterlog' },
       {
         name: 'description',

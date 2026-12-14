@@ -1,7 +1,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from '@/lib/router';
-import { postsApi, categoriesApi, mediaApi, optionsApi } from '@/lib/api';
+import { postsApi, categoriesApi, mediaApi, optionsApi, readListResult } from '@/lib/api';
 import toast from 'react-hot-toast';
 import {
   Button, Input, Textarea, Label, Switch,
@@ -103,6 +103,8 @@ export default function EditPostPage() {
   const [aiResult, setAiResult] = useState('');
   const [insertType, setInsertType] = useState<string | null>(null);
   const [insertItems, setInsertItems] = useState<any[]>([]);
+  // 插入内容弹窗一次只拿服务端允许的上限条数，真实条数更多时要说明白。
+  const [insertTotal, setInsertTotal] = useState(0);
   const [insertLoading, setInsertLoading] = useState(false);
   const [aiFlags, setAiFlags] = useState({ summary: false, image: false, slug: false, keywords: false, polish: false });
 
@@ -117,11 +119,14 @@ export default function EditPostPage() {
 
   useEffect(() => {
     fetchPost();
-    categoriesApi.list().then((r: any) => setCategories(r.data || [])).catch(() => {});
+    // 分类是下拉候选项，不是列表页 —— 要的是候选项全集（服务端单次上限 500）。
+    categoriesApi.list({ per_page: 500 })
+      .then((r: any) => setCategories(r.data || []))
+      .catch(() => toast.error(t('admin.categories.toast.fetchFailed', '获取分类失败')));
     optionsApi.list().then((r: any) => {
       const o = r.data || r || {};
       setAiFlags({ summary: o.ai_summary_auto === 'true', image: o.ai_image_auto === 'true', slug: o.ai_slug_auto === 'true', keywords: o.ai_keywords_auto === 'true', polish: o.ai_polish_auto === 'true' });
-    }).catch(() => {});
+    }).catch(() => toast.error(t('admin.settings.toast.fetchFailed', '获取设置失败')));
   }, [postId]);
 
   const fetchPost = async () => {
@@ -170,7 +175,8 @@ export default function EditPostPage() {
         let metaObj: any = {};
         if (post.meta && typeof post.meta === 'object') metaObj = post.meta;
         else if (typeof post.meta === 'string') {
-          try { metaObj = JSON.parse(post.meta); } catch {}
+          try { metaObj = JSON.parse(post.meta); }
+          catch { metaObj = {}; /* meta 不是合法 JSON 时按空对象处理，保留默认的影视元数据 */ }
         }
         setInitialVideoMeta(metaObj);
         setInitialVideoEpisodes(Array.isArray(post.episodes) ? post.episodes : []);
@@ -335,7 +341,10 @@ export default function EditPostPage() {
                     const endpoint = type === '音乐' ? '/music' : type === '图书' ? '/books' : type === '电影' ? '/movies' : '/moments';
                     const r: any = await api.get(endpoint, { params: { per_page: 500 } });
                     setInsertItems(r.data || []);
-                  } catch {}
+                    setInsertTotal(readListResult(r).total);
+                  } catch {
+                    toast.error(t('admin.common.loadFailed', '加载失败'));
+                  }
                   setInsertLoading(false);
                 }}
               />
@@ -607,6 +616,11 @@ export default function EditPostPage() {
           <div className="flex-1 overflow-auto px-5 py-3">
             {insertLoading && <p className="py-5 text-center text-xs-plus text-muted-foreground">{t('admin.common.loading', '加载中…')}</p>}
             {!insertLoading && insertItems.length === 0 && <p className="py-5 text-center text-xs-plus text-muted-foreground">{t('admin.common.noData', '暂无数据')}</p>}
+            {!insertLoading && insertTotal > insertItems.length && (
+              <p className="mb-3 text-xs text-muted-foreground">
+                共 {insertTotal} 条，当前只列出了前 {insertItems.length} 条。
+              </p>
+            )}
             {insertItems.map((item: any) => (
               <div key={item.id} onClick={() => {
                 let md = '';

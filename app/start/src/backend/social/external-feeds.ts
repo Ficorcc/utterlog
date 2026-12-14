@@ -1,4 +1,4 @@
-import { exec, many, nowUnix, one } from '../db/helpers';
+import { exec, many, nowUnix } from '../db/helpers';
 import { table } from '../config';
 
 /**
@@ -118,11 +118,4 @@ export async function runExternalFeedFetch() {
   // 与 RSS 条目同一保留窗口，按 created_at 清理过期
   await exec(`delete from ${table('feed_external_items')} where created_at < $1`, [nowUnix() - 7 * 24 * 3600]).catch(() => {});
   return result;
-}
-
-export async function externalFeedStats() {
-  const count = await one<{ count: string }>(
-    `select count(*)::text as count from ${table('feed_external_sources')} where enabled = true`,
-  ).catch(() => null);
-  return { sources: Number(count?.count || 0) };
 }

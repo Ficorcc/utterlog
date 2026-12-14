@@ -5,6 +5,13 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # 手动触发：CI 从没在这条分支上自动跑过时，必须能手动补跑一次。
+  workflow_dispatch:
+
+# 同一条分支上后来的推送取消先前未跑完的 CI，避免排队跑一堆过期构建。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
@@ -14,6 +21,8 @@ jobs:
   app:
     name: Bun app + frontend builds
     runs-on: ubuntu-latest
+    # 装 PG + 装依赖 + 三轮测试，超时就得有人看一眼了。
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with:
@@ -23,6 +32,19 @@ jobs:
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.5'
+
+      - name: Cache Bun dependencies
+        # 缓存 bun 的全局下载缓存：bun install 每次都要重新下一遍包，
+        # 锁文件不变时这些包也不会变。
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+
+      - name: Prepare diagnostics directory
+        run: mkdir -p /tmp/ci-logs
 
       - name: Install PostgreSQL and pgvector
         run: |
@@ -42,9 +64,12 @@ jobs:
           sudo pg_ctlcluster "${PG_MAJOR}" main start || sudo pg_ctlcluster "${PG_MAJOR}" main status
           sudo pg_isready -h 127.0.0.1 -p 5432
           psql --version
-          # 与生产部署相同，应用使用普通角色，由 PostgreSQL 管理员预装扩展。
+          # 测试角色需要超级用户权限：app/start/assets/schema.sql 是「全新安装」
+          # 的真源，里面有一句 CREATE EXTENSION vector —— pgvector 不是 trusted
+          # 扩展，只有超级用户能建。测试要模拟的正是全新安装，所以角色得能建它。
+          # （生产环境由管理员预装扩展，应用侧走 create extension if not exists。）
           sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
-          create role utterlog_test with login password 'utterlog_test';
+          create role utterlog_test with login password 'utterlog_test' superuser;
           create database utterlog_test owner utterlog_test;
           create database utterlog_restore_test owner utterlog_test;
           create database utterlog_upgrade_test owner utterlog_test;
@@ -62,8 +87,15 @@ jobs:
         # 不进生产运行时，但没人提醒就只会越积越多。
         run: bun audit
 
-      - name: Type check application
+      - name: Type check frontend app
+        working-directory: app/start
         run: bun run check
+
+      - name: Type check admin
+        # 后台的类型检查原本藏在 build:admin 的 tsc -b 里 —— 后台类型错会
+        # 显示成「构建失败」，看不出是类型问题。独立成一步后两者可区分。
+        working-directory: app/admin
+        run: bun x tsc --noEmit
 
       - name: Build application
         run: bun run build
@@ -77,7 +109,13 @@ jobs:
           DB_USER: utterlog_test
           DB_PASSWORD: utterlog_test
           JWT_SECRET: test-secret-for-server-tests
-        run: bun run test:server
+        run: bun run test:server 2>&1 | tee /tmp/ci-logs/test-server.log
+
+      - name: Test static guards
+        # 静态守卫（配置、脚本、目录结构、源码约定）不住在 test/ 里 ——
+        # 它们测的是「文件里有没有某一行」，不是运行时行为。单独一个命令跑，
+        # 但同样要在 CI 里绿。
+        run: bun run test:lint 2>&1 | tee /tmp/ci-logs/test-lint.log
 
       - name: Test database bootstrap and backup restore
         env:
@@ -87,7 +125,7 @@ jobs:
           DB_USER: utterlog_test
           DB_PASSWORD: utterlog_test
           DB_PREFIX: ul_
-        run: bun run test:restore
+        run: bun run test:restore 2>&1 | tee /tmp/ci-logs/test-restore.log
 
       - name: Test upgrade and rollback from the previous release
         env:
@@ -96,11 +134,25 @@ jobs:
           DB_NAME: utterlog_upgrade_test
           DB_USER: utterlog_test
           DB_PASSWORD: utterlog_test
-        run: bash scripts/test-host-update.sh
+        run: bash scripts/test-host-update.sh 2>&1 | tee /tmp/ci-logs/test-host-update.log
 
       - name: Audit API coverage
         run: bun run audit:api
 
-      - name: Sync theme styles
-        working-directory: app/start
-        run: bun run sync:themes
+      - name: Collect database logs
+        if: always()
+        run: |
+          sudo journalctl -u "postgresql@${PG_MAJOR}-main" --no-pager -n 500 \
+            > /tmp/ci-logs/postgresql-journal.log 2>&1 || true
+          sudo tail -n 500 "/var/log/postgresql/postgresql-${PG_MAJOR}-main.log" \
+            > /tmp/ci-logs/postgresql.log 2>&1 || true
+
+      - name: Upload diagnostics
+        # 失败时才上传：测试输出 + 数据库日志，排查时不用重跑一遍。
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-diagnostics-${{ github.run_id }}
+          path: /tmp/ci-logs
+          if-no-files-found: ignore
+          retention-days: 7

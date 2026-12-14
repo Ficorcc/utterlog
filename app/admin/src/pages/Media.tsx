@@ -1,5 +1,6 @@
-import { useEffect, useState, useCallback } from 'react';
-import { mediaApi } from '@/lib/api';
+import { useState, useCallback } from 'react';
+import { mediaApi, readListResult } from '@/lib/api';
+import { usePagedList } from '@/lib/use-paged-list';
 import toast from 'react-hot-toast';
 import { CloudUpload, Loader2, ImageIcon, Copy, Check, Trash2, X } from 'lucide-react';
 import {
@@ -9,6 +10,7 @@ import {
 } from '@/components/ui/shadcn';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n';
+import { ListPagination } from '@/components/ui';
 
 const categories = [
   { key: '', labelKey: 'admin.media.category.all', fallback: '全部' },
@@ -23,26 +25,23 @@ const categories = [
 
 export default function MediaPage() {
   const { t } = useI18n();
-  const [files, setFiles] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [category, setCategory] = useState('');
 
-  useEffect(() => { fetchFiles(); }, [category]);
-
-  const fetchFiles = async () => {
-    setLoading(true);
-    try {
-      const response: any = await mediaApi.list(category ? { category } : { exclude_category: 'resource' });
-      setFiles(response.data?.files || response.data || []);
-    } catch {
-      toast.error(t('admin.media.toast.fetchFailed', '获取文件失败'));
-    } finally {
-      setLoading(false);
-    }
-  };
+  // 媒体库走服务端分页：总数与当前区间由页脚显示，翻页能看到全部文件。
+  const {
+    rows: files, total, page, pageSize, loading, goToPage, reload: fetchFiles,
+  } = usePagedList<any>(async (targetPage, perPage) => {
+    const response: any = await mediaApi.list(
+      category
+        ? { category, page: targetPage, per_page: perPage }
+        : { exclude_category: 'resource', page: targetPage, per_page: perPage },
+    );
+    const result = readListResult(response);
+    return { rows: result.rows, total: result.total };
+  }, { deps: [category], onError: () => toast.error(t('admin.media.toast.fetchFailed', '获取文件失败')) });
 
   const handleUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const list = Array.from(e.target.files || []);
@@ -58,7 +57,7 @@ export default function MediaPage() {
     fetchFiles();
     setUploading(false);
     e.target.value = '';
-  }, [t]);
+  }, [t, fetchFiles]);
 
   const handleDelete = async () => {
     if (!deleteId) return;
@@ -162,6 +161,8 @@ export default function MediaPage() {
           ))}
         </div>
       )}
+
+      <ListPagination page={page} pageSize={pageSize} total={total} onPageChange={goToPage} />
 
       {/* Preview modal */}
       <Dialog open={!!previewUrl} onOpenChange={(o) => !o && setPreviewUrl(null)}>

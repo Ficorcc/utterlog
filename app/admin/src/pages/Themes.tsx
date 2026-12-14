@@ -4,7 +4,6 @@ import {
   ExternalLink, Trash2, List, IdCard, AppWindow, LayoutGrid, Share2, CalendarDays, Bird,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import api from '@/lib/api';
 import { themesApi, type AzureAccent, type ExtensionManifest } from '@/lib/api';
 import FooterIconsEditor from '@/components/FooterIconsEditor';
 import AzureProfileSettings from '@/components/AzureProfileSettings';

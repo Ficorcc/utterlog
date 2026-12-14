@@ -5,6 +5,7 @@ import { sql } from '../db/client';
 import { exec, many, nowUnix, one } from '../db/helpers';
 import { optionValue } from '../db/options';
 import { lookupGeoIpCached } from '../geoip';
+import { gravatarUrl } from '../public-post-fields';
 import { requestIp } from '../request-ip';
 import { ephemeral } from '../store/ephemeral';
 import { parsePermalinkPath } from './permalink';
@@ -95,15 +96,6 @@ function maskIp(ip: string) {
     if (parts.length > 1) return `${parts[0]}:${parts[1]}::*`;
   }
   return ip;
-}
-
-/**
- * 访客头像。走 gravatar.bluecdn.com 镜像 —— 与全站其它地方（评论头像、邮件
- * 模板）一致，国内直连 gravatar.com 会卡住。
- */
-function gravatar(email: string, size = 64) {
-  const normalized = email.trim().toLowerCase();
-  return normalized ? `https://gravatar.bluecdn.com/avatar/${createHash('md5').update(normalized).digest('hex')}?s=${size}&d=mp` : '';
 }
 
 function parseUa(ua: string) {
@@ -376,16 +368,31 @@ export async function trackPageView(request: Request, input: Record<string, unkn
            visits=${table('stats_daily')}.visits+1, unique_visitors=${table('stats_daily')}.unique_visitors+excluded.unique_visitors`,
         [today, uniqueInc],
       );
-      for (const [dimension, value, extra] of dimensions) {
+      // 维度一次写完。
+      //
+      // 以前是逐维度一条 INSERT（3~4 个维度 = 3~4 次串行往返，一次浏览
+      // 光写统计就要 8~11 次往返）。现在合并成一条多值 upsert：维度名与
+      // 值全部走占位符，不拼进 SQL 文本。
+      //
+      // 冲突键是 (date, dimension, dim_value, dim_extra)：同一批里各维度
+      // 的 dimension 名不同，不会互相撞。
+      if (dimensions.length) {
         await tx.unsafe(
           `insert into ${table('stats_daily')} (date, dimension, dim_value, dim_extra, visits, unique_visitors)
-           values ($1::date,$2,$3,$4,1,$5)
+           select $1::date, d.dimension, d.dim_value, d.dim_extra, 1, $2::int
+           from unnest($3::text[], $4::text[], $5::text[]) as d(dimension, dim_value, dim_extra)
            on conflict (date, dimension, dim_value, dim_extra) do update set
-             visits=${table('stats_daily')}.visits+1, unique_visitors=${table('stats_daily')}.unique_visitors+excluded.unique_visitors`,
-          [today, dimension, value, extra, uniqueInc],
+             visits=${table('stats_daily')}.visits+1,
+             unique_visitors=${table('stats_daily')}.unique_visitors+excluded.unique_visitors`,
+          [
+            today,
+            uniqueInc,
+            dimensions.map(([dimension]) => dimension),
+            dimensions.map(([, value]) => value),
+            dimensions.map(([, , extra]) => extra),
+          ],
         );
-      }
-      if (postTarget) {
+      }      if (postTarget) {
         const postRows = await tx.unsafe<{ id: number }[]>(
           `update ${table('posts')} set view_count=coalesce(view_count,0)+1
            where ${postTarget.column}=$1 and type='post' and status='publish' and deleted_at=0 returning id`,
@@ -432,6 +439,86 @@ export async function trackDuration(request: Request, input: Record<string, unkn
 }
 
 /**
+ * 在线访客的明细（批量查完的一份快照）。
+ *
+ * 身份与属地都是**批查**：3 条 SQL 拿全部在线访客，而不是每人 2-3 条。
+ * 后台的「在线访客」面板以前是逐人发 SQL（每人 1~3 条），在线人数一多
+ * 就是几百上千次串行往返 —— 而这份逻辑的批量化版本一直都在（公开版）。
+ * 现在两边共用这一份实现。
+ */
+export type OnlineVisitorRow = {
+  visitor_id: string;
+  path: string;
+  ts: number;
+  ip: string;
+  name: string;
+  avatar: string;
+  country: string;
+  country_code: string;
+  region: string;
+  city: string;
+};
+
+export async function collectOnlineVisitors(avatarSize = 64, signal?: AbortSignal): Promise<OnlineVisitorRow[]> {
+  const keys = await ephemeral.scan('online:');
+  const raw = (await Promise.all(keys.map(async (key) => {
+    try { return JSON.parse(await ephemeral.get(key) || '{}') as Record<string, unknown>; } catch { return null; }
+  }))).filter(Boolean) as Record<string, unknown>[];
+  if (!raw.length) return [];
+
+  const visitorIds = [...new Set(raw.map((item) => String(item.visitor_id || '')).filter(Boolean))];
+  const ips = [...new Set(raw.map((item) => String(item.ip || '')).filter(Boolean))];
+
+  const [namedByVisitor, namedByIp, geoRows] = await Promise.all([
+    visitorIds.length
+      ? many<{ visitor_id: string; author_name: string; author_email: string }>(
+        `select distinct on (visitor_id) visitor_id, author_name, coalesce(author_email,'') as author_email
+         from ${table('comments')} where visitor_id = any($1::text[]) and visitor_id != ''
+         order by visitor_id, created_at desc, id desc`, [visitorIds], signal,
+      ).catch(() => [])
+      : Promise.resolve([]),
+    ips.length
+      ? many<{ author_ip: string; author_name: string; author_email: string }>(
+        `select distinct on (author_ip) author_ip::text as author_ip, author_name, coalesce(author_email,'') as author_email
+         from ${table('comments')} where author_ip = any($1::inet[]) and author_ip is not null
+         order by author_ip, created_at desc, id desc`, [ips], signal,
+      ).catch(() => [])
+      : Promise.resolve([]),
+    ips.length
+      ? many<{ ip: string; country: string; country_code: string; region: string; city: string }>(
+        `select distinct on (ip) ip, coalesce(country_name,'') as country, coalesce(country,'') as country_code,
+                coalesce(region,'') as region, coalesce(city,'') as city
+         from ${table('access_logs')} where ip = any($1::text[]) and coalesce(country,'') != ''
+         order by ip, created_at desc, id desc`, [ips], signal,
+      ).catch(() => [])
+      : Promise.resolve([]),
+  ]);
+
+  const nameByVisitor = new Map(namedByVisitor.map((row) => [String(row.visitor_id || ''), row]));
+  const nameByIp = new Map(namedByIp.map((row) => [String(row.author_ip || '').split('/')[0], row]));
+  const geoByIp = new Map(geoRows.map((row) => [String(row.ip || ''), row]));
+
+  return raw.map((item) => {
+    const visitorId = String(item.visitor_id || '');
+    const ip = String(item.ip || '');
+    const comment = (visitorId ? nameByVisitor.get(visitorId) : null) || (ip ? nameByIp.get(ip) : null);
+    const geo = ip ? geoByIp.get(ip) : null;
+    return {
+      visitor_id: visitorId,
+      path: String(item.path || ''),
+      ts: Number(item.ts || 0),
+      ip,
+      name: comment?.author_name || '',
+      avatar: comment?.author_email ? gravatarUrl(comment.author_email, avatarSize) : '',
+      country: geo?.country || '',
+      country_code: geo?.country_code || String(item.country_code || ''),
+      region: geo?.region || '',
+      city: geo?.city || String(item.city || ''),
+    };
+  });
+}
+
+/**
  * 页脚的「当前在线」明细。
  *
  * 2026-08-12 那次重构（页脚在线访客只留人数）把这个接口改成了永远返回空数组，
@@ -442,67 +529,22 @@ export async function trackDuration(request: Request, input: Record<string, unkn
  * 对外公开的字段只有：昵称（评论表能对上就显示昵称，否则匿名访客）、头像
  * （gravatar）、属地（国家 / 城市）、脱敏 IP。**不返回访客当前正在看的页面**，
  * 完整 IP 也不外发 —— 那是原始地址。
- *
- * 身份与属地都按批查（3 条 SQL 拿全部在线访客），而不是每人 2-3 条。
  */
 export async function publicOnlineVisitors() {
   const enabled = !['0', 'false'].includes((await optionValue('show_online_visitors', '1')).toLowerCase());
   if (!enabled) return { count: 0, online: [], enabled: false };
-  const keys = await ephemeral.scan('online:');
-  const raw = (await Promise.all(keys.map(async (key) => {
-    try { return JSON.parse(await ephemeral.get(key) || '{}') as Record<string, unknown>; } catch { return null; }
-  }))).filter(Boolean) as Record<string, unknown>[];
-  if (!raw.length) return { count: 0, online: [], enabled: true };
-
-  const visitorIds = [...new Set(raw.map((item) => String(item.visitor_id || '')).filter(Boolean))];
-  const ips = [...new Set(raw.map((item) => String(item.ip || '')).filter(Boolean))];
-
-  const [namedByVisitor, namedByIp, geoRows] = await Promise.all([
-    visitorIds.length
-      ? many<{ visitor_id: string; author_name: string; author_email: string }>(
-        `select distinct on (visitor_id) visitor_id, author_name, coalesce(author_email,'') as author_email
-         from ${table('comments')} where visitor_id = any($1::text[]) and visitor_id != ''
-         order by visitor_id, created_at desc, id desc`, [visitorIds],
-      ).catch(() => [])
-      : Promise.resolve([]),
-    ips.length
-      ? many<{ author_ip: string; author_name: string; author_email: string }>(
-        `select distinct on (author_ip) author_ip::text as author_ip, author_name, coalesce(author_email,'') as author_email
-         from ${table('comments')} where author_ip = any($1::inet[]) and author_ip is not null
-         order by author_ip, created_at desc, id desc`, [ips],
-      ).catch(() => [])
-      : Promise.resolve([]),
-    ips.length
-      ? many<{ ip: string; country: string; country_code: string; region: string; city: string }>(
-        `select distinct on (ip) ip, coalesce(country_name,'') as country, coalesce(country,'') as country_code,
-                coalesce(region,'') as region, coalesce(city,'') as city
-         from ${table('access_logs')} where ip = any($1::text[]) and coalesce(country,'') != ''
-         order by ip, created_at desc, id desc`, [ips],
-      ).catch(() => [])
-      : Promise.resolve([]),
-  ]);
-
-  const nameByVisitor = new Map(namedByVisitor.map((row) => [String(row.visitor_id || ''), row]));
-  const nameByIp = new Map(namedByIp.map((row) => [String(row.author_ip || '').split('/')[0], row]));
-  const geoByIp = new Map(geoRows.map((row) => [String(row.ip || ''), row]));
-
-  const online = raw.map((item) => {
-    const visitorId = String(item.visitor_id || '');
-    const ip = String(item.ip || '');
-    const comment = (visitorId ? nameByVisitor.get(visitorId) : null) || (ip ? nameByIp.get(ip) : null);
-    const geo = ip ? geoByIp.get(ip) : null;
-    return {
-      visitor_id: visitorId,
-      ts: Number(item.ts || 0),
-      ip_masked: ip ? maskIp(ip) : '',
-      name: comment?.author_name || '',
-      avatar: comment?.author_email ? gravatar(comment.author_email, 64) : '',
-      country: geo?.country || '',
-      country_code: geo?.country_code || String(item.country_code || ''),
-      region: geo?.region || '',
-      city: geo?.city || String(item.city || ''),
-    };
-  });
+  const rows = await collectOnlineVisitors(64);
+  const online = rows.map((row) => ({
+    visitor_id: row.visitor_id,
+    ts: row.ts,
+    ip_masked: row.ip ? maskIp(row.ip) : '',
+    name: row.name,
+    avatar: row.avatar,
+    country: row.country,
+    country_code: row.country_code,
+    region: row.region,
+    city: row.city,
+  }));
   return { count: online.length, online, enabled: true };
 }
 

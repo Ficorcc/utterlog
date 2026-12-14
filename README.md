@@ -8,7 +8,7 @@
 
 *An open-source, self-hosted publishing system for personal blogs.*
 
-[![CI](https://img.shields.io/github/actions/workflow/status/utterlog/utterlog/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/utterlog/utterlog/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/Ficorcc/utterlog/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Ficorcc/utterlog/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/utterlog/utterlog?style=flat-square)](https://github.com/utterlog/utterlog/releases)
 [![License](https://img.shields.io/github/license/utterlog/utterlog?style=flat-square)](LICENSE)
 

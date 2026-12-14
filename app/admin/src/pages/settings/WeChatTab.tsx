@@ -24,7 +24,7 @@ import { InputRow, Row, SettingsSection, SwitchRow } from './shared';
 type GatewayState = { ok: boolean; loggedIn?: boolean; wxid?: string; puppet?: string; error?: string };
 
 export default function WeChatTab({
-  t, register, watch, setValue, getValues,
+  t, register, watch, setValue,
 }: {
   t: ReturnType<typeof useI18n>['t'];
   register: UseFormRegister<any>;

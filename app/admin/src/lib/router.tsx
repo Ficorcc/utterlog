@@ -16,7 +16,7 @@ function adminPath(pathname: string) {
 }
 
 function navigationTarget(value: string) {
-  const [pathAndSearch, hash = ''] = value.split('#', 2);
+  const [pathAndSearch = '', hash = ''] = value.split('#', 2);
   const [pathname, query = ''] = pathAndSearch.split('?', 2);
   const search = Object.fromEntries(new URLSearchParams(query).entries());
   return {

@@ -95,6 +95,9 @@ RSYNC_SSH="ssh -i $SSH_KEY -o StrictHostKeyChecking=accept-new"
 # 收得到 SIGHUP），锁就会在服务器上挂到超时为止，把一键升级全挡住。
 # ============================================================
 LOCK_REL=".runtime/update.lock"
+# 等锁的最长秒数：后台一键升级正在动同一棵树时要等它做完，
+# 但不能无限等下去 —— 超过这个时间就当「有人卡住了」，本次部署中止。
+LOCK_WAIT="${UTTERLOG_DEPLOY_LOCK_WAIT:-1800}"
 LOCK_FIFO=""
 LOCK_FIFO_PID=""
 LOCK_HOLDER_PID=""
@@ -134,7 +137,7 @@ acquire_lock() {
   ( exec 3>"$LOCK_FIFO"; exec sleep 86400 ) >/dev/null 2>&1 &
   LOCK_FIFO_PID=$!
   "${SSH[@]}" "mkdir -p '${REMOTE_PATH}/.runtime' && exec 9>'${REMOTE_PATH}/${LOCK_REL}' && \
-    flock -w 1800 9 || { echo LOCK_BUSY; exit 3; }; echo LOCK_OK; cat >/dev/null" \
+    flock -w '${LOCK_WAIT}' 9 || { echo LOCK_BUSY; exit 3; }; echo LOCK_OK; cat >/dev/null" \
     < "$LOCK_FIFO" > "$LOCK_OUT" 2>&1 &
   LOCK_HOLDER_PID=$!
   local waited=0
@@ -175,24 +178,9 @@ log "部署目标: ${USER}@${HOST}:${REMOTE_PATH}  服务: ${SERVICE}"
 # 就直接报错 —— 不让旧 bundle 再上一次线。
 STAMP_FILE="app/start/dist/.build-stamp"
 
-bundle_fingerprint() {
-  local dirs=()
-  for d in app/start/src app/admin/src; do
-    [ -d "$d" ] && dirs+=("$d")
-  done
-  [ "${#dirs[@]}" -gt 0 ] || { echo ""; return 0; }
-  # app/start/src/web/public 是 sync:themes 的产物（prebuild 每次都会重新生成
-  # 它），算进指纹会让每次构建的指纹都不同 —— 所以排除掉。
-  find "${dirs[@]}" -type f \
-    \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' \
-       -o -name '*.css' -o -name '*.json' -o -name '*.mjs' \) \
-    -not -path '*/node_modules/*' \
-    -not -path 'app/start/src/web/public/*' \
-    -exec shasum {} + \
-  | LC_ALL=C sort \
-  | shasum \
-  | cut -d ' ' -f 1
-}
+# 指纹算法单独成文件：它既被部署脚本用，也被测试直接调用，
+# 放在一处才不会出现「脚本改了一版、测试还按旧口径断言」。
+source "$ROOT/scripts/bundle-fingerprint.sh"
 
 if [ "$BUILD" -eq 1 ]; then
   log "本地: bun install --frozen-lockfile"; bun install --frozen-lockfile
@@ -200,6 +188,7 @@ if [ "$BUILD" -eq 1 ]; then
   log "本地: 构建前台与后台";                bun run build
   if [ "$SKIP_TESTS" -eq 0 ]; then
     log "本地: 服务端测试"; bun run test:server
+    log "本地: 静态守卫";   bun run test:lint
   else warn "跳过 server tests（--skip-tests）"; fi
   # 指纹在构建**之后**算：prebuild 的 sync:themes 会改 src/web/public。
   fingerprint="$(bundle_fingerprint)"
@@ -260,7 +249,7 @@ acquire_lock
 "${SSH[@]}" "mkdir -p '${REMOTE_PATH}/app' '${REMOTE_PATH}/scripts' '${REMOTE_PATH}/deploy/systemd'"
 log "rsync 根依赖清单文件"
 # CHANGELOG.md 一起带上：服务器上那份以前不跟着更新，会一直落后于仓库。
-rsync -az -e "$RSYNC_SSH" package.json bun.lock bunfig.toml tsconfig.json CHANGELOG.md "${USER}@${HOST}:${REMOTE_PATH}/"
+rsync -az -e "$RSYNC_SSH" package.json bun.lock bunfig.toml CHANGELOG.md "${USER}@${HOST}:${REMOTE_PATH}/"
 rsync -az -e "$RSYNC_SSH" scripts/update-bun.sh "${USER}@${HOST}:${REMOTE_PATH}/scripts/"
 # systemd 单元模板也带上：后台「一键升级」靠 utterlog-update.path 监听升级请求
 # 文件，模板改了不在服务器上重渲染，单元就会和仓库对不上。
@@ -288,7 +277,7 @@ done
 log "服务器: bun install --frozen-lockfile（此时线上仍是旧版本，服务正常）"
 "${SSH[@]}" bash -s <<EOF
 ${REMOTE_PRELUDE}
-chown "\$app_user:\$app_group" package.json bun.lock bunfig.toml tsconfig.json CHANGELOG.md
+chown "\$app_user:\$app_group" package.json bun.lock bunfig.toml CHANGELOG.md
 chown -R "\$app_user:\$app_group" scripts
 run_app ${REMOTE_BUN} install --frozen-lockfile
 EOF
@@ -331,8 +320,10 @@ ${REMOTE_PRELUDE}
 # 属主整回来：一键升级那侧是 systemd 以 root 跑 git，git 改写工作树文件时
 # 会把文件变成 root:root，服务用户 utterlog 随即失去对 package.json /
 # bun.lock 的写权限 —— 而下一步的 bun install 正是以 utterlog 跑的。
-chown "\$app_user:\$app_group" package.json bun.lock bunfig.toml tsconfig.json CHANGELOG.md 2>/dev/null || true
-chown -R "\$app_user:\$app_group" app scripts deploy .git .runtime 2>/dev/null || true
+chown "\$app_user:\$app_group" package.json bun.lock bunfig.toml CHANGELOG.md 2>/dev/null || true
+# .git 不进 chown 列表：服务用户能写 .git 就等于能往 .git/hooks 里塞东西，
+# 下一次以 root 跑的 git 操作会把它当钩子执行。
+chown -R "\$app_user:\$app_group" app scripts deploy .runtime 2>/dev/null || true
 run_app ${REMOTE_BUN} app/start/src/web/scripts/sync-theme-styles.mjs
 # 顺手清掉 macOS 留下的 .DS_Store：它在发布目录里跟业务无关，
 # 每次同步都可能被带回去（rsync 只排除了 app/ 里的那几个）。

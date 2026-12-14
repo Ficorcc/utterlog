@@ -94,7 +94,7 @@ export function RowAction({
  */
 export function RowActionGroup({
   children, className, revealOnHover,
-}: { children: ReactNode; className?: string; revealOnHover?: boolean }) {
+}: { children: ReactNode; className?: string | undefined; revealOnHover?: boolean | undefined }) {
   return (
     <div
       className={cn(
@@ -119,12 +119,12 @@ export function RowActionGroup({
 export function RowActions({
   onEdit, onDelete, editTitle = '编辑', deleteTitle = '删除', extra, className,
 }: {
-  onEdit?: () => void;
-  onDelete?: () => void;
-  editTitle?: string;
-  deleteTitle?: string;
+  onEdit?: () => void | undefined;
+  onDelete?: () => void | undefined;
+  editTitle?: string | undefined;
+  deleteTitle?: string | undefined;
   extra?: ReactNode;
-  className?: string;
+  className?: string | undefined;
 }) {
   return (
     <RowActionGroup className={className}>

@@ -11,11 +11,11 @@ export function EmptyState({
   className,
 }: {
   title: string;
-  description?: string;
-  actionText?: string;
-  onAction?: () => void;
+  description?: string | undefined;
+  actionText?: string | undefined;
+  onAction?: (() => void) | undefined;
   icon?: React.ReactNode;
-  className?: string;
+  className?: string | undefined;
 }) {
   return (
     <div className={cn('flex flex-col items-center justify-center gap-3 py-16 text-center', className)}>

@@ -29,7 +29,7 @@ function base64urlToBuffer(base64url: string): ArrayBuffer {
 function bufferToBase64url(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   let binary = '';
-  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i] ?? 0);
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
@@ -75,7 +75,7 @@ export default function ProfilePage() {
   const [deletePasskeyId, setDeletePasskeyId] = useState<number | null>(null);
 
   // Social links
-  interface SocialLink { icon: string; name: string; url: string; qr?: string }
+  interface SocialLink { icon: string; name: string; url: string; qr?: string | undefined }
   const defaultSocialNames = ['GitHub', 'X', 'YouTube', 'Telegram', 'Instagram', '微信'];
   const defaultSocials: SocialLink[] = [
     { icon: 'fa-brands fa-github', name: 'GitHub', url: '' },
@@ -117,12 +117,15 @@ export default function ProfilePage() {
       if (d.gravatar_url) setGravatarUrl(d.gravatar_url);
       if (d.avatar) setAvatarUrl(d.avatar);
       if (d.totp_enabled) setTotpEnabled(true);
-    }).catch(() => {});
+    }).catch(() => toast.error(t('admin.settings.toast.fetchFailed', '获取设置失败')));
 
     // Fetch passkeys
     api.get('/passkeys').then((r: any) => {
       setPasskeys(r.data || []);
-    }).catch(() => {});
+    }).catch((error) => {
+      // 通行密钥列表取不到就保持空列表，记一笔到控制台。
+      console.error('读取通行密钥失败：', error);
+    });
 
     // Fetch social links — merge saved data with defaults so defaults always present
     optionsApi.list().then((r: any) => {
@@ -137,8 +140,11 @@ export default function ProfilePage() {
           const custom = saved.filter(s => !defaultSocialNames.includes(s.name));
           setSocialLinks([...merged, ...custom]);
         }
-      } catch {}
-    }).catch(() => {});
+      } catch {
+        // social_links 存的不是合法 JSON → 退回默认社交链接，别把整个资料页卡住。
+        setSocialLinks(defaultSocials);
+      }
+    }).catch(() => toast.error(t('admin.settings.toast.fetchFailed', '获取设置失败')));
 
   }, []);
 

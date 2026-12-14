@@ -108,9 +108,18 @@ export async function lookupGeoIp(ip: string, provider: unknown, timeoutMs = 500
 const GEO_CACHE_TTL_MS = 24 * 60 * 60_000;
 const GEO_CACHE_MAX = 5000;
 
-const geoCache = new Map<string, { value: GeoIpResult; expiresAt: number }>();
+/**
+ * 失败结果的缓存时间。
+ *
+ * 成功结果缓存一天，失败结果只缓存一分钟 —— 一分钟足够压掉「同一个 IP 在
+ * 同一秒里重复触发」造成的请求风暴，又短到不会把第三方的一次临时故障
+ * 放大成持续故障（这是不缓存失败结果的原因，所以失败缓存的 TTL 必须小）。
+ */
+const GEO_FAILURE_TTL_MS = 60_000;
 
-function geoCacheGet(provider: GeoProvider, ip: string): GeoIpResult | undefined {
+const geoCache = new Map<string, { value: GeoIpResult | null; expiresAt: number }>();
+
+function geoCacheGet(provider: GeoProvider, ip: string): GeoIpResult | null | undefined {
   const hit = geoCache.get(`${provider}:${ip}`);
   if (!hit) return undefined;
   if (hit.expiresAt <= Date.now()) {
@@ -121,14 +130,13 @@ function geoCacheGet(provider: GeoProvider, ip: string): GeoIpResult | undefined
 }
 
 function geoCacheSet(provider: GeoProvider, ip: string, value: GeoIpResult | null) {
-  // 只缓存成功结果：失败缓存会把一次临时故障放大成持续故障。
-  if (!value) return;
   if (geoCache.size >= GEO_CACHE_MAX) {
     // Map 按插入顺序迭代，最早的先淘汰。
     const oldest = geoCache.keys().next();
     if (!oldest.done) geoCache.delete(oldest.value);
   }
-  geoCache.set(`${provider}:${ip}`, { value, expiresAt: Date.now() + GEO_CACHE_TTL_MS });
+  const ttl = value ? GEO_CACHE_TTL_MS : GEO_FAILURE_TTL_MS;
+  geoCache.set(`${provider}:${ip}`, { value, expiresAt: Date.now() + ttl });
 }
 
 /** 供测试用：清空 GeoIP 缓存。 */

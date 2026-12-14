@@ -37,26 +37,39 @@ describe('TanStack Start document assets', () => {
     // 完全不可见，到齐那一刻整批显形。四个实际用到的字族（solid 85 处 /
     // regular 111 处 / brands 22 处 / light 50 处）都要 preload，抢在
     // render-blocking 样式表（实测 1.3s 才齐）之前开始下。
-    // 上游 v3.0.0 只预载 solid 与 light 两族，本站把 regular、brands 也
-    // 补上了 —— 这里断言两边的并集。
+    // 预加载的是子集字体：整包里几千个图标字形，本站实际只用两百来个。
     const fontPreloads = links
       .filter((link) => link.rel === 'preload' && link.as === 'font')
       .map((link) => link.href.split('/').pop());
-    expect(fontPreloads).toContain('fa-solid-900.woff2');
-    expect(fontPreloads).toContain('fa-light-300.woff2');
-    expect(fontPreloads).toContain('fa-regular-400.woff2');
-    expect(fontPreloads).toContain('fa-brands-400.woff2');
-
-    // 下面三份原先是 globals.css 里的 `@import url(...)`：CSS @import 要等宿主
-    // 样式表下载解析完才发起请求，等于给首屏多串一截关键路径；改由 <link> 与
-    // 其它样式表并行发起后，必须出现在主题样式表之前。
-    for (const file of ['fugaz-one.css', 'ubuntu.css', 'google-sans-code.css']) {
-      expect(hrefs.some((href) => href.endsWith(`/${file}`))).toBe(true);
-    }
+    expect(fontPreloads).toHaveLength(4);
+    expect(fontPreloads).toContain('fa-subset-fa-solid-900.woff2');
+    expect(fontPreloads).toContain('fa-subset-fa-light-300.woff2');
+    expect(fontPreloads).toContain('fa-subset-fa-regular-400.woff2');
+    expect(fontPreloads).toContain('fa-subset-fa-brands-400.woff2');
 
     // 主题样式表排在最后，且带版本号（版本号跟 theme.json 走 ——
     // 写死的话每次改主题都要来同步这个数字）
     expect(hrefs[hrefs.length - 1]).toBe(`/themes/Azure/styles.css?v=${azureVersion}`);
+  });
+
+  test('does not request the latin webfont stylesheets that are not served', () => {
+    const hrefs = startDocumentLinks(context()).map((link) => link.href);
+    // 这四份样式表在图床上一律 404，字族也从未注册过 @font-face ——
+    // 每页白发四个阻塞渲染的失败请求，视觉上一无所获。
+    for (const file of ['luo.css', 'fugaz-one.css', 'ubuntu.css', 'google-sans-code.css']) {
+      expect(hrefs.some((href) => href.endsWith(`/${file}`))).toBe(false);
+    }
+  });
+
+  test('preconnects the image host once and prefetches the avatar platforms', () => {
+    const links = startDocumentLinks(context());
+    const preconnects = links.filter((link) => link.rel === 'preconnect').map((link) => link.href);
+    // 同一个图床域名连写两次 preconnect 是白费一次握手机会
+    expect(preconnects.filter((href) => href === 'https://img.ficor.net')).toHaveLength(1);
+
+    const prefetches = links.filter((link) => link.rel === 'dns-prefetch').map((link) => link.href);
+    expect(prefetches).toContain('https://weavatar.com');
+    expect(prefetches).toContain('https://cravatar.cn');
   });
 
   test('ShanYing keeps the FontAwesome preloads and drops the unused latin webfonts', () => {
@@ -70,7 +83,7 @@ describe('TanStack Start document assets', () => {
       expect(fonts.some((link) => link.href.includes(family))).toBe(true);
     }
     const hrefs = links.map((link) => link.href);
-    expect(hrefs.some((href) => href.endsWith('/libs/fontawesome/7.3.1/css/all.min.css'))).toBe(true);
+    expect(hrefs.some((href) => href.endsWith('/libs/fontawesome/7.3.1-subset/fa-subset.css'))).toBe(true);
     expect(hrefs.some((href) => href.endsWith('/fonts/alimama-fangyuanti.css'))).toBe(true);
     expect(hrefs.some((href) => href.endsWith('/fonts/noto-sans-sc.css'))).toBe(true);
     // 山映用系统 UI 字体，这四份拉丁字体样式表在这里是死重量

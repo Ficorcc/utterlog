@@ -61,6 +61,47 @@ version_at_least() {
   [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]
 }
 
+# 要装的 Bun 版本。固定住，不跟随「最新」。
+BUN_VERSION="${UTTERLOG_BUN_VERSION:-1.4.5}"
+
+# 下载并安装 Bun：固定版本的发布包 + 官方校验和。
+#
+# 原来是 `curl -fsSL https://bun.sh/install | bash` —— 以 root 身份执行一份
+# 未固定版本的远端脚本，既没有版本约束也没有完整性校验：那边改一行，
+# 这边就是 root 直接跑。
+#
+# 现在改成：下载 bun-v<version> 的发布包，同时下载同一 release 的
+# SHASUMS256.txt，校验 sha256 之后才解压安装。
+install_bun_release() {
+  local version="$1" arch zip tmp sums expected actual
+  case "$(uname -m)" in
+    x86_64) arch='x64' ;;
+    aarch64|arm64) arch='aarch64' ;;
+    *) die "Unsupported architecture for Bun install: $(uname -m)" ;;
+  esac
+  zip="bun-linux-${arch}.zip"
+  tmp="$(mktemp -d)"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$tmp' || true" RETURN
+
+  curl -fsSL -o "$tmp/$zip" \
+    "https://github.com/oven-sh/bun/releases/download/bun-v${version}/${zip}"
+  curl -fsSL -o "$tmp/SHASUMS256.txt" \
+    "https://github.com/oven-sh/bun/releases/download/bun-v${version}/SHASUMS256.txt"
+
+  expected="$(awk -v f="$zip" '$2 == f {print $1}' "$tmp/SHASUMS256.txt" | head -1)"
+  [ -n "$expected" ] || die "Bun ${version} release has no checksum entry for ${zip}."
+  actual="$(sha256sum "$tmp/$zip" | awk '{print $1}')"
+  [ "$actual" = "$expected" ] || die "Bun ${version} checksum mismatch for ${zip}: expected ${expected}, got ${actual}."
+
+  unzip -q -o "$tmp/$zip" -d "$tmp"
+  [ -x "$tmp/bun-linux-${arch}/bun" ] || die "Bun ${version} installation failed (binary missing)."
+  mkdir -p /opt/bun/bin
+  install -m 0755 "$tmp/bun-linux-${arch}/bun" /opt/bun/bin/bun
+  ln -sf /opt/bun/bin/bun /usr/local/bin/bun
+  BUN_BIN=/opt/bun/bin/bun
+}
+
 ensure_bun() {
   BUN_BIN="$(command -v bun || true)"
   if [ -n "$BUN_BIN" ] && version_at_least "$($BUN_BIN --version)" 1.4.5; then
@@ -82,12 +123,9 @@ ensure_bun() {
       die "别的服务正用着 /opt/bun/bin/bun（$(echo "$other_users" | tr '\n' ' ')）：原地替换会换掉在跑的运行时。请把 Bun 装到独立目录再切换。"
     fi
   fi
-  log 'Installing Bun 1.4.5+'
-  export BUN_INSTALL=/opt/bun
-  curl -fsSL https://bun.sh/install | bash >/dev/null
+  log "Installing Bun ${BUN_VERSION}"
+  install_bun_release "$BUN_VERSION"
   [ -x /opt/bun/bin/bun ] || die 'Bun installation failed.'
-  ln -sf /opt/bun/bin/bun /usr/local/bin/bun
-  BUN_BIN=/opt/bun/bin/bun
 }
 
 env_get() {
@@ -270,8 +308,20 @@ env_set UTTERLOG_UPDATE_PATH_UNIT utterlog-update.path
 env_set UTTERLOG_UPDATE_REQUEST_FILE "$UPDATE_REQUEST_FILE"
 
 mkdir -p "$ROOT/uploads" "$ROOT/content/themes" "$ROOT/content/plugins" "$ROOT/backups" "$ROOT/.runtime"
-chown -R "$APP_USER:$APP_GROUP" "$ROOT"
-chmod 600 "$ENV_FILE"
+# 权限只交出真正需要写权限的部分。
+#
+# 原来是一句 `chown -R "$APP_USER:$APP_GROUP" "$ROOT"` —— 整个安装根（含 .git、
+# .env、node_modules）递归交给服务用户。服务用户能写 .git 就等于能改自己的
+# 源码：往 .git/hooks 里放一个钩子，等下一次以 root 跑的更新流程 checkout
+# 时就被 root 执行了。
+#
+# .git 现在留给 root，更新流程里的 git 操作也改成 root 跑；服务用户只负责
+# 构建与运行，写权限限定在源码树、构建产物与运行期目录里。
+find "$ROOT" -mindepth 1 -maxdepth 1 \
+  ! -name '.git' ! -name '.env' \
+  -exec chown -R "$APP_USER:$APP_GROUP" {} +
+chown root:"$APP_GROUP" "$ENV_FILE"
+chmod 640 "$ENV_FILE"
 
 if [ "$SETUP_DB" -eq 1 ]; then
   setup_database

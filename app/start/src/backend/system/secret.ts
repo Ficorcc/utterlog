@@ -14,10 +14,3 @@ export function secretMatches(expected: string, provided: string): boolean {
   if (a.length !== b.length || a.length === 0) return false;
   return timingSafeEqual(a, b);
 }
-
-/** 生成一个够长的随机共享密钥（十六进制）。 */
-export function generateSecret(bytes = 32): string {
-  const buffer = new Uint8Array(bytes);
-  crypto.getRandomValues(buffer);
-  return [...buffer].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}

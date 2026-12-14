@@ -100,9 +100,13 @@ export function parsePermalink(
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = tokenRe.exec(tpl)) !== null) {
+    // 正则只有一个捕获组，匹配成功时整段文本与 token 必然存在
+    const whole = m[0];
+    const token = m[1];
+    if (whole === undefined || token === undefined) break;
     regexSrc += tpl.slice(last, m.index).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    tokens.push(m[1]);
-    switch (m[1]) {
+    tokens.push(token);
+    switch (token) {
       case 'postname':   regexSrc += '([^/]+)'; break;
       case 'post_id':    regexSrc += '(\\d+)';  break;
       case 'display_id': regexSrc += '(\\d+)';  break;
@@ -111,7 +115,7 @@ export function parsePermalink(
       case 'day':        regexSrc += '(\\d{2})'; break;
       case 'category':   regexSrc += '([^/]+)'; break;
     }
-    last = m.index + m[0].length;
+    last = m.index + whole.length;
   }
   regexSrc += tpl.slice(last).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   regexSrc += '$';
@@ -120,7 +124,12 @@ export function parsePermalink(
   if (!match) return null;
 
   const caps: Record<string, string> = {};
-  tokens.forEach((t, i) => { caps[t] = decodeURIComponent(match[i + 1]); });
+  tokens.forEach((t, i) => {
+    // 捕获组数量与 token 数一一对应，取不到时跳过（实际不会发生）
+    const captured = match[i + 1];
+    if (captured === undefined) return;
+    caps[t] = decodeURIComponent(captured);
+  });
 
   // display_id 优先于 post_id 优先于 postname —— 避免一个模板里
   // 同时含多个 id 类型 token 时取错。实际上模板设计上不会同时出现

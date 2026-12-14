@@ -252,6 +252,9 @@ function renderableMarkdown(text: string) {
 const githubRepoLinePattern = /(^|\n)[ \t]{0,3}(https?:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)(?:\/)?(?:[?#][^\s]*)?)[ \t]*(?=\n|$)/;
 const xPostLinePattern = /(^|\n)[ \t]{0,3}(https?:\/\/(?:x\.com|twitter\.com|mobile\.twitter\.com)\/[^/\s]+\/status(?:es)?\/\d+(?:[/?#][^\s]*)?)[ \t]*(?=\n|$)/i;
 
+// 读正则捕获组：没参与的组返回空串。
+const capture = (m: RegExpMatchArray, index: number): string => m[index] ?? '';
+
 function isInsideMarkdownFence(text: string, index: number) {
   let inFence = false;
   for (const line of text.slice(0, index).split('\n')) {
@@ -385,18 +388,18 @@ function ShortcodeRenderer({ content }: { content: string }) {
     if (idx > 0) parts.push({ type: 'md', content: remaining.slice(0, idx) });
 
     if (first.type === 'collapse') {
-      parts.push({ type: 'collapse', content: first.m![2], attrs: { title: first.m![1] } });
+      parts.push({ type: 'collapse', content: capture(first.m!, 2), attrs: { title: capture(first.m!, 1) } });
     } else if (first.type === 'download') {
-      parts.push({ type: 'download', content: '', attrs: { title: first.m![1], desc: first.m![2], url: first.m![3] } });
+      parts.push({ type: 'download', content: '', attrs: { title: capture(first.m!, 1), desc: capture(first.m!, 2), url: capture(first.m!, 3) } });
     } else if (first.type === 'video') {
-      parts.push({ type: 'video', content: first.m![1].trim() });
+      parts.push({ type: 'video', content: capture(first.m!, 1).trim() });
     } else if (first.type === 'moment') {
-      parts.push({ type: 'moment', content: '', attrs: { id: first.m![1] || first.m![2] || first.m![3] || '' } });
+      parts.push({ type: 'moment', content: '', attrs: { id: capture(first.m!, 1) || capture(first.m!, 2) || capture(first.m!, 3) || '' } });
     } else if (first.type === 'github') {
-      const repo = String(first.m![4] || '').replace(/\.git$/i, '');
-      parts.push({ type: 'github', content: '', attrs: { url: `https://github.com/${first.m![3]}/${repo}`, owner: first.m![3], repo } });
+      const repo = String(capture(first.m!, 4) || '').replace(/\.git$/i, '');
+      parts.push({ type: 'github', content: '', attrs: { url: `https://github.com/${capture(first.m!, 3)}/${repo}`, owner: capture(first.m!, 3), repo } });
     } else if (first.type === 'x') {
-      parts.push({ type: 'x', content: '', attrs: { url: first.m![2] || '' } });
+      parts.push({ type: 'x', content: '', attrs: { url: capture(first.m!, 2) || '' } });
     }
 
     remaining = remaining.slice(idx + first.m![0].length);
@@ -488,15 +491,15 @@ function ShortcodeRenderer({ content }: { content: string }) {
 
 /* ── Safe preview wrapper with error boundary ── */
 class PreviewErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
-  state = { error: null as string | null };
+  override state = { error: null as string | null };
   static getDerivedStateFromError(e: Error) { return { error: e.message }; }
-  componentDidCatch(e: Error, info: ErrorInfo) { console.error('Preview render error:', e, info); }
-  componentDidUpdate(prevProps: any) {
+  override componentDidCatch(e: Error, info: ErrorInfo) { console.error('Preview render error:', e, info); }
+  override componentDidUpdate(prevProps: any) {
     if (prevProps.children !== this.props.children && this.state.error) {
       this.setState({ error: null });
     }
   }
-  render() {
+  override render() {
     if (this.state.error) {
       return <p className="text-destructive text-xs">预览渲染出错：{this.state.error}</p>;
     }

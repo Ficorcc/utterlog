@@ -1,4 +1,5 @@
 import axios, { AxiosError, AxiosInstance } from 'axios';
+import toast from 'react-hot-toast';
 import { useAuthStore } from './store';
 
 const api: AxiosInstance = axios.create({
@@ -79,10 +80,59 @@ api.interceptors.response.use(
   }
 );
 
-const fullListParams = <T extends Record<string, any>>(params?: T) => ({
-  per_page: 500,
-  ...(params || {}),
-});
+// ---------------------------------------------------------------------------
+// 列表接口的统一分页约定
+//
+// 后端所有列表接口都接受 page + per_page，返回同一个信封：
+//   { success, data: [...], meta: { total, page, per_page, total_pages, has_more } }
+// per_page 的服务端上限是 500。以前后台一上来就 per_page=500 拉全量，
+// 真实条数超过 500 时会被静默截断 —— 管理员看不到「还有更多」。
+// 现在统一走服务端分页，页面上显示总数与当前区间，翻页能看全。
+// ---------------------------------------------------------------------------
+
+export const ADMIN_LIST_PAGE_SIZE = 20;
+
+export interface AdminListParams {
+  page?: number;
+  per_page?: number;
+  [key: string]: unknown;
+}
+
+export interface AdminListResult<T = any> {
+  rows: T[];
+  total: number;
+  page: number;
+  perPage: number;
+  totalPages: number;
+}
+
+/** 组装列表请求参数：默认第一页 + 每页 ADMIN_LIST_PAGE_SIZE 条，调用方可覆盖。 */
+export function listParams<T extends Record<string, any>>(params?: T) {
+  const merged: Record<string, any> = { page: 1, per_page: ADMIN_LIST_PAGE_SIZE, ...(params || {}) };
+  // 显式传 undefined 的字段直接丢掉 —— 否则会把默认值覆盖成 undefined。
+  Object.keys(merged).forEach((key) => {
+    if (merged[key] === undefined) delete merged[key];
+  });
+  return merged;
+}
+
+/** 读后端的分页信封。data 正常就是数组，少数接口裹了一层，这里一并兼容。 */
+export function readListResult<T = any>(response: any): AdminListResult<T> {
+  const payload = response?.data;
+  const rows: T[] = Array.isArray(payload)
+    ? payload
+    : (payload?.items || payload?.posts || payload?.files || payload?.photos || payload?.albums || []);
+  const meta = response?.meta || {};
+  const perPage = Number(meta.per_page) || ADMIN_LIST_PAGE_SIZE;
+  const total = Number(meta.total ?? rows.length) || 0;
+  return {
+    rows,
+    total,
+    page: Number(meta.page) || 1,
+    perPage,
+    totalPages: Number(meta.total_pages) || Math.max(1, Math.ceil(total / perPage)),
+  };
+}
 
 // Auth API
 export const authApi = {
@@ -121,7 +171,7 @@ export const authApi = {
 // Posts API
 export const postsApi = {
   // type 用来按 ul_posts.type 过滤（'post' / 'video' / ...）。空 / 不传 = 全部。
-  list: (params?: { page?: number; limit?: number; status?: string; search?: string; type?: string }) =>
+  list: (params?: { page?: number; limit?: number; per_page?: number; status?: string; search?: string; type?: string }) =>
     api.get('/posts', { params }),
   get: (id: number) => api.get(`/posts/${id}`),
   create: (data: any) => api.post('/posts', data),
@@ -129,12 +179,10 @@ export const postsApi = {
   delete: (id: number) => api.delete(`/posts/${id}`),
 };
 
-// Categories / Tags — the admin management pages want the full set,
-// not the generic 20-row page. Imported WordPress tags can easily run
-// 100+ per site, so bump per_page to 500 by default (still allow
-// caller overrides).
+// Categories / Tags — 后台的管理页走服务端分页，页面上能看到总数并翻页。
+// 从 WordPress 导入的标签动辄上百条，一页拉不下，必须分页。
 export const categoriesApi = {
-  list: () => api.get('/categories?per_page=500'),
+  list: (params?: AdminListParams) => api.get('/categories', { params: listParams(params) }),
   create: (data: any) => api.post('/categories', data),
   update: (id: number, data: any) => api.put(`/categories/${id}`, data),
   delete: (id: number) => api.delete(`/categories/${id}`),
@@ -142,9 +190,8 @@ export const categoriesApi = {
 
 export const tagsApi = {
   list: (params?: { page?: number; limit?: number; per_page?: number; search?: string }) => {
-    if (!params) return api.get('/tags', { params: { per_page: 500, include_empty: true } });
-    const { limit, per_page, ...rest } = params;
-    return api.get('/tags', { params: { include_empty: true, ...rest, per_page: per_page ?? limit } });
+    const { limit, per_page, ...rest } = params || {};
+    return api.get('/tags', { params: listParams({ include_empty: true, ...rest, per_page: per_page ?? limit }) });
   },
   create: (data: any) => api.post('/tags', data),
   update: (id: number, data: any) => api.put(`/tags/${id}`, data),
@@ -171,11 +218,12 @@ export const commentsApi = {
   emptyTrash: () => api.post('/comments/batch', { action: 'delete', all: true, status: 'trash' }),
 };
 
-// Links API — raise per_page so the admin list shows the full set, not
-// just the generic 20-row page. Friendship-link counts in the hundreds
-// are common post-migration.
+// Links API — 友链页要按分组管理（分组 tab、分组计数、整组改名），
+// 这些都依赖完整的一份数据，所以这里仍然一次拉满服务端允许的上限。
+// 列表本身不做服务端分页，页面上会显示真实总数，被截断时给出提示。
 export const linksApi = {
-  list: (params?: { status?: number | string }) => api.get('/links', { params: { per_page: 500, ...(params || {}) } }),
+  list: (params?: { status?: number | string; page?: number; per_page?: number }) =>
+    api.get('/links', { params: { per_page: 500, ...(params || {}) } }),
   create: (data: any) => api.post('/links', data),
   update: (id: number, data: any) => api.put(`/links/${id}`, data),
   delete: (id: number) => api.delete(`/links/${id}`),
@@ -194,25 +242,54 @@ export const mediaApi = {
   downloadUrl: (url: string, folder?: string, name?: string) =>
     api.post('/media/download-url', { url, folder, name }),
   list: (params?: { page?: number; per_page?: number; category?: string; exclude_category?: string }) =>
-    api.get('/media', { params: { per_page: 500, ...(params || {}) } }),
+    api.get('/media', { params: listParams(params) }),
   delete: (id: number) => api.delete(`/media/${id}`),
 };
 
 // Revalidate frontend cache (called after settings/theme/plugin changes).
-// Sends `tags: ['options']`; the server maps each tag to the
-// ephemeral key prefixes it owns and drops them immediately — otherwise the
-// time-based expiry keeps serving the old value and admin changes look like
-// they didn't apply.
-function revalidateCache() {
+//
+// 前台公开页面带短缓存（Cache-Control max-age=300），后台改完设置后要把
+// 这些页面的缓存刷一遍，否则站长会看到「保存了但前台没变」。
+//
+// paths 列的是真正依赖站点设置的公开页面 —— 与后端公开可缓存页面那份名单
+// 一致（首页 / 关于 / 归档 / 说说 / 足迹 / 相册 / 影音 / 图书 / 好物 / 游戏 /
+// 友链 / 订阅 / 分类 / 标签 / 朋友圈 / Coding / 面板），外加自定义页、
+// 分类归档、标签归档、日期归档、影视详情这几段前缀。只刷 '/' 和 '/about'
+// 的话，改了导航、页脚、主题色之后其它页面还是旧的。
+//
+// tags 让服务端丢掉对应的进程内临时缓存；设置项本身的缓存由后端写库后清掉。
+const REVALIDATE_PATHS = [
+  '/', '/about', '/archives', '/moments', '/footprints', '/albums', '/music',
+  '/movies', '/films', '/books', '/goods', '/games', '/links', '/feeds',
+  '/categories', '/tags', '/friends', '/coding', '/dashboard',
+  '/page/', '/categories/', '/tags/', '/date/', '/films/',
+];
+
+/**
+ * 让前台缓存失效。
+ *
+ * 失败必须让用户看见：设置已经写进库了，但前台还拿着旧缓存，站长会以为
+ * 「保存没生效」而反复改。这里走后台统一的 toast 提示，把后端给的原因带回来。
+ */
+async function revalidateCache(): Promise<void> {
   const token = useAuthStore.getState().accessToken;
-  fetch('/api/revalidate', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({ paths: ['/', '/about'], tags: ['options'] }),
-  }).catch(() => {});
+  try {
+    const response = await fetch('/api/revalidate', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ paths: REVALIDATE_PATHS, tags: ['options'] }),
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new Error(body?.error?.message || `HTTP ${response.status}`);
+    }
+  } catch (error: any) {
+    const reason = error?.response?.data?.error?.message || error?.message || '未知错误';
+    toast.error(`前台缓存刷新失败：${reason}`);
+  }
 }
 
 
@@ -246,20 +323,20 @@ export const optionsApi = {
   update: async (name: string, value: any) => {
     const r = await api.put('/options', { [name]: value });
     invalidateOptionsCache();
-    revalidateCache();
+    await revalidateCache();
     return r;
   },
   updateMany: async (data: Record<string, any>) => {
     const r = await api.put('/options', data);
     invalidateOptionsCache();
-    revalidateCache();
+    await revalidateCache();
     return r;
   },
 };
 
 // Moments API
 export const momentsApi = {
-  list: (params?: any) => api.get('/moments', { params: fullListParams(params) }),
+  list: (params?: AdminListParams) => api.get('/moments', { params: listParams(params) }),
   get: (id: number) => api.get(`/moments/${id}`),
   create: (data: any) => api.post('/moments', data),
   update: (id: number, data: any) => api.put(`/moments/${id}`, data),
@@ -278,7 +355,7 @@ export const geoApi = {
 
 // Music API
 export const musicApi = {
-  list: (params?: any) => api.get('/music', { params: fullListParams(params) }),
+  list: (params?: AdminListParams) => api.get('/music', { params: listParams(params) }),
   get: (id: number) => api.get(`/music/${id}`),
   create: (data: any) => api.post('/music', data),
   update: (id: number, data: any) => api.put(`/music/${id}`, data),
@@ -287,7 +364,7 @@ export const musicApi = {
 
 // Movies API
 export const moviesApi = {
-  list: (params?: any) => api.get('/movies', { params: fullListParams(params) }),
+  list: (params?: AdminListParams) => api.get('/movies', { params: listParams(params) }),
   get: (id: number) => api.get(`/movies/${id}`),
   create: (data: any) => api.post('/movies', data),
   update: (id: number, data: any) => api.put(`/movies/${id}`, data),
@@ -296,7 +373,7 @@ export const moviesApi = {
 
 // Books API
 export const booksApi = {
-  list: (params?: any) => api.get('/books', { params: fullListParams(params) }),
+  list: (params?: AdminListParams) => api.get('/books', { params: listParams(params) }),
   get: (id: number) => api.get(`/books/${id}`),
   create: (data: any) => api.post('/books', data),
   update: (id: number, data: any) => api.put(`/books/${id}`, data),
@@ -305,7 +382,7 @@ export const booksApi = {
 
 // Videos API
 export const videosApi = {
-  list: (params?: any) => api.get('/videos', { params: fullListParams(params) }),
+  list: (params?: AdminListParams) => api.get('/videos', { params: listParams(params) }),
   get: (id: number) => api.get(`/videos/${id}`),
   create: (data: any) => api.post('/videos', data),
   update: (id: number, data: any) => api.put(`/videos/${id}`, data),
@@ -314,7 +391,7 @@ export const videosApi = {
 
 // Games API
 export const gamesApi = {
-  list: (params?: any) => api.get('/games', { params: fullListParams(params) }),
+  list: (params?: AdminListParams) => api.get('/games', { params: listParams(params) }),
   get: (id: number) => api.get(`/games/${id}`),
   create: (data: any) => api.post('/games', data),
   update: (id: number, data: any) => api.put(`/games/${id}`, data),
@@ -323,7 +400,7 @@ export const gamesApi = {
 
 // Goods API
 export const goodsApi = {
-  list: (params?: any) => api.get('/goods', { params: fullListParams(params) }),
+  list: (params?: AdminListParams) => api.get('/goods', { params: listParams(params) }),
   get: (id: number) => api.get(`/goods/${id}`),
   create: (data: any) => api.post('/goods', data),
   update: (id: number, data: any) => api.put(`/goods/${id}`, data),
@@ -332,7 +409,7 @@ export const goodsApi = {
 
 // Playlists API
 export const playlistsApi = {
-  list: (params?: any) => api.get('/playlists', { params: fullListParams(params) }),
+  list: (params?: AdminListParams) => api.get('/playlists', { params: listParams(params) }),
   get: (id: number) => api.get(`/playlists/${id}`),
   create: (data: any) => api.post("/playlists", data),
   update: (id: number, data: any) => api.put(`/playlists/${id}`, data),

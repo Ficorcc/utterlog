@@ -12,6 +12,11 @@ export UPDATE_TEST_BUN="$(command -v bun)"
 export UPDATE_TEST_CURL="$(command -v curl)"
 export UPDATE_TEST_LEGACY="$(git -C "$repo" rev-list -1 "$legacy_tag")"
 export UPDATE_TEST_LOG="$scratch/server.log"
+# 升级日志写到测试自己的目录里：脚本默认写 /var/log/utterlog/upgrade.log，
+# 测试机上多半没权限，会退回 .runtime/upgrade.log —— 两条分支都要覆盖，
+# 所以这里显式指定路径，再单独跑一次「日志目录不可写」的分支。
+export UPDATE_TEST_UPGRADE_LOG="$scratch/upgrade.log"
+export UPDATE_TEST_RESULT_FILE="$UPDATE_TEST_ROOT/.runtime/last-update.result"
 
 cleanup() {
   local result=$?
@@ -71,8 +76,13 @@ if ! command -v flock >/dev/null 2>&1; then
 fi
 chmod +x "$scratch/bin/"*
 
+# 装「上一版本」的 schema，不是仓库里现在这份。
+# 这次测试要模拟的是「从上一版本升级上来」：数据库得先处在上一版的结构上，
+# 升级脚本再把结构迁到当前版本。用当前 schema 起步的话，跑起来的是上一版的
+# 程序配当前版的表 —— 上一版要的 ul_followers 等表当前 schema 里已经没了，
+# 程序在启动阶段就报错，测试跟升级本身都测不到。
 PGPASSWORD="$DB_PASSWORD" psql -X -v ON_ERROR_STOP=1 -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" \
-  -f "$project/app/start/assets/schema.sql" > "$scratch/schema.log"
+  -f "$UPDATE_TEST_ROOT/app/start/assets/schema.sql" > "$scratch/schema.log"
 PGPASSWORD="$DB_PASSWORD" psql -X -v ON_ERROR_STOP=1 -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" \
   -c "insert into ul_users (username, email, password, role) values ('upgrade-test', 'upgrade@example.test', 'test', 'admin')" \
   -c "insert into ul_options(name,value) values ('install_completed','1')" > "$scratch/seed.log"
@@ -100,6 +110,8 @@ export UTTERLOG_BUN_BIN="$UPDATE_TEST_BUN"
 export UTTERLOG_UPDATE_TAG=v99.0.0
 export UTTERLOG_HEALTH_ATTEMPTS=1
 export UTTERLOG_SERVICE_USER="$(id -un)"
+export UTTERLOG_UPDATE_LOG="$UPDATE_TEST_UPGRADE_LOG"
+export UTTERLOG_UPDATE_RESULT_FILE="$UPDATE_TEST_RESULT_FILE"
 url="http://127.0.0.1:$UPDATE_TEST_PORT"
 systemctl start
 bash "$project/scripts/check-host.sh" "$url" "$UPDATE_TEST_BUN"
@@ -108,13 +120,26 @@ touch .runtime/reject-health
 if bash "$project/scripts/update-bun.sh"; then echo 'Expected health check failure.' >&2; exit 1; fi
 [ "$(git rev-parse HEAD)" = "$UPDATE_TEST_LEGACY" ]
 bash "$project/scripts/check-host.sh" "$url" "$UPDATE_TEST_BUN"
-grep -q '上一版本已恢复' uploads/upgrade.log
+# 断言机器可读的结果文件，而不是 grep 日志里的某句文案 ——
+# 日志文案一改测试就断，防线也跟着失效。
+[ "$(cat "$UPDATE_TEST_RESULT_FILE")" = 'result=rolled_back' ]
+[ -f "$UPDATE_TEST_UPGRADE_LOG" ]
 rm .runtime/reject-health
 
 bash "$project/scripts/update-bun.sh"
 bash "$project/scripts/check-host.sh" "$url" "$UPDATE_TEST_BUN" "$candidate"
 [ "$(git rev-parse HEAD)" = "$candidate" ]
 [ "$(cat uploads/sentinel.txt)" = 'original uploaded file' ]
+[ "$(cat "$UPDATE_TEST_RESULT_FILE")" = 'result=updated' ]
+
+# 日志目录不可写时，脚本必须退回安装目录里的 .runtime/upgrade.log ——
+# 宁可位置不标准，也不能没有日志。（这里用一个普通文件占住目录名，
+# 让 mkdir 必然失败。）
+printf '%s\n' 'not a directory' > "$scratch/not-a-dir"
+UTTERLOG_UPDATE_LOG="$scratch/not-a-dir/upgrade.log" bash "$project/scripts/update-bun.sh"
+[ -f "$UPDATE_TEST_ROOT/.runtime/upgrade.log" ]
+[ "$(cat "$UPDATE_TEST_RESULT_FILE")" = 'result=up_to_date' ]
+
 PGPASSWORD="$DB_PASSWORD" psql -X -v ON_ERROR_STOP=1 -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" \
   -tAc "select username from ul_users where role = 'admin'" | grep -Fx upgrade-test
 echo 'Released version rollback and upgrade verified.'

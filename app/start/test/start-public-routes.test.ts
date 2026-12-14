@@ -30,19 +30,6 @@ const publicRoutes = [
 ];
 
 describe('TanStack Start public route topology', () => {
-  test('keeps every public page in the generated file-route tree', async () => {
-    const source = await Bun.file('app/start/src/routeTree.gen.ts').text();
-    for (const path of publicRoutes) {
-      expect(source).toContain(`'${path}'`);
-    }
-  });
-
-  test('reserves the splat route for configured permalinks', async () => {
-    const source = await Bun.file('app/start/src/routes/$.tsx').text();
-    expect(source).toContain("kind: 'permalink'");
-    expect(source).not.toContain('loadStartLegacyRoute');
-  });
-
   test('rejects forged page requests before they reach database helpers', () => {
     expect(validatePublicPageRequest({ kind: 'guestbook' })).toEqual({ kind: 'guestbook', preload: false });
     expect(() => validatePublicPageRequest({ kind: 'shelf', shelf: 'users' })).toThrow();

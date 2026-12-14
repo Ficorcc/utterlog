@@ -42,11 +42,11 @@ export const SELECT_CLS =
 export function SectionHeading({
   title, icon: Icon, description, inlineDescription, action,
 }: {
-  title?: string;
-  icon?: LucideIcon;
-  description?: string;
-  inlineDescription?: boolean;
-  action?: ReactNode;
+  title?: string | undefined;
+  icon?: LucideIcon | undefined;
+  description?: string | undefined;
+  inlineDescription?: boolean | undefined;
+  action?: ReactNode | undefined;
 }) {
   if (!title && !description && !action) return null;
   return (
@@ -73,11 +73,11 @@ export function SectionHeading({
 export function SettingsSection({
   title, icon: Icon, description, inlineDescription, footerHint, children,
 }: {
-  title?: string;
-  icon?: LucideIcon;
-  description?: string;
-  inlineDescription?: boolean;
-  footerHint?: string;
+  title?: string | undefined;
+  icon?: LucideIcon | undefined;
+  description?: string | undefined;
+  inlineDescription?: boolean | undefined;
+  footerHint?: string | undefined;
   children: ReactNode;
 }) {
   return (
@@ -110,12 +110,12 @@ export function SettingsSection({
  * （-mt-3 / -mt-4 / mb-5）去抵消标题的下边距，值还各不相同。
  */
 export function Panel({ title, icon: Icon, description, action, children, className }: {
-  title?: string;
-  icon?: LucideIcon;
-  description?: string;
-  action?: ReactNode;
+  title?: string | undefined;
+  icon?: LucideIcon | undefined;
+  description?: string | undefined;
+  action?: ReactNode | undefined;
   children: ReactNode;
-  className?: string;
+  className?: string | undefined;
 }) {
   return (
     <section className="mb-6">
@@ -126,11 +126,11 @@ export function Panel({ title, icon: Icon, description, action, children, classN
 }
 
 export function Row({ label, hint, last, align = 'left', column, children }: {
-  label?: string;
-  hint?: ReactNode;
-  last?: boolean;
+  label?: string | undefined;
+  hint?: ReactNode | undefined;
+  last?: boolean | undefined;
   align?: 'left' | 'right';
-  column?: boolean;
+  column?: boolean | undefined;
   children: ReactNode;
 }) {
   return (
@@ -148,11 +148,11 @@ export function Row({ label, hint, last, align = 'left', column, children }: {
 
 export function InputRow({ label, hint, type = 'text', placeholder, register, last }: {
   label: string;
-  hint?: ReactNode;
-  type?: string;
-  placeholder?: string;
+  hint?: ReactNode | undefined;
+  type?: string | undefined;
+  placeholder?: string | undefined;
   register?: any;
-  last?: boolean;
+  last?: boolean | undefined;
 }) {
   return (
     <Row label={label} hint={hint} last={last}>
@@ -227,10 +227,10 @@ export function CredentialTest({ field, getValue }: { field: string; getValue: (
 
 export function SelectRow({ label, hint, register, options, last }: {
   label: string;
-  hint?: ReactNode;
+  hint?: ReactNode | undefined;
   register?: any;
   options: { value: string; label: string }[];
-  last?: boolean;
+  last?: boolean | undefined;
 }) {
   return (
     <Row label={label} hint={hint} last={last}>
@@ -243,11 +243,11 @@ export function SelectRow({ label, hint, register, options, last }: {
 
 export function TextareaRow({ label, hint, rows = 3, placeholder, register, last }: {
   label: string;
-  hint?: ReactNode;
+  hint?: ReactNode | undefined;
   rows?: number;
-  placeholder?: string;
+  placeholder?: string | undefined;
   register?: any;
-  last?: boolean;
+  last?: boolean | undefined;
 }) {
   return (
     <Row label={label} hint={hint} last={last} column>
@@ -258,10 +258,10 @@ export function TextareaRow({ label, hint, rows = 3, placeholder, register, last
 
 export function RadioRow({ label, hint, options, register, last }: {
   label: string;
-  hint?: ReactNode;
+  hint?: ReactNode | undefined;
   options: ReadonlyArray<{ value: string; label: string }>;
   register: any;
-  last?: boolean;
+  last?: boolean | undefined;
 }) {
   return (
     <Row label={label} hint={hint} last={last}>
@@ -289,7 +289,7 @@ export function RadioRow({ label, hint, options, register, last }: {
  * input 才能把值收进 react-hook-form。
  */
 export function RadioCardRow({ label, value, options, register, className }: {
-  label?: string;
+  label?: string | undefined;
   value: string;
   options: ReadonlyArray<{ value: string; label: string; desc?: string; icon?: LucideIcon }>;
   register: any;
@@ -329,11 +329,11 @@ export function RadioCardRow({ label, value, options, register, className }: {
 
 export function SwitchRow({ label, hint, name, watch, setValue, last }: {
   label: string;
-  hint?: ReactNode;
+  hint?: ReactNode | undefined;
   name: string;
   watch: any;
   setValue: any;
-  last?: boolean;
+  last?: boolean | undefined;
 }) {
   return (
     <Row label={label} hint={hint} last={last} align="right">

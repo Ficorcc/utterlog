@@ -3,6 +3,7 @@ import { statfsSync } from 'node:fs';
 import { table } from '../config';
 import { many, one } from '../db/helpers';
 import { optionValue } from '../db/options';
+import { siteTimeZone } from './options';
 import { archiveStatsPayload, listComments, listPosts } from '../public-read';
 import { getHostOsInfo, parsePostgresVersion, resolveHostPublicIp } from '../system/host';
 import { appVersion, getCpuPercent, getHostUptimeLabel, getHostUptimeSeconds } from '../system/metrics';
@@ -22,10 +23,6 @@ function diskStats(path = '/') {
   } catch {
     return { total: 0, free: 0, used: 0, percent: 0, path };
   }
-}
-
-async function siteTimeZone() {
-  return (await optionValue('site_timezone', 'Asia/Shanghai')).trim() || 'Asia/Shanghai';
 }
 
 async function siteDate(value = new Date()) {

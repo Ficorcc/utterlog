@@ -68,11 +68,6 @@ export function resolveScene(forced?: string, hour = new Date().getHours()): Sha
   return sceneByHour(hour);
 }
 
-/** 夜晚场景需要额外的暗色遮罩，保证叠在上面的白字仍然可读。 */
-export function sceneIsDark(scene: ShanYingScene) {
-  return scene === 'night' || scene === 'rain';
-}
-
 /* ── 四季图 ───────────────────────────────────────────────────────
  * 原主题页脚按当前月份换四季底图，Hero 的「照片堆」用的也是这四张。
  * 3-5 春 / 6-8 夏 / 9-11 秋 / 其余 冬，和原主题 `$season` 完全一致。

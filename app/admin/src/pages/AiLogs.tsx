@@ -1,5 +1,6 @@
 
 import { useEffect, useState } from 'react';
+import toast from 'react-hot-toast';
 import api from '@/lib/api';
 import { formatWithAdminTimeZone } from '@/lib/timezone';
 import { MetricCard, MetricGrid } from '@/components/ui';
@@ -31,7 +32,10 @@ export default function AiLogsPage() {
     try {
       const r: any = await api.get('/ai/stats');
       if (r.success) setStats(r.data);
-    } catch {}
+    } catch (error) {
+      // 统计卡片是辅助信息，取不到就整块不显示，记一笔到控制台。
+      console.error('读取 AI 统计失败：', error);
+    }
   };
 
   const loadLogs = async () => {
@@ -42,7 +46,9 @@ export default function AiLogsPage() {
         setLogs(r.data || []);
         setTotal(r.meta?.total || 0);
       }
-    } catch {}
+    } catch {
+      toast.error('获取日志失败');
+    }
     setLoading(false);
   };
 

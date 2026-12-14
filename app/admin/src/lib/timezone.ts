@@ -51,7 +51,7 @@ export function adminDateFromInput(input: string | number | Date): Date {
   const timeZone = adminTimeZone();
   if (!match || !isValidTimeZone(timeZone)) return new Date(input);
 
-  const [year, month, day, hour, minute, second] = match.slice(1).map((part) => Number(part || 0));
+  const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = match.slice(1).map((part) => Number(part || 0));
   const guess = Date.UTC(year, month - 1, day, hour, minute, second);
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,

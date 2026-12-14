@@ -1,7 +1,8 @@
 import { Check, CloudUpload, Hash, LocateFixed, MapPin, Search, Pencil, Plus, Trash2, X, Loader2 } from 'lucide-react';
 
 import { useEffect, useState } from 'react';
-import { momentsApi, optionsApi, mediaApi, geoApi } from '@/lib/api';
+import { momentsApi, optionsApi, mediaApi, geoApi, readListResult } from '@/lib/api';
+import { usePagedList } from '@/lib/use-paged-list';
 import toast from 'react-hot-toast';
 import {
   Button,
@@ -19,13 +20,11 @@ import { RowAction, RowActionGroup } from '@/components/ui/row-actions';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n';
 import { usePageBadge } from '@/layouts/DashboardLayout';
-import { AdminToolbar } from '@/components/ui';
+import { AdminToolbar, ListPagination } from '@/components/ui';
 
 export default function MomentsPage() {
   const { t } = useI18n();
   const { setPageBadge } = usePageBadge();
-  const [moments, setMoments] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
@@ -41,15 +40,20 @@ export default function MomentsPage() {
   const [newTag, setNewTag] = useState('');
   const [editingTag, setEditingTag] = useState<{ old: string; draft: string } | null>(null);
   const [search, setSearch] = useState('');
+  // 检索词分两层：输入框里的 search 只是草稿，回车 / 点检索后才成为 keyword。
+  // 服务端没有说说检索接口，所以检索时拉全量（服务端上限）再在前端过滤；
+  // 不检索时走服务端分页，翻页能看到全部说说。
+  const [keyword, setKeyword] = useState('');
 
-  useEffect(() => { fetchData(); fetchTags(); }, []);
+  useEffect(() => { fetchTags(); }, []);
 
-  const fetchData = async () => {
-    setLoading(true);
-    try { const r: any = await momentsApi.list(); setMoments(r.data || []); }
-    catch { toast.error(t('admin.moments.toast.fetchFailed', '获取失败')); }
-    finally { setLoading(false); }
-  };
+  const {
+    rows: moments, total, page, pageSize, loading, goToPage, reload: fetchData,
+  } = usePagedList<any>(async (targetPage, perPage) => {
+    const r: any = await momentsApi.list(keyword ? { per_page: 500 } : { page: targetPage, per_page: perPage });
+    const result = readListResult(r);
+    return { rows: result.rows, total: result.total };
+  }, { deps: [keyword], onError: () => toast.error(t('admin.moments.toast.fetchFailed', '获取失败')) });
 
   const fetchTags = async () => {
     try {
@@ -105,7 +109,12 @@ export default function MomentsPage() {
       let str = m.images;
       // Decode base64 from older API payloads that encoded pg arrays this way.
       if (/^[A-Za-z0-9+/]+=*$/.test(str) && !str.startsWith('http') && !str.startsWith('{')) {
-        try { str = atob(str); } catch {}
+        try {
+          str = atob(str);
+        } catch {
+          // 不是合法的 base64 → 保留原字符串，继续按普通文本解析。
+          str = String(str);
+        }
       }
       // PostgreSQL array literal: {url1,url2}
       if (str.startsWith('{') && str.endsWith('}')) {
@@ -113,7 +122,12 @@ export default function MomentsPage() {
         if (!inner) return [];
         return inner.split(',').map((s: string) => s.replace(/^"|"$/g, '').trim()).filter(Boolean);
       }
-      try { const p = JSON.parse(str); if (Array.isArray(p)) return p; } catch {}
+      try {
+        const p = JSON.parse(str);
+        if (Array.isArray(p)) return p;
+      } catch {
+        // 不是 JSON 数组 → 落到下面的逗号分隔解析。
+      }
       return str.split(',').map((s: string) => s.trim()).filter((s: string) => s.startsWith('http'));
     }
     return [];
@@ -171,7 +185,9 @@ export default function MomentsPage() {
     setImgUploading(true);
     try {
       for (let i = 0; i < files.length; i++) {
-        const r: any = await mediaApi.upload(files[i], 'moments');
+        const file = files[i];
+        if (!file) continue;
+        const r: any = await mediaApi.upload(file, 'moments');
         const url = r.url || r.data?.url;
         if (url) setFormImages(prev => [...prev, url]);
       }
@@ -213,7 +229,7 @@ export default function MomentsPage() {
   };
 
   // Search filter — content / location / mood (关键词) 三字段命中即显示
-  const searchTerm = search.trim().toLowerCase();
+  const searchTerm = keyword.trim().toLowerCase();
   const filteredMoments = searchTerm
     ? moments.filter((m: any) => {
         const haystack = [m.content, m.location, m.mood]
@@ -229,13 +245,13 @@ export default function MomentsPage() {
     setPageBadge(
       <span>
         {searchTerm
-          ? t('admin.moments.totalFiltered', '共 {count} 条说说 · 命中 {matched} 条', { count: moments.length, matched: filteredMoments.length })
-          : t('admin.moments.total', '共 {count} 条说说', { count: moments.length })}
+          ? t('admin.moments.totalFiltered', '共 {count} 条说说 · 命中 {matched} 条', { count: total, matched: filteredMoments.length })
+          : t('admin.moments.total', '共 {count} 条说说', { count: total })}
       </span>
     );
     return () => setPageBadge(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [moments.length, filteredMoments.length, searchTerm, t]);
+  }, [total, filteredMoments.length, searchTerm, t]);
 
   return (
     <div>
@@ -268,6 +284,7 @@ export default function MomentsPage() {
               placeholder={t('admin.moments.searchPlaceholder', '检索内容 / 位置 / 关键词')}
               value={search}
               onChange={(e: any) => setSearch(e.target.value)}
+              onKeyDown={(e: any) => { if (e.key === 'Enter') setKeyword(search.trim()); }}
               className="w-56"
             />
             <Button
@@ -275,17 +292,17 @@ export default function MomentsPage() {
               size="icon"
               title={t('common.search', '搜索')}
               aria-label={t('common.search', '搜索')}
-              onClick={() => { /* 即时搜索：按钮仅作视觉锚点 */ }}
+              onClick={() => setKeyword(search.trim())}
             >
               <Search />
             </Button>
-            {search && (
+            {(keyword || search) && (
               <Button
                 variant="outline"
                 size="icon"
                 title={t('admin.common.clear', '清空')}
                 aria-label={t('admin.common.clear', '清空')}
-                onClick={() => setSearch('')}
+                onClick={() => { setSearch(''); setKeyword(''); }}
               >
                 <X />
               </Button>
@@ -407,6 +424,17 @@ export default function MomentsPage() {
             </Card>
           ))}
         </div>
+      )}
+
+      {/* 检索时拉的是全量（服务端上限 500），被截断要说明白，不能让管理员以为搜全了 */}
+      {keyword && total > moments.length && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          说说总数 {total} 条，检索只覆盖了前 {moments.length} 条。
+        </p>
+      )}
+
+      {!keyword && (
+        <ListPagination page={page} pageSize={pageSize} total={total} onPageChange={goToPage} />
       )}
 
       <Dialog open={isModalOpen} onOpenChange={(o) => !o && setIsModalOpen(false)}>

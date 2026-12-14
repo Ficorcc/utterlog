@@ -1,7 +1,4 @@
 import { describe, expect, mock, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 /**
  * 「登出」必须真的把令牌送到服务端，服务端才会把令牌版本 +1。
@@ -19,9 +16,6 @@ import { fileURLToPath } from 'node:url';
  *
  * 修法：登出前先把令牌取出来，显式挂到这次请求上。
  */
-
-const __dirname = resolve(fileURLToPath(import.meta.url), '..');
-const REPO_ROOT = resolve(__dirname, '..', '..', '..');
 
 /** zustand 的 persist 在没有 localStorage 的环境里会炸 —— 补个最小实现。 */
 const storage = new Map<string, string>();
@@ -76,27 +70,5 @@ describe('登出：令牌必须真的送到服务端', () => {
     useAdminAuthStore.getState().logout();
     expect(useAdminAuthStore.getState().accessToken).toBeNull();
     expect(useAdminAuthStore.getState().isAuthenticated).toBe(false);
-  });
-});
-
-describe('源码：登出请求显式带 Authorization 头', () => {
-  const targets = [
-    'app/admin/src/lib/api.ts',
-    'app/start/src/web/lib/api.ts',
-  ];
-
-  for (const target of targets) {
-    test(target, () => {
-      const src = readFileSync(join(REPO_ROOT, target), 'utf8');
-      expect(src).toMatch(/logout:\s*\(accessToken\?:/);
-      expect(src).toContain('Authorization: `Bearer ${accessToken}`');
-    });
-  }
-
-  test('两端 store 的 logout 都不再无参调用 authApi.logout()', () => {
-    for (const target of ['app/admin/src/lib/store.ts', 'app/start/src/web/lib/store.ts']) {
-      const src = readFileSync(join(REPO_ROOT, target), 'utf8');
-      expect(src).not.toMatch(/authApi\.logout\(\)/);
-    }
   });
 });

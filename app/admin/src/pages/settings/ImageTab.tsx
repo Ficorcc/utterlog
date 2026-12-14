@@ -114,6 +114,7 @@ function ImgEtBuilder({ register, watch, setValue }: { register: any; watch: any
 
   // Local builder state — persisted into the URL on change
   const parsed = (() => {
+    const fallback = { width: '1920', height: '1080', type: 'banner', r: '', s: '', format: 'webp', isImgEt: false };
     try {
       if (currentUrl.startsWith('https://img.et/') || currentUrl.startsWith('http://img.et/')) {
         const u = new URL(currentUrl);
@@ -128,8 +129,11 @@ function ImgEtBuilder({ register, watch, setValue }: { register: any; watch: any
           isImgEt: true,
         };
       }
-    } catch {}
-    return { width: '1920', height: '1080', type: 'banner', r: '', s: '', format: 'webp', isImgEt: false };
+    } catch {
+      // 地址不是合法的 img.et 链接（或路径对不上）→ 用默认值，预览仍然可用。
+      return fallback;
+    }
+    return fallback;
   })();
 
   const buildURL = (w: string, h: string, type: string, r: string, s: string, format: string) => {

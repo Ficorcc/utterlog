@@ -1,5 +1,6 @@
 import { table } from '../config';
-import { exec, many, nowUnix, one } from '../db/helpers';
+import { sql } from '../db/client';
+import { many, nowUnix, one } from '../db/helpers';
 import { invalidateOptionCache, optionValue } from '../db/options';
 import { sendConfiguredEmail } from '../email';
 import { emailSite, noticeEmail } from '../email/templates';
@@ -14,6 +15,33 @@ export function isSensitiveOptionName(name: string) {
   if (!key || publicOptionAllowlist.has(key)) return false;
   if (['smtp_pass', 's3_access_key', 's3_secret_key', 'install_session'].includes(key)) return true;
   return sensitiveSuffixes.some((suffix) => key.endsWith(suffix));
+}
+
+/**
+ * 时区字符串是否合法。
+ *
+ * 非法时区不能直接交给 `at time zone $2` —— Postgres 会让整条查询报错，
+ * 而这个查询往往在渲染公开页的链路上，一挂就是整页 500。
+ */
+export function isValidTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 站点时区（带校验）。
+ *
+ * 全站只有这一份实现：以前 public-read.ts / services/analytics.ts /
+ * analytics/rollup.ts 各有一份，其中只有 public-read 那份校验了合法性，
+ * 其余两份会把配置里的非法时区原样交给 SQL。
+ */
+export async function siteTimeZone(): Promise<string> {
+  const configured = (await optionValue('site_timezone', 'Asia/Shanghai')).trim() || 'Asia/Shanghai';
+  return isValidTimeZone(configured) ? configured : 'Asia/Shanghai';
 }
 
 export async function readOptionMap(includeSensitive = false) {
@@ -53,20 +81,44 @@ export async function readPublicResolvedOptionMap() {
   return result;
 }
 
+/**
+ * 批量写 option。
+ *
+ * 以前是逐键 `await exec(insert ...)`：生产库 ul_options 有 217 个键，
+ * 一次后台保存就是 217 次串行往返；中途失败则前一半已生效、后一半没生效，
+ * 而且**没有任何回滚**。
+ *
+ * 现在改成事务里的一条多行 upsert（`unnest` 三个数组 + ON CONFLICT）：
+ *   - 一次往返写完全部键；
+ *   - 事务保证「要么全写进去，要么全没写」；
+ *   - 维度名与值全部走占位符，不拼进 SQL 文本。
+ *
+ * 缓存失效放在**事务提交之后**统一做：写完立刻生效的语义保持不变，
+ * 但事务回滚时不会把缓存清成「查不到」再让下一次请求重新填。
+ */
 export async function writeOptionMap(input: Record<string, unknown>) {
   const now = nowUnix();
+  const names: string[] = [];
+  const values: string[] = [];
   for (const [key, raw] of Object.entries(input)) {
     let value = typeof raw === 'string' ? raw : String(raw ?? '');
     if (key === 'site_favicon') value = resolveFaviconUrl(value) || value;
-    await exec(
-      `insert into ${table('options')} (name, value, created_at, updated_at)
-       values ($1,$2,$3,$3)
-       on conflict (name) do update set value = excluded.value, updated_at = excluded.updated_at`,
-      [key, value, now],
-    );
-    // 选项有进程内缓存：后台改完设置必须立刻生效，不能等 TTL 到期。
-    invalidateOptionCache(key);
+    names.push(key);
+    values.push(value);
   }
+  if (!names.length) return;
+  await sql.begin(async (tx) => {
+    await tx.unsafe(
+      `insert into ${table('options')} (name, value, created_at, updated_at)
+       select n.name, n.value, $3, $3
+       from unnest($1::text[], $2::text[]) as n(name, value)
+       on conflict (name) do update set value = excluded.value, updated_at = excluded.updated_at`,
+      [names, values, now],
+    );
+  });
+  // 选项有进程内缓存：后台改完设置必须立刻生效，不能等 TTL 到期。
+  // 统一在事务提交后清 —— 事务失败时数据没变，缓存也不该被动。
+  for (const key of names) invalidateOptionCache(key);
 }
 
 export class OptionServiceError extends Error {

@@ -68,16 +68,36 @@ export default function Footer() {
     fetch(`${API}/archive/stats`, { cache: 'no-store' }).then(r => r.json()).then(r => setStats(r.data || {})).catch(() => {});
   }, [pathname]);
 
-  // Online visitors: poll every 30s
+  // Online visitors: poll the summary endpoint every 60s
+  //
+  // 只要人数和开关，不拉访客明细 —— 明细字段（昵称 / 头像 / 属地 / 脱敏 IP）
+  // 这个页脚根本不渲染，全量响应每次都要组装上百条记录，纯属浪费。
+  // summary 响应的字段名是 count / enabled，与这里渲染用的一致，无需额外映射。
+  //
+  // 页面在后台标签页时不发请求；回到前台时立刻补一次，省得盯着一个过期的数字。
   useEffect(() => {
-    const fetchOnline = () => fetch(`${API}/online`, { cache: 'no-store' }).then(r => r.json()).then(r => {
+    let active = true;
+    const fetchOnline = () => fetch(`${API}/online?summary=1`, { cache: 'no-store' }).then(r => r.json()).then(r => {
       const d = r.data || r;
-      setOnlineCount(d.count || 0);
+      if (!active) return;
+      setOnlineCount(Number(d.count) || 0);
       setOnlineEnabled(d.enabled !== false);
     }).catch(() => {});
-    fetchOnline();
-    const timer = setInterval(fetchOnline, 30000);
-    return () => clearInterval(timer);
+    const load = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      fetchOnline();
+    };
+    load();
+    const timer = setInterval(load, 60000);
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') fetchOnline();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   // Load once: site options + visitor geo

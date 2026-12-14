@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 import { buildSiteIndex, matchSiteIndex, normalizeSiteHost } from '@shared/link-match';
 import { table } from '../config';
 import { exec, many, nowUnix } from '../db/helpers';
+import { gravatarUrl } from '../public-post-fields';
 
 /**
  * 友链识别。评论者填的网址命中友链库，评论上就带一枚「友链好友」标记。
@@ -92,10 +92,7 @@ export function matchFriendBadge(url: string, index: Map<string, FriendLink>): F
 export function friendLinkAvatar(link: Partial<Pick<FriendLink, 'email' | 'logo' | 'iconUrl'>>, size = 256): string {
   if (link.logo) return link.logo;
   const email = String(link.email || '').trim().toLowerCase();
-  if (email) {
-    const hash = createHash('md5').update(email).digest('hex');
-    return `https://gravatar.bluecdn.com/avatar/${hash}?s=${size}&d=mp`;
-  }
+  if (email) return gravatarUrl(email, size);
   return String(link.iconUrl || '');
 }
 

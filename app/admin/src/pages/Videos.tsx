@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { videosApi } from '@/lib/api';
+import { useState } from 'react';
+import { videosApi, readListResult } from '@/lib/api';
+import { usePagedList } from '@/lib/use-paged-list';
 import toast from 'react-hot-toast';
 import { Link2, Plus, Play, Pencil, Trash2 } from 'lucide-react';
 import {
@@ -8,7 +9,7 @@ import {
 } from '@/components/ui/shadcn';
 // Shared composites still on the legacy design system — to be migrated in the
 // shared-component pass (used across Videos/Books/Games/Goods/Movies).
-import { CoverInput } from '@/components/ui';
+import { CoverInput, ListPagination } from '@/components/ui';
 import { ImportUrlModal } from '@/components/ui/import-url-modal';
 import { RowAction } from '@/components/ui/row-actions';
 
@@ -49,8 +50,6 @@ function VideoPlayer({ url, embed }: { url: string; embed?: string }) {
 }
 
 export default function VideosPage() {
-  const [items, setItems] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
@@ -59,14 +58,14 @@ export default function VideosPage() {
   const [showImport, setShowImport] = useState(false);
   const [playingId, setPlayingId] = useState<number | null>(null);
 
-  useEffect(() => { fetchData(); }, []);
-
-  const fetchData = async () => {
-    setLoading(true);
-    try { const r: any = await videosApi.list(); setItems(r.data || []); }
-    catch {}
-    finally { setLoading(false); }
-  };
+  // 列表走服务端分页：总数与当前区间由页脚显示，翻页能看到全部视频。
+  const {
+    rows: items, total, page, pageSize, loading, goToPage, reload: fetchData,
+  } = usePagedList<any>(async (targetPage, perPage) => {
+    const r: any = await videosApi.list({ page: targetPage, per_page: perPage });
+    const result = readListResult(r);
+    return { rows: result.rows, total: result.total };
+  }, { onError: () => toast.error('获取视频失败') });
 
   const openCreate = () => { setEditingId(null); setForm({ title: '', cover_url: '', video_url: '', embed_url: '', platform: '', comment: '', status: 'publish' }); setIsModalOpen(true); };
   const openEdit = (item: any) => { setEditingId(item.id); setForm({ ...item }); setIsModalOpen(true); };
@@ -94,7 +93,7 @@ export default function VideosPage() {
     <div>
       {/* Toolbar */}
       <div className="mb-4 flex items-center justify-between">
-        <span className="text-sm text-muted-foreground">{items.length} 个视频</span>
+        <span className="text-sm text-muted-foreground">共 {total} 个视频</span>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => setShowImport(true)}><Link2 /> 链接导入</Button>
           <Button onClick={openCreate}><Plus /> 添加视频</Button>
@@ -140,6 +139,8 @@ export default function VideosPage() {
           ))}
         </div>
       )}
+
+      <ListPagination page={page} pageSize={pageSize} total={total} onPageChange={goToPage} />
 
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
         <DialogContent>

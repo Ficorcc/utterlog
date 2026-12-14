@@ -1,6 +1,6 @@
 
 import { useEffect, useState } from 'react';
-import { linksApi, mediaApi, optionsApi } from '@/lib/api';
+import { linksApi, mediaApi, optionsApi, readListResult } from '@/lib/api';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
 import {
@@ -48,7 +48,8 @@ interface FeedProgress {
 }
 
 const DEFAULT_GROUP_KEY = 'default';
-const DEFAULT_LINK_GROUPS: LinkGroupConfig[] = [
+// 默认分组只有一个 —— 用定长元组标注，[0] 取值必然存在
+const DEFAULT_LINK_GROUPS: [LinkGroupConfig] = [
   { key: DEFAULT_GROUP_KEY, name: '默认', style: 'card' },
 ];
 
@@ -64,7 +65,7 @@ function normalizeGroupIcon(value: unknown): string {
   const raw = String(value || '').trim();
   if (!raw) return '';
   const match = raw.match(/class=["']([^"']+)["']/i);
-  return (match ? match[1] : raw).replace(/\s+/g, ' ').trim();
+  return (match?.[1] ?? raw).replace(/\s+/g, ' ').trim();
 }
 
 function normalizeLinkGroups(groups: LinkGroupConfig[]): LinkGroupConfig[] {
@@ -131,6 +132,9 @@ export default function LinksPage() {
   const pendingOnly = searchParams.get('status') === '0';
   const { setPageBadge } = usePageBadge();
   const [links, setLinks] = useState<any[]>([]);
+  // 服务端返回的友链总数。分组管理与检索都要完整的一份数据，所以这里一次拉满
+  // 服务端允许的上限；真实条数超过上限时把差额显式说出来，不再静默截断。
+  const [linkTotal, setLinkTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -357,6 +361,7 @@ export default function LinksPage() {
 
     const next = [...existingGroups];
     const [group] = next.splice(currentIndex, 1);
+    if (!group) return;
     next.splice(nextIndex, 0, group);
 
     try {
@@ -382,6 +387,7 @@ export default function LinksPage() {
         api.get('/social/fetch-feeds/status'),
       ]);
       const nextLinks = linksRes.data || [];
+      setLinkTotal(readListResult(linksRes).total);
       const options = optionsRes.data || optionsRes || {};
       setLinks(nextLinks);
       setLinkGroups(mergeLinkGroups(parseLinkGroupsOption(options.link_groups), nextLinks));
@@ -416,13 +422,13 @@ export default function LinksPage() {
     setPageBadge(
       <span>
         {searchTerm
-          ? t('admin.links.totalFiltered', '共 {count} 条友链 · 命中 {matched} 条', { count: links.length, matched: filteredLinks.length })
-          : pendingOnly ? `待处理友链申请 ${links.length} 条` : t('admin.links.total', '共 {count} 条友链', { count: links.length })}
+          ? t('admin.links.totalFiltered', '共 {count} 条友链 · 命中 {matched} 条', { count: linkTotal, matched: filteredLinks.length })
+          : pendingOnly ? `待处理友链申请 ${linkTotal} 条` : t('admin.links.total', '共 {count} 条友链', { count: linkTotal })}
       </span>
     );
     return () => setPageBadge(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [links.length, filteredLinks.length, pendingOnly, searchTerm, t]);
+  }, [linkTotal, filteredLinks.length, pendingOnly, searchTerm, t]);
 
   const nextOrderNum = () => orderedLinks.reduce((max: number, link: any) => {
     const n = Number(link.order_num) > 0 ? Number(link.order_num) : Number(link.id) || 0;
@@ -613,6 +619,13 @@ export default function LinksPage() {
   return (
     <div>
       {tabsAndTools}
+
+      {/* 友链一次拉不满时必须说明白：分组计数与检索都基于已加载的这一份。 */}
+      {linkTotal > links.length && (
+        <p className="mb-4 text-xs text-muted-foreground">
+          友链共 {linkTotal} 条，当前只加载了前 {links.length} 条；分组计数与检索只覆盖已加载的部分。
+        </p>
+      )}
 
       {showFeedProgress && (
         <Card className="mb-4 flex flex-col gap-2 p-3">

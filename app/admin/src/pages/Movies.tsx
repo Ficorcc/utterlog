@@ -1,6 +1,7 @@
 
-import { useEffect, useState } from 'react';
-import { moviesApi } from '@/lib/api';
+import { useState } from 'react';
+import { moviesApi, readListResult } from '@/lib/api';
+import { usePagedList } from '@/lib/use-paged-list';
 import toast from 'react-hot-toast';
 import { Link2, Plus } from 'lucide-react';
 import {
@@ -11,6 +12,7 @@ import {
   DialogActions,
   EmptyPanel,
   Input,
+  ListPagination,
   LoadingState,
   MediaItemGrid,
   Modal,
@@ -20,8 +22,6 @@ import { ImportUrlModal } from '@/components/ui/import-url-modal';
 import { Textarea } from '@/components/ui/shadcn';
 
 export default function moviesPage() {
-  const [items, setItems] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
@@ -29,14 +29,14 @@ export default function moviesPage() {
   const [submitting, setSubmitting] = useState(false);
   const [showImport, setShowImport] = useState(false);
 
-  useEffect(() => { fetchData(); }, []);
-
-  const fetchData = async () => {
-    setLoading(true);
-    try { const r: any = await moviesApi.list(); setItems(r.data || []); }
-    catch { toast.error('获取失败'); }
-    finally { setLoading(false); }
-  };
+  // 列表走服务端分页：总数与当前区间由页脚显示，翻页能看到全部。
+  const {
+    rows: items, total, page, pageSize, loading, goToPage, reload: fetchData,
+  } = usePagedList<any>(async (targetPage, perPage) => {
+    const r: any = await moviesApi.list({ page: targetPage, per_page: perPage });
+    const result = readListResult(r);
+    return { rows: result.rows, total: result.total };
+  }, { onError: () => toast.error('获取失败') });
 
   const openCreate = () => { setEditingId(null); setForm({ title: '', cover_url: '', rating: 0, comment: '' }); setIsModalOpen(true); };
   const openEdit = (item: any) => { setEditingId(item.id); setForm({ ...item }); setIsModalOpen(true); };
@@ -62,7 +62,7 @@ export default function moviesPage() {
   return (
     <div>
       <AdminToolbar
-        meta={`${items.length} 部电影`}
+        meta={`共 ${total} 部电影`}
         actions={
           <>
           <Button variant="secondary" onClick={() => setShowImport(true)}>
@@ -85,6 +85,8 @@ export default function moviesPage() {
           subtitle={(item) => item.artist || item.director || item.author_name || item.brand || ''}
         />
       )}
+
+      <ListPagination page={page} pageSize={pageSize} total={total} onPageChange={goToPage} />
 
       <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingId ? '编辑' : '添加电影'} size="md">
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>

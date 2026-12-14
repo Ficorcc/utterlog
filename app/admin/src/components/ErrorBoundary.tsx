@@ -3,17 +3,17 @@ import { TriangleAlert, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/shadcn';
 
 export default class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
-  state = { error: null as Error | null };
+  override state = { error: null as Error | null };
 
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo) {
+  override componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('[AdminErrorBoundary]', error, info);
   }
 
-  render() {
+  override render() {
     if (!this.state.error) return this.props.children;
     return (
       <div className="px-5 py-16 text-center">

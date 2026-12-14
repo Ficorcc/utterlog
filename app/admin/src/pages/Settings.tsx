@@ -175,7 +175,10 @@ export default function SettingsPage() {
       if (Array.isArray(items) && items.length > 0) {
         setLocales(items);
       }
-    } catch {}
+    } catch (error) {
+      // 语言包列表取不到就保持内置默认值，记一笔到控制台。
+      console.error('读取语言包失败：', error);
+    }
   };
 
   const fetchSettings = async () => {
@@ -347,7 +350,10 @@ export default function SettingsPage() {
             disk: d.disk,
           });
         }
-      } catch {}
+      } catch (error) {
+        // 存储统计只是设置页里的一块统计，取不到不影响其它设置项。
+        console.error('读取存储统计失败：', error);
+      }
     } catch {
       toast.error(t('admin.settings.toast.fetchFailed', '获取设置失败'));
     } finally {

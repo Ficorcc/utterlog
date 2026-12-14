@@ -1,6 +1,7 @@
 
-import { useEffect, useState } from 'react';
-import { playlistsApi, musicApi } from '@/lib/api';
+import { useState } from 'react';
+import { playlistsApi, musicApi, readListResult } from '@/lib/api';
+import { usePagedList } from '@/lib/use-paged-list';
 import toast from 'react-hot-toast';
 import { Plus, Pencil, Trash2, X } from 'lucide-react';
 import {
@@ -18,14 +19,11 @@ import {
 } from '@/components/ui/shadcn';
 import { RowAction, RowActionGroup } from '@/components/ui/row-actions';
 import { cn } from '@/lib/utils';
-import { AdminToolbar, DialogActions } from '@/components/ui';
+import { AdminToolbar, DialogActions, ListPagination } from '@/components/ui';
 import { useI18n } from '@/lib/i18n';
 
 export default function PlaylistsPage() {
   const { t } = useI18n();
-  const [playlists, setPlaylists] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
   // Create/Edit modal
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -43,18 +41,20 @@ export default function PlaylistsPage() {
   // Songs management
   const [activePlaylist, setActivePlaylist] = useState<any | null>(null);
   const [playlistSongs, setPlaylistSongs] = useState<any[]>([]);
-  const [allMusic, setAllMusic] = useState<any[]>([]);
   const [showAddSong, setShowAddSong] = useState(false);
   const [searchKeyword, setSearchKeyword] = useState('');
+  // 选歌弹窗里的检索词分两层：输入框是草稿，回车 / 点检索后才成为 keyword。
+  // 服务端没有音乐检索接口，检索时拉全量再在前端过滤；不检索时走服务端分页。
+  const [musicKeyword, setMusicKeyword] = useState('');
 
-  useEffect(() => { fetchPlaylists(); }, []);
-
-  const fetchPlaylists = async () => {
-    setLoading(true);
-    try { const r: any = await playlistsApi.list(); setPlaylists(r.data || []); }
-    catch { toast.error('获取歌单失败'); }
-    finally { setLoading(false); }
-  };
+  // 歌单列表走服务端分页：总数与当前区间由页脚显示，翻页能看到全部歌单。
+  const {
+    rows: playlists, total, page, pageSize, loading, goToPage, reload: fetchPlaylists,
+  } = usePagedList<any>(async (targetPage, perPage) => {
+    const r: any = await playlistsApi.list({ page: targetPage, per_page: perPage });
+    const result = readListResult(r);
+    return { rows: result.rows, total: result.total };
+  }, { onError: () => toast.error('获取歌单失败') });
 
   const openCreate = () => { setEditingId(null); setForm({ title: '', description: '', cover_url: '', is_default: false }); setShowModal(true); };
   const openEdit = (p: any) => { setEditingId(p.id); setForm({ title: p.title, description: p.description || '', cover_url: p.cover_url || '', is_default: p.is_default }); setShowModal(true); };
@@ -119,15 +119,23 @@ export default function PlaylistsPage() {
     } catch { toast.error('移除失败'); }
   };
 
-  // Load all music for add-song picker
-  const loadAllMusic = async () => {
-    try { const r: any = await musicApi.list({ per_page: 500 }); setAllMusic(r.data || []); }
-    catch {}
+  // 选歌弹窗里的歌曲列表（同样分页，别再一次拉 500 条）
+  const {
+    rows: allMusic, total: musicTotal, page: musicPage, pageSize: musicPageSize,
+    goToPage: goToMusicPage,
+  } = usePagedList<any>(async (targetPage, perPage) => {
+    if (!showAddSong) return { rows: [], total: 0 };
+    const r: any = await musicApi.list(musicKeyword ? { per_page: 500 } : { page: targetPage, per_page: perPage });
+    const result = readListResult(r);
+    return { rows: result.rows, total: result.total };
+  }, { deps: [showAddSong, musicKeyword], onError: () => toast.error('获取歌曲失败') });
+
+  const loadAllMusic = () => {
     setShowAddSong(true);
   };
 
-  const filteredMusic = searchKeyword
-    ? allMusic.filter(m => m.title?.includes(searchKeyword) || m.artist?.includes(searchKeyword))
+  const filteredMusic = musicKeyword
+    ? allMusic.filter(m => m.title?.includes(musicKeyword) || m.artist?.includes(musicKeyword))
     : allMusic;
 
   const songIds = new Set(playlistSongs.map((s: any) => s.id));
@@ -181,6 +189,7 @@ export default function PlaylistsPage() {
               ))}
             </div>
           )}
+          <ListPagination page={page} pageSize={pageSize} total={total} onPageChange={goToPage} className="mt-3" />
         </div>
 
         {/* Right: playlist songs */}
@@ -308,7 +317,13 @@ export default function PlaylistsPage() {
             <DialogTitle>{t('admin.playlists.addSongToPlaylist', '添加歌曲到歌单')}</DialogTitle>
           </DialogHeader>
           <div>
-            <Input placeholder="搜索已有歌曲…" value={searchKeyword} onChange={e => setSearchKeyword(e.target.value)} className="mb-3" />
+            <Input
+              placeholder="搜索已有歌曲…"
+              value={searchKeyword}
+              onChange={e => setSearchKeyword(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') setMusicKeyword(searchKeyword.trim()); }}
+              className="mb-3"
+            />
             <div className="max-h-100 overflow-auto">
               {filteredMusic.length === 0 ? (
                 <EmptyState
@@ -330,6 +345,9 @@ export default function PlaylistsPage() {
                 </div>
               ))}
             </div>
+            {!musicKeyword && (
+              <ListPagination page={musicPage} pageSize={musicPageSize} total={musicTotal} onPageChange={goToMusicPage} className="mt-3" />
+            )}
           </div>
         </DialogContent>
       </Dialog>

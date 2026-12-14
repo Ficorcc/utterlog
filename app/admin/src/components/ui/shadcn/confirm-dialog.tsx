@@ -27,12 +27,12 @@ export function ConfirmDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void;
-  title?: string;
-  message?: string;
-  confirmText?: string;
-  cancelText?: string;
-  destructive?: boolean;
-  loading?: boolean;
+  title?: string | undefined;
+  message?: string | undefined;
+  confirmText?: string | undefined;
+  cancelText?: string | undefined;
+  destructive?: boolean | undefined;
+  loading?: boolean | undefined;
 }) {
   const { t } = useI18n();
 

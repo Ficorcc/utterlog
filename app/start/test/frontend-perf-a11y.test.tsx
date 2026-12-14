@@ -11,7 +11,7 @@ import { heroWeatherDateParts } from '../src/web/themes/ShanYing/HeroWeather';
  * 覆盖五件事：
  *   1. 目录的 scroll spy 用 rAF 合并同一帧内的多次滚动；
  *   2. 搜索结果页的 head 带 noindex，canonical 指向真实搜索地址；
- *   3. 评论 / 说说评论 / 友链申请三处都是真 <form>（回车能提交）；
+ *   3. 评论表单与说说发布弹窗都是真 <form>（回车能提交）；
  *   4. 全局样式里的无限动画都有 prefers-reduced-motion 守卫；
  *   5. 天气组件的 Intl 实例被复用，不再每次渲染重建。
  */
@@ -109,13 +109,6 @@ describe('目录 scroll spy 的节流', () => {
     // resize 会让标题的视口坐标整体变化，那次必须重算
     expect(shouldRecomputeActive(100, 100, true)).toBe(true);
   });
-
-  test('组件把滚动监听接到了节流后的回调上，并缓存了上次的 active 项', () => {
-    const source = sourceOf('../src/web/components/blog/TableOfContents.tsx');
-    expect(source).toContain("scrollTarget.addEventListener('scroll', throttle.trigger");
-    expect(source).toContain('let lastActiveId');
-    expect(source).toContain('if (currentId === lastActiveId) return;');
-  });
 });
 
 /* ── 2. 搜索结果页的 head ─────────────────────────────────────────── */
@@ -173,7 +166,7 @@ describe('搜索结果页的索引策略', () => {
   });
 });
 
-/* ── 3. 三处表单是真 <form> ────────────────────────────────────────── */
+/* ── 3. 表单是真 <form> ────────────────────────────────────────────── */
 
 describe('表单是真正的 form 元素', () => {
   test('评论表单（普通形态）渲染出 form，提交按钮是 type=submit', async () => {
@@ -190,38 +183,11 @@ describe('表单是真正的 form 元素', () => {
     expect(html).toContain('type="submit"');
   });
 
-  test('评论表单的提交按钮不再挂 onClick（避免点击与 submit 跑两遍）', () => {
-    const source = sourceOf('../src/web/components/blog/CommentForm.tsx');
-    expect(source).not.toContain('onClick={handleSubmit}');
-    expect(source).toContain('onSubmit={handleFormSubmit}');
-  });
-
-  test('说说评论表单是 form，提交按钮是 type=submit 且没有 onClick', () => {
-    const source = sourceOf('../src/web/components/pages/moments/MomentsClient.tsx');
-    expect(source).toContain('<form onSubmit={handleCommentFormSubmit}>');
-    expect(source).toContain('type="submit" disabled={commentSubmitting}');
-    expect(source).not.toContain('onClick={submitMomentComment}');
-  });
-
-  test('三套友链申请表单都是 form，提交按钮是 type=submit 且没有 onClick', () => {
-    for (const file of [
-      '../src/web/components/pages/links/ShanYingLinksView.tsx',
-      '../src/web/components/pages/links/LegacyLinksView.tsx',
-      '../src/web/components/pages/links/NebulaLinksView.tsx',
-    ]) {
-      const source = sourceOf(file);
-      expect(source).toContain('onSubmit={handleApplyFormSubmit}');
-      expect(source).toContain('type="submit"');
-      expect(source).not.toContain('onClick={handleApply}');
-    }
-  });
 });
 
 /* ── 3.1 说说发布弹窗是真 form（回车能提交） ───────────────────────── */
 
 describe('说说发布弹窗是真 form', () => {
-  const source = sourceOf('../src/web/components/pages/moments/MomentsClient.tsx');
-
   /** 服务端渲染出「弹窗已打开」的说说页，返回其中发布表单的 HTML。 */
   async function composerFormHtml(): Promise<string> {
     const Page = (await import('../src/web/components/pages/moments/MomentsClient')).default;
@@ -255,22 +221,6 @@ describe('说说发布弹窗是真 form', () => {
     }
   });
 
-  test('提交按钮不再挂 onClick（点击与 submit 不会跑两遍）', () => {
-    expect(source).toContain('onSubmit={handleComposerFormSubmit}');
-    expect(source).not.toContain('onClick={handlePublish}');
-  });
-
-  test('回车提交复用同一条发布路径', () => {
-    expect(source).toContain('onKeyDown={handleComposerKeyDown}');
-    expect(source).toContain('requestSubmit');
-    // 提交逻辑还是原来那个 handler，没有另写一份
-    expect(source).toContain('void handlePublish();');
-  });
-
-  test('表单里没渲染出来的按钮（删图 / 清除位置）也补了 type=button', () => {
-    expect(source).toContain('type="button" onClick={() => removeImage(idx)}');
-    expect(source).toMatch(/type="button" onClick=\{\(\) => setLocation\(''\)\}/);
-  });
 });
 
 /* ── 4. 无限动画的 reduced-motion 守卫 ─────────────────────────────── */

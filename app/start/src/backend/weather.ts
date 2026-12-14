@@ -67,7 +67,7 @@ async function geocodeWeatherLocation(query: string): Promise<WeatherLocation | 
   if (!q) return null;
   const res = await fetch(
     `https://geocoding-api.open-meteo.com/v1/search?name=${q}&count=1&language=zh&format=json`,
-    { signal: AbortSignal.timeout(5000) },
+    { signal: AbortSignal.timeout(2500) },
   ).catch(() => null);
   if (!res?.ok) return null;
   const payload: any = await res.json().catch(() => ({}));
@@ -93,7 +93,9 @@ export async function visitorWeatherLocation(
   }
 
   const provider = await optionValue('ip_geo_provider', 'ipx');
-  const geo = await lookupGeoIpCached(publicIp, provider, 3000);
+  // 归属地查询是外部接口，超时给短一点：查不到就回落到默认位置，
+  // 访客等的是「这个城市什么天气」，不该先替第三方接口的慢买单。
+  const geo = await lookupGeoIpCached(publicIp, provider, 1500);
   if (!geo) {
     return { location: await defaultWeatherLocation(optionValue), fallback: true };
   }
@@ -125,6 +127,37 @@ export async function visitorWeatherLocation(
   return { location: await defaultWeatherLocation(optionValue), fallback: true };
 }
 
+/**
+ * 天气数据的缓存口径。
+ *
+ * 天气来自 open-meteo 的公网接口，通常要 0.5~1.2 秒。访客第一次落到某个
+ * 城市时，这个等待是实打实的 —— 报告实测冷启动 1.198 秒。
+ *
+ * 所以条目保留得比「新鲜期」长得多：新鲜期内直接用；过期了也先返回旧值
+ * （标 stale），同时在后台刷新下一次。这样绝大多数访客拿到的是秒开，
+ * 只有「第一次到达某个从未抓过的城市」才需要等。
+ */
+const WEATHER_FRESH_SECONDS = 1800;
+/** 条目在内存里保留多久（比新鲜期长，留给过期后当陈旧值用）。 */
+const WEATHER_KEEP_SECONDS = 21600;
+/** 单次外部天气请求的超时。 */
+const WEATHER_FETCH_TIMEOUT_MS = 2500;
+
+type WeatherCacheEntry = {
+  fetchedAt: number;
+  data: VisitorWeatherResponse;
+};
+
+function parseWeatherEntry(raw: string): WeatherCacheEntry | null {
+  try {
+    const parsed = JSON.parse(raw) as WeatherCacheEntry;
+    if (typeof parsed?.fetchedAt === 'number' && parsed.data) return parsed;
+  } catch {
+    // 缓存里是旧格式或坏数据，当没有缓存处理
+  }
+  return null;
+}
+
 export async function fetchVisitorWeather(
   location: WeatherLocation,
   optionValue: OptionReader,
@@ -148,17 +181,44 @@ export async function fetchVisitorWeather(
   const cacheKey = `weather:${normalized.latitude.toFixed(2)}:${normalized.longitude.toFixed(2)}`;
   const cached = await ephemeral.get(cacheKey);
   if (cached) {
-    const data = JSON.parse(cached) as VisitorWeatherResponse;
-    return { ...data, ...normalized, fallback: data.fallback ?? normalized.source === 'default' };
+    const entry = parseWeatherEntry(cached);
+    if (entry) {
+      const fresh = Date.now() - entry.fetchedAt < WEATHER_FRESH_SECONDS * 1000;
+      if (!fresh) {
+        // 陈旧值先返回，刷新放到后台 —— 访客不用为一次外部调用等一秒。
+        void refreshVisitorWeather(cacheKey, normalized, optionValue);
+      }
+      return {
+        ...entry.data,
+        ...normalized,
+        fallback: entry.data.fallback ?? normalized.source === 'default',
+        stale: !fresh,
+      };
+    }
   }
 
+  const data = await requestVisitorWeather(normalized, optionValue);
+  if (!data) return { ...fallback, ...normalized, fallback: true, stale: true };
+  await ephemeral.set(cacheKey, JSON.stringify({ fetchedAt: Date.now(), data } satisfies WeatherCacheEntry), WEATHER_KEEP_SECONDS);
+  return data;
+}
+
+/**
+ * 真正去外部接口取一次天气。
+ *
+ * 失败时返回 null，调用方决定是回落到默认位置还是返回陈旧值。
+ */
+async function requestVisitorWeather(
+  normalized: WeatherLocation,
+  optionValue: OptionReader,
+): Promise<VisitorWeatherResponse | null> {
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${normalized.latitude.toFixed(4)}&longitude=${normalized.longitude.toFixed(4)}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m&timezone=auto&forecast_days=1`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(5000) }).catch(() => null);
-  if (!res?.ok) return { ...fallback, ...normalized, fallback: true, stale: true };
+  const res = await fetch(url, { signal: AbortSignal.timeout(WEATHER_FETCH_TIMEOUT_MS) }).catch(() => null);
+  if (!res?.ok) return null;
 
   const payload: any = await res.json().catch(() => ({}));
   const current = payload.current || {};
-  const data: VisitorWeatherResponse = {
+  return {
     ...normalized,
     temperature: current.temperature_2m ?? null,
     apparent_temperature: current.apparent_temperature ?? null,
@@ -171,6 +231,19 @@ export async function fetchVisitorWeather(
     fallback: normalized.source === 'default',
     stale: false,
   };
-  await ephemeral.set(cacheKey, JSON.stringify(data), 1800);
-  return data;
+}
+
+/** 后台刷新：写回缓存，下次访问就是新鲜值。失败就保持旧值。 */
+async function refreshVisitorWeather(
+  cacheKey: string,
+  normalized: WeatherLocation,
+  optionValue: OptionReader,
+): Promise<void> {
+  try {
+    const data = await requestVisitorWeather(normalized, optionValue);
+    if (!data) return;
+    await ephemeral.set(cacheKey, JSON.stringify({ fetchedAt: Date.now(), data } satisfies WeatherCacheEntry), WEATHER_KEEP_SECONDS);
+  } catch {
+    // 后台刷新失败不影响本次响应
+  }
 }

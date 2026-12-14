@@ -18,7 +18,7 @@ export const Route = createFileRoute('/_authenticated')({
  * Uses sessionStorage to avoid infinite reload loops.
  */
 class ChunkErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
+  override state = { failed: false };
 
   static getDerivedStateFromError(err: Error) {
     const isChunkError =
@@ -37,11 +37,11 @@ class ChunkErrorBoundary extends Component<{ children: ReactNode }, { failed: bo
     throw err;
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo) {
+  override componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('App error:', error, info);
   }
 
-  render() {
+  override render() {
     if (this.state.failed) {
       return (
         <div className="text-sm text-muted-foreground" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
@@ -71,7 +71,11 @@ function AuthGate() {
       // still enforce the token, while verification and site options load in
       // parallel instead of adding two CDN round trips before the page mounts.
       setReady(true);
-      void loadSiteOptions().catch(() => {});
+      // 站点信息拉不到不影响后台壳渲染（鉴权结果由下面的 checkAuth 决定），
+      // 但不能一声不响 —— 记一笔到控制台，方便排查站点地址 / 标题回退的问题。
+      void loadSiteOptions().catch((error) => {
+        console.error('加载站点信息失败：', error);
+      });
       void checkAuth().then((valid) => {
         if (!valid) navigate('/login', { replace: true });
       });

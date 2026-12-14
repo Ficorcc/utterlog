@@ -23,8 +23,17 @@ import { avatarCandidates } from './avatar';
 
 // 年度评论排行榜只取前 20 名（用户 2026-12-13 要求：从 10 名扩到 20 名）。
 const RANKING_LIMIT = 20;
-// 精选评论榜不设条数上限：被设为精选的评论全部列出来（0 = 不限）。
-const FEATURED_LIMIT = 0;
+/**
+ * 精选评论榜的条数上限。
+ *
+ * 以前是 0（不限）：/dashboard 是**匿名可访问**的公开页，每次访问都把
+ * 当年所有精选评论连同正文、join 出来的文章字段全查出来 —— 上限都没有，
+ * 刷一次页面就是一次全量查询。
+ *
+ * 现在给一个上限（面板是给人看的榜单，100 条足够），并且过滤改成可走
+ * 索引的写法（见 listFeaturedComments）。
+ */
+const FEATURED_LIMIT = 100;
 
 export type CommentRankingEntry = {
   key: string;
@@ -140,10 +149,12 @@ const ADMIN_IDENTITIES = `
  * 本站用户上传的头像：邮箱能对上就优先用它，
  * 比第三方头像站（Cravatar / Gravatar …）更准。
  */
-async function siteAvatarMap() {
+async function siteAvatarMap(signal?: AbortSignal) {
   const rows = await many<SiteAvatarRow>(
     `select lower(trim(coalesce(email, ''))) as email, coalesce(avatar, '') as avatar
      from ${table('users')} where coalesce(trim(avatar), '') <> ''`,
+    [],
+    signal,
   ).catch(() => [] as SiteAvatarRow[]);
   const map = new Map<string, string>();
   for (const row of rows) {
@@ -153,7 +164,7 @@ async function siteAvatarMap() {
   return map;
 }
 
-export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RANKING_LIMIT) {
+export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RANKING_LIMIT, signal?: AbortSignal) {
   const tz = String(timeZone || 'Asia/Shanghai');
   const [commentRows, momentRows, siteAvatars] = await Promise.all([
     many<RankingRow>(
@@ -194,6 +205,7 @@ export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RAN
        order by total desc, last_at desc
        limit $2`,
       [tz, limit],
+      signal,
     ).catch(() => [] as RankingRow[]),
     // 说说评论（moment_comments）与文章评论分表存放，单独查一次再按身份合并。
     many<MomentRow>(
@@ -233,8 +245,9 @@ export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RAN
        from base
        group by identity_key`,
       [tz],
+      signal,
     ).catch(() => [] as MomentRow[]),
-    siteAvatarMap(),
+    siteAvatarMap(signal),
   ]);
 
   const merged = new Map<string, {
@@ -313,21 +326,43 @@ export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RAN
  * featured_at 是新增的一列（记录勾选那一刻）；老数据兜底用 updated_at 近似。
  * 私密评论（只给作者本人和站长看）不进公开榜单。
  *
- * 不设条数上限：当年被设为精选的评论全部列出来（limit 传 0 即不限）。
+ * 过滤条件分两段（这是能走索引的关键）：
+ *
+ *   1. 有 featured_at 的行：`featured_at > 0` 且落在当年区间内 ——
+ *      idx_comments_featured_at 是 `featured_at desc where featured = true`
+ *      的部分索引，这个条件正好能用上（以前那条 `case when ... end` 表达式
+ *      把索引废掉了，整张 comments 表全扫）。
+ *   2. 老数据（featured_at = 0）：用 updated_at 近似，集合很小（只有
+ *      没记下精选时刻的那几行），兜底算一次不影响。
+ *
+ * 条数有上限（FEATURED_LIMIT）：/dashboard 是匿名可访问的公开页。
  */
-export async function listFeaturedComments(timeZone = 'Asia/Shanghai', limit = FEATURED_LIMIT) {
+export async function listFeaturedComments(timeZone = 'Asia/Shanghai', limit = FEATURED_LIMIT, signal?: AbortSignal) {
   const tz = String(timeZone || 'Asia/Shanghai');
-  const capped = Number(limit) > 0 ? Math.floor(Number(limit)) : 0;
+  const capped = Number(limit) > 0 ? Math.floor(Number(limit)) : FEATURED_LIMIT;
   const [rows, siteAvatars] = await Promise.all([
     many<FeaturedRow>(
       `with bounds as (${YEAR_BOUNDS}),
            marked as (
-             select c.id, c.author_name, c.author_email, c.content, c.created_at, c.status, c.is_private, c.featured,
-                    p.id as post_id, p.title as post_title, p.slug as post_slug, p.type as post_type,
-                    p.display_id as post_display_id, p.published_at as post_published_at, p.created_at as post_created_at,
-                    case when c.featured_at > 0 then c.featured_at else coalesce(c.updated_at, 0) end as featured_mark
+             -- 有精选时刻的：走 idx_comments_featured_at
+             select c.id, c.author_name, c.author_email, c.content, c.created_at, c.featured_at as featured_mark, c.post_id
              from ${table('comments')} c
-             left join ${table('posts')} p on p.id = c.post_id
+             cross join bounds b
+             where c.featured = true and c.featured_at > 0
+               and c.featured_at >= b.start_at and c.featured_at < b.end_at
+               and c.status = 'approved'
+               and coalesce(c.is_private, false) = false
+             union all
+             -- 老数据：没有精选时刻，用 updated_at 近似（集合很小）
+             select c.id, c.author_name, c.author_email, c.content, c.created_at,
+                    coalesce(c.updated_at, 0) as featured_mark, c.post_id
+             from ${table('comments')} c
+             cross join bounds b
+             where c.featured = true and c.featured_at = 0
+               and coalesce(c.updated_at, 0) > 0
+               and coalesce(c.updated_at, 0) >= b.start_at and coalesce(c.updated_at, 0) < b.end_at
+               and c.status = 'approved'
+               and coalesce(c.is_private, false) = false
            )
        select
          m.id,
@@ -336,25 +371,21 @@ export async function listFeaturedComments(timeZone = 'Asia/Shanghai', limit = F
          m.content,
          m.created_at,
          m.featured_mark as featured_at,
-         coalesce(m.post_title, '') as post_title,
-         coalesce(m.post_slug, '') as post_slug,
-         coalesce(m.post_type, '') as post_type,
-         coalesce(m.post_id, 0) as post_id,
-         coalesce(m.post_display_id, 0) as post_display_id,
-         m.post_published_at,
-         coalesce(m.post_created_at, 0) as post_created_at
+         coalesce(p.title, '') as post_title,
+         coalesce(p.slug, '') as post_slug,
+         coalesce(p.type, '') as post_type,
+         coalesce(p.id, 0) as post_id,
+         coalesce(p.display_id, 0) as post_display_id,
+         p.published_at as post_published_at,
+         coalesce(p.created_at, 0) as post_created_at
        from marked m
-       cross join bounds b
-       where m.status = 'approved'
-         and m.featured = true
-         and coalesce(m.is_private, false) = false
-         and m.featured_mark > 0
-         and m.featured_mark >= b.start_at and m.featured_mark < b.end_at
+       left join ${table('posts')} p on p.id = m.post_id
        order by m.featured_mark desc, m.id desc
-       ${capped ? 'limit $2' : ''}`,
-      capped ? [tz, capped] : [tz],
+       limit $2`,
+      [tz, capped],
+      signal,
     ).catch(() => [] as FeaturedRow[]),
-    siteAvatarMap(),
+    siteAvatarMap(signal),
   ]);
 
   const items: FeaturedCommentEntry[] = rows.map((row) => {

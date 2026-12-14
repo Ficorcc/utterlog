@@ -13,6 +13,16 @@
 
 ### 新增
 
+- **共享的 Modal 组件，带真正的焦点陷阱**：弹窗此前是各写各的：蔚蓝与山映的页头、说说页的发布与评论弹窗各自实现一遍开合，键盘用户 Tab 出弹窗后焦点就跑到页面背后去了，Esc 也不一定关。现在抽出 `web/components/ui/Modal.tsx`（模块级弹窗栈 + `useFocusTrap`，SSR 安全）：打开时锁住背景滚动、把焦点收进弹窗、Tab 在弹窗内循环、关闭时把焦点还给触发元素、Esc 关闭。蔚蓝与山映的页头、说说页的发布与评论弹窗全部改用它。
+
+- **后台列表改成真分页**：后台有 14 个列表页（相册 / 音乐 / 书籍 / 电影 / 游戏 / 商品 / 视频 / 说说 / 歌单 / 文章标签 / 文章分类 / 页面 / 菜单 / 媒体），原先是把全部数据一次性拉回浏览器再由前端切片 —— 数据涨一点，页面就得等全部回来才出东西。现在新增 `admin/lib/use-paged-list.ts`（分页请求 hook，带 loading 态与请求竞态处理）与 `admin/components/ui/list-pagination.tsx`（分页控件），后端列表接口按 `page / per_page` 真分页并返回总数，列表页逐个接入。
+
+- **构建指纹脚本**：新增 `scripts/bundle-fingerprint.sh` —— 算出参与打包的源码指纹并写进 `app/start/dist/.build-stamp`。部署脚本在 `--no-build`（复用已有 dist）时会重算指纹与构建戳比对，对不上直接中止，不再让旧 bundle 蒙混上线（详见「修复」段）。
+
+- **静态守卫测试独立成一套**：原先有 7 个测试文件是「读源码文本、断言某一行字面量存在」的形式测试 —— 源码一改行号或换个写法就假失败，而真正要守住的行为反而不测。现在把这些守卫挪到新建的 `app/start/lint/` 目录（7 个文件 / 103 例），并新增 `bun run test:lint` 脚本与 CI 里的独立步骤；被守护的行为改写成真的行为测试（真渲染、真实函数调用、桩数据库），新增 `admin-pages-render` / `admin-row-actions` / `tracking-view-count` / `media-random-cover` / `deploy-scripts` 等测试文件。整包用例从 720 增到 756。
+
+- **第六轮全站审计报告的修复结果节**：`AUDIT-2026-12-14-R6.md` 新增 §8「本轮修复结果」，逐条对照 P0/P1/P2/P3 写明做法、线上实测数据、三处结论更正，以及三条本轮明确不做的重构及原因。
+
 - **每条请求都有 request id 了**：以前全站没有 `x-request-id` 也没有任何 trace id，出错只能靠时间戳去猜是哪次请求。现在每个请求都会生成（或沿用请求头带来的）`x-request-id`，挂到 HTML、重定向与上传响应头上 —— 页面渲染的问题恰恰最需要 trace，而以前只有 JSON 接口的 meta 里才有。
 
 - **扩展包解压有了绝对体积上限**：以前只按 ZIP 中央目录里「声明」的解压体积校验，而声明值可以伪造 —— 一个声明 1 KB、实际解出 1 GB 的包照样把磁盘撑爆。现在改成自研流式解压，按**实际写到磁盘的字节**卡上限（200 MB），超限立刻中断管线，解压完再独立复核一次目录真实占用。顺带把落盘文件名改为只取中央目录并逐项核对 local header（`unzip` 是按 local header 落盘的，那个名字可以被伪造），也去掉了「ZIP 里的符号链接 + 后续条目穿符号链接写盘」这条路。
@@ -144,6 +154,35 @@
 
 - **生产库国家维度的历史脏数据订正**：统计日表的 country 维度里，同一国家在不同日期被写成了大小写不同的两套代码 —— 466 行是小写（cn / us / sg / uz / jp…，最后一次出现是 2026-07-05，正是写入侧统一口径生效之前留下的）。主键含 `dim_extra`，两行不会互相覆盖，但按国家聚合的统计被割裂：2026-07-04 的「中国」被拆成 `中国|cn`（3 访客）与 `中国|CN`（52 访客）两行。订正脚本把同日同名、仅代码大小写不同的行合并（visits 与 unique_visitors 求和），并把 country 维度的代码统一成大写。**实测：1,793 → 1,791 行，visits 22,913 与 unique_visitors 12,528 前后完全守恒，小写代码 466 → 0，代码取值 133 → 94，空行（76 行 / 817 / 646）原样保留，非 country 的 2,689 行一个字节没动；重复执行 DELETE 0、快照完全一致（幂等）**。执行前已把 country 维度整份导出备份到服务器的备份目录，回滚 SQL 留在取证报告里。
 
+- **首屏图标字体做了子集化**：整包 FontAwesome 7.3.1 里本站实际只用到 199 个图标字形，却把四个完整字族（solid / regular / brands / light，合计 1,134,576 字节）全部 preload 到首屏，与 LCP 图抢带宽。现在按「源码里真正用到的图标 + 生产库里存着的图标」重新裁出子集：CSS 175,584 → 36,241 字节，四个 woff2 合计 1,134,576 → 74,084 字节，**合计 1,310,160 → 110,321 字节（-91.6%）**。子集以新增目录 `7.3.1-subset/` 的形式发布到图床，原整包文件一个字没动 —— 图床上的 FontAwesome 是共享资源，不能冒风险去替换共享文件，站点只切换引用，随时可回退。图标清单不是正则扫出来的：山映的 `Icon` 组件有 `fa-${REGULAR[name] || name}` 这类拼接，蔚蓝侧边栏的 `fa-1`~`fa-5` 是纯数字编号（第一版子集漏了它们，序号会变成空白方块），后台分类图标还允许只填 `book` 这种裸类名 —— 这些都要显式展开才不漏。
+
+- **`/friends`、`/coding`、`/dashboard` 纳入公开页缓存白名单**：这三页原先漏在白名单之外，与其它页「300 秒 + SWR」的口径不一致（线上实测这三页没有 Cache-Control）。现在三页与其余公开页走同一套策略。
+
+- **搜索改成「关键词优先、语义兜底」**：原先无条件先调一次付费 embedding API，再跑关键词 —— 即使关键词已经能精确命中，那次 embedding 调用也照付。现在先用全文索引（`to_tsvector @@ websearch_to_tsquery`，走得上那条 1.28 MB 的 GIN 索引）跑关键词，**只有关键词无结果时才回退语义搜索**；embedding 结果加 24 小时进程内缓存（上限 200 条），命中缓存时也不再往 `ai_logs` 里写一条。
+
+- **公开接口按字段白名单裁剪**：`/api/v1/tags` 原先返回 248 条 × 15 字段 = 61,672 字节，其中 seo_title / seo_description / description / created_at / updated_at 等对公开列表全是 null。分类标签、说说、足迹、年度报表、文章详情都改成显式列白名单（`PUBLIC_META_COLUMNS` / `DETAIL_POST_COLUMNS` / `SUMMARY_CATEGORY_FIELDS`），管理员走独立路径不裁列。
+
+- **批量写与统计跑批不再逐条往返**：`/track` 一次浏览原先在同一事务里逐维度发 8~11 次 INSERT，现在合并成一次；后台「在线访客」原先是 N+1（公开版早已批量化，两套实现并存），现在与公开版统一；统计跑批的国家维度、精选评论榜、选项写入（`writeOptionMap`）都改成批量 / 事务内多行 upsert；`analytics.ts` 那条 6 层窗口函数 CTE 链原先完整跑两遍（一次只为取 count），现在合一。
+
+- **查询改用预编译语句**：`sql.unsafe` 有 329 处，全是放弃 PostgreSQL 预编译。相关热路径改成 `sql.unsafe(..., { prepare: true })`。
+
+- **`/films` 不再 307**：路由的 `validateSearch` 原先会补齐没带的默认参数，`/films` 因此被重定向到 `/films?page=1&video_type=&year=&region=`（带一串空查询串）。现在只回显请求里真带了的参数，`/films` 直达 200。
+
+- **访客天气不再让访客等一秒**：冷启动实测 1.198 秒 —— 归属地与天气都是外部接口，串行等两个。现在归属地查询超时收短（3s → 1.5s）、天气请求超时收短（5s → 2.5s），天气缓存条目保留 6 小时（新鲜期 30 分钟）：过期后**先返回陈旧值并在后台刷新**，访客不必为一次外部调用等一秒，只有「第一次到达某个从未抓过的城市」才需要等。GeoIP 侧也补了失败缓存（60 秒）—— 成功结果仍缓存一天，失败只缓存一分钟，既压得住同一秒内的请求风暴，又不会把第三方的一次临时故障放大成持续故障。
+
+- **axios 换成 fetch**：axios 整体进主 chunk（`index-B7_uREik.js` 540,296 B，自身约 5.2 万字节），而全站只用它做一次 JSON 请求。重写 `web/lib/api.ts` 改用 fetch，保留 axios 兼容的错误对象形状（`error.response.status` / `error.response.data` / `error.message`）—— 十几处调用点（评论提交、登录、验证码）靠这个读错误信息，改形状等于把提示全弄坏；401 刷新令牌重试的逻辑照旧。
+
+- **admin 的分包配置改用 Rolldown 的 `codeSplitting`**：Vite 8 底层是 Rolldown，而 `rollupOptions.output.manualChunks` 是 Rollup 的 API，**Rolldown 不认它 —— 原来的配置被静默忽略，vendor 组从来没生效过**。现在改用 `output.codeSplitting.groups`，并且用包名精确匹配而不是 `id.includes("react")` 这种粗判（粗判会把 `react-hook-form` 划进 vendor）。前台 `app/start/vite.config.ts` 此前完全没有分包配置，现在与 admin 用同一套口径。
+
+- **在线访客的轮询口径统一**：蔚蓝页脚原先每 30 秒拉一次**不带** `summary=1` 的全量 `/api/v1/online`（每次都要组装上百条访客记录），且页面在后台标签页也照跑。现在与山映一致：`?summary=1`、60 秒一轮、监听 `visibilityState`，不可见时不发请求。
+
+- **头像域名补上 dns-prefetch**：首页头像分散在三个域名（img.ficor.net 48 处、weavatar.com 10 处、cravatar.cn 10 处），原先只有 img.ficor.net 有 preconnect，另两个每个访客都要现做 DNS + TLS。现在两个外部头像域名补 `dns-prefetch`；同时删掉了 `img.ficor.net` 那两条**字面量完全相同**的重复 preconnect（白费一次握手机会）。
+
+- **`access_logs` 补上四个维度索引**：后台按浏览器 / 操作系统 / 设备类型 / 来源域名分组时全表扫，而这张表的行数会一直涨。四个索引补在 `db/client.ts` 的启动补列段（`create index if not exists`，重复执行无副作用）与 `schema.sql` 里。
+
+- **全站的「减少动态效果」守卫合成一个尾块**：`globals.css` 里原先散着 11 个 `@media (prefers-reduced-motion: reduce)` 块，每加一处动效就要记得再补一个守卫，漏一处就漏一处。现在合成文件末尾的一个块 —— 放在末尾是有意的：守卫要盖住它前面所有动效规则，层叠顺序靠后才生效（合并前逐条核对过：每个守卫选择器的基础规则都在它前面，合并不改变任何一条的实际效果）。
+
+
 ### 修复
 
 - **部署链路：改了 `src/` 却没重建 `dist/` ＝ 改动根本没上线，现在会被直接拦下**：服务器上跑的是 `bun run app/start/src/backend/index.ts`，但那个文件只是**入口壳** —— 它 import 的是 `app/start/dist/server/server.js`（见 `src/backend/paths.ts` 的 `startServerEntry`）。TanStack Start 的路由 loader、`src/server/public-pages.ts`、`src/backend/services/*` 全都打进了这份 bundle，**真正处理 HTTP 的是编译产物，不是 `src/` 下的源码**。所以只要部署时带了 `--no-build`（只同步源码、复用已有 dist），源码里的改动就一行都不会生效。这个坑最难查的地方在于它**从服务器上看不出来**：磁盘上的源码是新的、进程是新的、配置是新的、单独在服务器上跑那段逻辑也正常 —— 唯一旧的是那份没人会去看的编译产物，排查时所有直觉检查都会给出「代码没问题」的结论。2026-12-14 就这么把「朋友圈动态摘要剥 HTML」漏在门外（源码里明明有 `stripHtml`，线上输出仍然带 `<p>`）。现在给 dist 加了构建戳：每次完整构建后把参与打包的源码指纹写进 `app/start/dist/.build-stamp`，`--no-build` 时重算指纹，对不上就**直接报错中止**，不再让旧 bundle 蒙混上线；`AGENT.md` §11 也补了「dist 就是线上的运行时」这一节。
@@ -252,6 +291,25 @@
 
 - **蔚蓝主题副本里的客户端 UA 解析删除**：蔚蓝那份评论列表副本里有一整套 `parseUA`（从 UA 串里正则抠系统与浏览器名，还带 Chromium 冻结版本号、Ubuntu、Windows 10/11 的分支判断）。后端早就改成下发解析好的 `os_name` / `browser_name` 并把 UA 整串剥掉（原始 UA 含精确到版本的系统与设备信息，不该公开），这段代码拿不到任何数据 —— 随副本收敛一并删掉。
 
+- **匿名评论的归属密钥不再有写死的兜底常量**：`ownerSecret()` 在 `JWT_SECRET` 没配时回退到源码里写死的 `'utterlog-comment-owner'` —— 等于把签名密钥公开给所有读到源码的人，任何人都能伪造出别人的评论编辑凭证。生产环境本来就有 `assertSecureConfig` 挡着，但「兜底即漏洞」这种写法必须改掉：现在开发与测试环境用**进程级随机值**代替常量。
+
+- **点赞去重表有了硬上限**：去重表原先的清理逻辑是「不到 2000 条就不清理」—— 一旦塞满 2000 条**全是新鲜的**记录，清理一次也不会触发，表就无限涨下去。而点赞接口不需要鉴权就能调，这是个把内存撑爆的口子。现在清理后仍超上限就丢最老的（Map 按插入顺序迭代，最早写入的排在最前），稳态上限就是那条硬线。
+
+- **批量操作不再静默截断评论**：后台「按状态批量操作」原先 `limit 5000` 截断 —— 库里有一万条待审评论时，点「全部通过」只处理前五千条，界面却显示成全部成功。现在多取一条用来探测是否超限，超了直接报错，让操作者明确知道一次处理不完，而不是拿到一个残缺的结果。
+
+- **日志列表不再下发未脱敏的访客 IP**：`analyticsLogs` 原先是 `select *`，把 `ip`（未脱敏）、完整 `user_agent` 和 `fingerprint` 三样访客可关联标识整行送到管理后台 —— 而后台页面显示的本来就是 `ip_masked`，这三列根本没人用。现在改成显式列白名单：ip 只给脱敏值，user_agent 与 fingerprint 不下发。
+
+- **装 Bun 不再执行「未固定版本的远端脚本」**：`scripts/deploy.sh` 原来是 `curl -fsSL https://bun.sh/install | bash` —— 以 root 身份执行 bun.sh 上当下那份内容，既没有版本约束也没有完整性校验，那边改一行这边就是 root 直接跑。现在改成：下载固定版本（`UTTERLOG_BUN_VERSION`，默认 1.4.5）的发布包，同时下载同一 release 的 `SHASUMS256.txt`，**校验 sha256 之后才解压安装**，对不上直接中止。
+
+- **`.git` 不再交给服务用户**：部署与升级脚本原先都是 `chown -R "$APP_USER:$APP_GROUP" "$ROOT"` —— 整个安装根（含 `.git`、`.env`、`node_modules`）递归交给服务用户。服务用户能写 `.git` 就等于能往 `.git/hooks` 里塞东西，下一次以 root 跑的 git 操作会把它当钩子执行。现在 `.git` 与 `.env` 排除在外（`.env` 改成 root:服务组 640），更新流程里的 git 操作也一并改成以 root 跑 —— `git worktree add` / `reset` / `merge` / `checkout` 都不再是服务用户身份，构建目录建完再 chown 给服务用户。
+
+- **后台不再静默吞掉错误**：`app/admin/src` 原有 25 处空 `catch {}` 与 16 处 `.catch(() => {})` —— 后台改了设置前台没变是最难查的一类。现在全部清零：用户可感知的失败走 toast 提示，后台轮询与辅助指标记 `console.error` 并写明为什么可以静默，解析类给出显式回退值与理由注释。`revalidateCache()` 改成 `async`，检查 `response.ok`，失败要能被用户看见；revalidate 的路径从 `['/', '/about']` 扩成真正依赖站点设置的那批公开页面。
+
+- **顶栏按钮有了焦点环**：蔚蓝主题的 `.azure-header-button:focus-visible` 与 `:hover` / `:open` 合并写在同一条里，`outline: none` 把键盘用户的焦点指示一起去掉了。现在 `:focus-visible` 单独声明（2px outline + offset，用主题主色），不再被 hover 规则覆盖。
+
+- **移动端安全区终于拿得到数值**：viewport meta 全仓只有一处，原先是 `width=device-width, initial-scale=1` —— 缺 `viewport-fit=cover`，导致全站 `env(safe-area-inset-*)` 恒为 0，底部固定元素（山映的阅读工具条与返回顶部、说说页底栏）在带底部指示条的 iPhone 上会被系统指示条压住。现在补上 `viewport-fit=cover`，并把各处底部固定元素的底距改成 `calc(原值 + env(safe-area-inset-bottom, 0px))`。
+
+
 ### 移除
 
 - **四季图的 4 张 `-600` 缩略图删掉了（318 KB）**：它们的注释还写着「供 Hero 的照片堆与分类台的分类标签图使用」，但那两处早就改用 `scenes/` 里的场景图了 —— 全仓搜下来，`seasonThumbUrl()` 这个唯一的引用函数**没有任何调用方**，4 个文件（4 个季节各一张，约 74~86 KB）纯属躺在磁盘上的死重。连函数一起删掉。
@@ -279,6 +337,15 @@
 - ShanYing 站点控制面板（`/dashboard`）侧栏的「友情链接」板块已按站点主人要求去掉（友链页 `/links` 本身保留不变）。
 
 - 暂无。
+
+- **四份 404 的拉丁字体样式表删掉了**：`luo.css` / `fugaz-one.css` / `ubuntu.css` / `google-sans-code.css` 在图床上一律返回 13 字节的「404 Not Found」，而这四个字族**从未注册过 @font-face** —— 站点每页都在白发四个阻塞渲染的失败请求，视觉上一无所获（`.font-logo` 与 `.coding-*` 一直在走系统回落字体）。整站删掉这四条 link，不改任何视觉效果。
+
+- **六个没有任何主题接线的页面槽位删掉了**：`ThemeComponents` 里声明了 `AboutPage` / `LinksPage` / `FriendsPage` / `FeedsPage` / `MomentsPage` / `GoPage` 六个可选槽位，**两个内置主题一个都没赋值**，对应分支恒为 undefined，页面一直在走应用层默认组件。现在把六个槽位与 `PublicPage.tsx` / `routes/go.tsx` 里对应的回落分支一起删掉，接口收敛到实际在用的那些钩子。
+
+- **八处死代码删掉了**：后端六个零调用方的导出（`cachedFeedIcons` / `commentLikeCounts` / `resetOptionCache` / `externalFeedStats` / `generateSecret` / `SocialServiceError`）与前端两个（`localTimeZone` / `sceneIsDark`）。
+
+- **三组「改一处会漏另一处」的重复实现收口了**：`stripMarkdownExcerpt` 原来在两处逐字重复约 22 行，现在只有 `public-post-fields.ts` 一份；Gravatar 地址拼装原来散在五处（公开字段 / 邮件模板 / 友链 / 登录用户 / 用户资料），现在统一走 `gravatarUrl()`；`siteTimeZone()` 原来四处各写一份、**只有其中一份校验了时区合法性**，其余会把配置里的非法时区直接交给 SQL —— 现在只有 `services/options.ts` 那一份（带校验），其余三处改为调用它。
+
 
 ## [3.0.0] - 2026-11-27
 

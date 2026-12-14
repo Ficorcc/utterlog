@@ -1,8 +1,7 @@
 import { createServerFn } from '@tanstack/react-start';
 import { getRequestHeader } from '@tanstack/react-start/server';
 import type { ThemeContextData } from '@/lib/theme-context';
-import { datePartsInTimeZone, resolveSiteTimeZone } from '@/lib/timezone';
-import { postDateInput } from '@/lib/post-date';
+import { resolveSiteTimeZone, toDate } from '@/lib/timezone';
 import {
   getPostBySlug,
   getOptionsMap,
@@ -121,6 +120,42 @@ function validatePublicPageKind(input: unknown): PublicPageRequest {
 
 const API_WAIT_MS = 1500;
 
+/**
+ * 带超时的取数，超时后**真的取消**底层查询。
+ *
+ * 以前只是 Promise.race：1.5 秒到了就返回兜底值，底层 SQL 还在连接池里
+ * 继续跑完 —— 匿名刷页面就能把后台查询堆起来，池子被慢查询占满。
+ *
+ * 现在多给一个 AbortSignal：超时时会 abort，postgres.js 把取消请求发给
+ * 服务端，数据库那边的查询真的停下来（见 db/helpers.ts 的三个封装）。
+ *
+ * 传进来的可以是 Promise（老写法，取消不了）或工厂函数
+ * `() => Promise`（能拿到 signal，查询可取消）。
+ */
+async function safe<T>(
+  input: Promise<T> | ((signal: AbortSignal) => Promise<T>),
+  fallback: T,
+  ms = API_WAIT_MS,
+): Promise<T> {
+  const controller = new AbortController();
+  let raceTimer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const work = typeof input === 'function' ? input(controller.signal) : input;
+    return await Promise.race([
+      work.catch(() => fallback),
+      new Promise<T>((resolve) => {
+        raceTimer = setTimeout(() => {
+          // 先取消底层查询，再返回兜底值。
+          controller.abort();
+          resolve(fallback);
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (raceTimer) clearTimeout(raceTimer);
+  }
+}
+
 function dataOf<T>(response: unknown, fallback: T): T {
   if (!response || typeof response !== 'object') return fallback;
   const value = (response as { data?: unknown }).data;
@@ -206,20 +241,6 @@ function matchBySlugOrName(items: any[], slug: string, lower = false) {
   ));
 }
 
-async function safe<T>(promise: Promise<T>, fallback: T, ms = API_WAIT_MS): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise.catch(() => fallback),
-      new Promise<T>((resolve) => {
-        timer = setTimeout(() => resolve(fallback), ms);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
 function momentTags(moments: any[]) {
   const seen = new Set<string>();
   for (const item of moments) {
@@ -282,7 +303,7 @@ function postReader(): ReadVisitor {
 }
 
 async function postBySlug(slug: string, reader: ReadVisitor | null = null) {
-  return safe(getPostBySlug(slug, reader), null);
+  return safe((signal) => getPostBySlug(slug, reader, false, signal), null);
 }
 
 async function homeRoute(ctx: ThemeContextData | null, page: number): Promise<PublicPageBody> {
@@ -291,7 +312,7 @@ async function homeRoute(ctx: ThemeContextData | null, page: number): Promise<Pu
   // 服务端认真取了一遍天气，然后整个丢弃，每个首页白付一次第三方 API 调用。
   // 天气组件（Azure VisitorWeather / ShanYing HeroWeather）自己在客户端取，
   // 所以服务端这次调用直接去掉。
-  const home = await safe(loadHomePageDataDirect(page), null);
+  const home = await safe((signal) => loadHomePageDataDirect(page, signal), null);
   return {
     kind: 'home', posts: home?.posts || [],
     page: home?.page || page,
@@ -310,14 +331,14 @@ async function dashboardRoute(ctx: ThemeContextData | null): Promise<PublicPageB
   const options = ctx?.options || await optionsFallback();
   const timeZone = ctx?.timeZone || resolveSiteTimeZone(options);
   const [recentRes, hotRes, momentsRes, commentsRes, linksRes, momentCommentsRes, rankingRes, featuredRes] = await Promise.all([
-    safe(listPosts({ perPage: 9, status: 'publish', fields: 'summary' }), emptyPostList(1, 9)),
-    safe(listPosts({ perPage: 5, status: 'publish', orderBy: 'view_count', fields: 'summary' }), emptyPostList(1, 5)),
-    safe(listMoments({ perPage: 4 }), emptyMomentList(1, 4)),
-    safe(listComments({ perPage: 6, status: 'approved', excludeAdmin: true }), emptyContentList(1, 6)),
-    safe(listPublicContent('links', { perPage: 500 }), emptyContentList(1, 500)),
+    safe((signal) => listPosts({ perPage: 9, status: 'publish', fields: 'summary', signal }), emptyPostList(1, 9)),
+    safe((signal) => listPosts({ perPage: 5, status: 'publish', orderBy: 'view_count', fields: 'summary', signal }), emptyPostList(1, 5)),
+    safe((signal) => listMoments({ perPage: 4, signal }), emptyMomentList(1, 4)),
+    safe((signal) => listComments({ perPage: 6, status: 'approved', excludeAdmin: true, signal }), emptyContentList(1, 6)),
+    safe((signal) => listPublicContent('links', { perPage: 500, signal }), emptyContentList(1, 500)),
     // 说说评论与文章评论分表存放（moment_comments / comments），所以这里单独查。
     // 只取过审的外来读者评论，和上面的「最近评论」保持同一个口径。
-    safe(many<Record<string, unknown>>(
+    safe((signal) => many<Record<string, unknown>>(
       `select mc.id, mc.author_name as author, mc.content, mc.created_at, mc.moment_id,
               left(regexp_replace(coalesce(m.content, ''), E'\\s+', ' ', 'g'), 40) as moment_content
        from ${table('moment_comments')} mc
@@ -326,10 +347,11 @@ async function dashboardRoute(ctx: ThemeContextData | null): Promise<PublicPageB
        order by mc.created_at desc, mc.id desc
        limit $1`,
       [6],
+      signal,
     ).then((rows) => Array.from(rows)), []),
     // 年度评论排行榜 + 年度精选评论榜：两个都是每年 1 月 1 日清零（只取当年数据）。
-    safe(listCommentRanking(timeZone), { entries: [] as any[] }),
-    safe(listFeaturedComments(timeZone), { items: [] as any[] }),
+    safe((signal) => listCommentRanking(timeZone, undefined, signal), { entries: [] as any[] }),
+    safe((signal) => listFeaturedComments(timeZone, undefined, signal), { items: [] as any[] }),
   ]);
   const momentBody = dataOf<any>(momentsRes, []);
   const moments = Array.isArray(momentBody) ? momentBody : momentBody.moments || [];
@@ -349,14 +371,45 @@ async function dashboardRoute(ctx: ThemeContextData | null): Promise<PublicPageB
   };
 }
 
+/**
+ * 日期归档页的边界（epoch 秒，按站点时区）。
+ *
+ * 以前这个页面是把最多 500 篇文章全查回来，在 JS 里按年月日筛 ——
+ * 每次访问都搬一遍全站文章，筛选完全没下推。
+ *
+ * 现在边界下推到 SQL（listPosts 的 dateFrom / dateTo）：边界必须按站点
+ * 时区算，因为 published_at 存的是站点墙上时间，而 created_at 是 epoch，
+ * 两者不在同一个基准上。
+ */
+function dateRangeBounds(year: number, month?: number, day?: number, timeZone = 'Asia/Shanghai') {
+  // 日历运算用 UTC 做（纯日期加减，与时区无关），再把「墙上时间」按站点
+  // 时区折算成时刻 —— 与前台 datePartsInTimeZone 的口径一致。
+  const startUtc = Date.UTC(year, (month || 1) - 1, day || 1);
+  const endUtc = day
+    ? Date.UTC(year, (month || 1) - 1, day + 1)
+    : month
+      ? Date.UTC(year, month, 1)
+      : Date.UTC(year + 1, 0, 1);
+  const wallClock = (stamp: number) => {
+    const d = new Date(stamp);
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')} 00:00:00`;
+  };
+  const from = Math.floor(toDate(wallClock(startUtc), timeZone).getTime() / 1000);
+  const to = Math.floor(toDate(wallClock(endUtc), timeZone).getTime() / 1000);
+  return { from, to };
+}
+
 async function dateRoute(ctx: ThemeContextData | null, year: number, month?: number, day?: number): Promise<PublicPageBody> {
   const options = ctx?.options || await optionsFallback();
   const timeZone = ctx?.timeZone || resolveSiteTimeZone(options);
-  const res = await safe(listPosts({ perPage: 500, status: 'publish', fields: 'summary' }), emptyPostList(1, 500));
-  const posts = dataOf<any[]>(res, []).filter((post) => {
-    const parts = datePartsInTimeZone(postDateInput(post), timeZone);
-    return parts.year === year && (month == null || parts.month === month) && (day == null || parts.day === day);
-  });
+  const { from, to } = dateRangeBounds(year, month, day, timeZone);
+  // 命中条件已经在 SQL 里了，不用再在 JS 里筛一遍。
+  const perPage = day != null ? 50 : month != null ? 200 : 500;
+  const res = await safe(
+    (signal) => listPosts({ perPage, status: 'publish', fields: 'summary', dateFrom: from, dateTo: to, timeZone, signal }),
+    emptyPostList(1, perPage),
+  );
+  const posts = dataOf<any[]>(res, []);
   return { kind: 'date', posts, year, month, day, timeZone };
 }
 
@@ -405,7 +458,7 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
 
     if (data.kind === 'archives') {
       if (!ctx) return { kind: 'not-found', pathname: '/archives' };
-      const res = await safe(listPosts({ perPage: 500, status: 'publish', fields: 'summary' }), emptyPostList(1, 500));
+      const res = await safe((signal) => listPosts({ perPage: 500, status: 'publish', fields: 'summary', signal }), emptyPostList(1, 500));
       return { kind: 'archives', posts: dataOf<any[]>(res, []) };
     }
 
@@ -417,7 +470,7 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
       if (!ctx) return { kind: 'not-found', pathname: `/categories/${data.slug}` };
       const category = matchBySlugOrName(ctx.categories, data.slug);
       if (!category) return { kind: 'not-found', pathname: `/categories/${data.slug}` };
-      const res = await safe(listPosts({ perPage: 500, categoryId: category.id, status: 'publish', fields: 'summary' }), emptyPostList(1, 500));
+      const res = await safe((signal) => listPosts({ perPage: 500, categoryId: category.id, status: 'publish', fields: 'summary', signal }), emptyPostList(1, 500));
       return { kind: 'category', category, posts: dataOf<any[]>(res, []) };
     }
 
@@ -429,7 +482,7 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
       if (!ctx) return { kind: 'not-found', pathname: `/tags/${data.slug}` };
       const tag = matchBySlugOrName(ctx.tags, data.slug, true);
       if (!tag) return { kind: 'not-found', pathname: `/tags/${data.slug}` };
-      const res = await safe(listPosts({ perPage: 500, tagId: tag.id, status: 'publish', fields: 'summary' }), emptyPostList(1, 500));
+      const res = await safe((signal) => listPosts({ perPage: 500, tagId: tag.id, status: 'publish', fields: 'summary', signal }), emptyPostList(1, 500));
       return { kind: 'tag', tag, posts: dataOf<any[]>(res, []) };
     }
 
@@ -438,7 +491,7 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
       const options = ctx?.options || await optionsFallback();
       const timeZone = ctx?.timeZone || resolveSiteTimeZone(options);
       if (!query) return { kind: 'search', query, results: [], mode: '', total: 0, timeZone };
-      const body = await safe(searchPublicPosts(query, 20), { results: [] as any[], total: 0, mode: 'keyword' });
+      const body = await safe((signal) => searchPublicPosts(query, 20, signal), { results: [] as any[], total: 0, mode: 'keyword' });
       const results = body.results || [];
       return { kind: 'search', query, results, mode: body.mode || '', total: body.total || results.length, timeZone };
     }
@@ -447,9 +500,9 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
       // 「最近更新」列表：随页面一起下发最新三篇文章，主题的关于页直接渲染。
       // 好物板块（原独立 /goods 页并入关于页）也在此一并下发。
       const [res, goodsRes, musicRes] = await Promise.all([
-        safe(listPosts({ perPage: 3, status: 'publish', fields: 'summary' }), emptyPostList(1, 3)),
-        safe(listPublicContent('goods', { perPage: 60 }), emptyContentList(1, 60)),
-        safe(listPublicContent('music', { perPage: 60 }), emptyContentList(1, 60)),
+        safe((signal) => listPosts({ perPage: 3, status: 'publish', fields: 'summary', signal }), emptyPostList(1, 3)),
+        safe((signal) => listPublicContent('goods', { perPage: 60, signal }), emptyContentList(1, 60)),
+        safe((signal) => listPublicContent('music', { perPage: 60, signal }), emptyContentList(1, 60)),
       ]);
       return {
         kind: 'about',
@@ -478,19 +531,19 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
     }
 
     if (data.kind === 'footprints') {
-      const footprints = await safe(listPublicFootprints(), []);
+      const footprints = await safe((signal) => listPublicFootprints({ signal }), []);
       return { kind: 'footprints', rows: footprints };
     }
 
     if (data.kind === 'moments') {
-      const res = await safe(listMoments({ perPage: 50 }), emptyMomentList(1, 50));
+      const res = await safe((signal) => listMoments({ perPage: 50, signal }), emptyMomentList(1, 50));
       const body = dataOf<any>(res, []);
       const moments = Array.isArray(body) ? body : body.moments || [];
       return { kind: 'moments', moments, tags: momentTags(moments), fetchedAt: Date.now() };
     }
 
     if (data.kind === 'links') {
-      const res = await safe(listPublicContent('links', { perPage: 500 }), emptyContentList(1, 500));
+      const res = await safe((signal) => listPublicContent('links', { perPage: 500, signal }), emptyContentList(1, 500));
       return { kind: 'client', page: 'links', items: dataOf<any[]>(res, []) };
     }
     if (data.kind === 'feeds') {
@@ -507,16 +560,16 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
       return { kind: 'friends', friends: feed.friends, total: feed.total, withPosts: feed.withPosts };
     }
     if (data.kind === 'albums') {
-      const res = await safe(listPublicContent('albums', { perPage: 500 }), emptyContentList(1, 500));
+      const res = await safe((signal) => listPublicContent('albums', { perPage: 500, signal }), emptyContentList(1, 500));
       return { kind: 'client', page: 'albums', items: dataOf<any[]>(res, []) };
     }
     if (data.kind === 'music') {
-      const res = await safe(listPublicContent('music', { perPage: 100 }), emptyContentList(1, 100));
+      const res = await safe((signal) => listPublicContent('music', { perPage: 100, signal }), emptyContentList(1, 100));
       return { kind: 'client', page: 'music', items: dataOf<any[]>(res, []) };
     }
 
     if (data.kind === 'shelf') {
-      const res = await safe(listPublicContent(data.shelf, { perPage: 60 }), emptyContentList(1, 60));
+      const res = await safe((signal) => listPublicContent(data.shelf, { perPage: 60, signal }), emptyContentList(1, 60));
       return { kind: 'shelf', shelf: data.shelf, items: dataOf<any[]>(res, []) };
     }
 
@@ -528,7 +581,7 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
         year: String(data.year || ''),
         region: String(data.region || ''),
       };
-      const res = await safe(listPosts({
+      const res = await safe((signal) => listPosts({
         type: 'video',
         page,
         perPage,
@@ -536,6 +589,7 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
         videoType: filters.video_type || undefined,
         year: filters.year || undefined,
         region: filters.region || undefined,
+        signal,
       }), emptyPostList(page, perPage));
       const items = dataOf<any[]>(res, []);
       const total = (res as any)?.pagination?.total ?? (res as any)?.total ?? items.length;
@@ -555,7 +609,7 @@ async function resolvePublicPage(ctx: ThemeContextData | null, data: PublicPageR
       const segments = pathname.split('/').filter(Boolean).map(decodePathSegment);
       if (segments.length > 0) {
         const encodedPath = `/${segments.map((item) => encodeURIComponent(item)).join('/')}`;
-        const post = await safe(resolvePublicPostPath(encodedPath, postReader()), null);
+        const post = await safe((signal) => resolvePublicPostPath(encodedPath, postReader(), signal), null);
         if (post) return { kind: 'post', post };
       }
       return { kind: 'not-found', pathname };

@@ -1,6 +1,7 @@
 import { table } from '../config';
 import { exec, many, nowUnix, one } from '../db/helpers';
 import { optionValue, saveOption } from '../db/options';
+import { siteTimeZone } from '../services/options';
 import { normalizeCountryPair } from '../services/tracking';
 
 const retentionDays = 90;
@@ -23,10 +24,6 @@ export function rowsChanged(result: unknown) {
     return Number((result as { count?: number }).count || 0);
   }
   return 0;
-}
-
-async function siteTimeZone() {
-  return (await optionValue('site_timezone', 'Asia/Shanghai')).trim() || 'Asia/Shanghai';
 }
 
 function parseDate(value: string) {
@@ -148,31 +145,51 @@ async function rollupRange(start: string, end: string, timeZone: string) {
   const countries = await many<{ date: string; code: string; name: string; visits: number; unique_visitors: number }>(
     countryAggregateSql(), [start, end, timeZone],
   ).catch(() => []);
-  for (const row of countries) {
-    const code = String(row.code || '').trim();
-    if (!code) continue;
-    const { name } = normalizeCountryPair(code, row.name);
-    // 先删掉「同一天、同一个代码、但名称不同」的旧行，再写新的。
-    //
-    // stats_daily 的主键是 (date, dimension, dim_value, dim_extra)，而 country
-    // 维度的 dim_value 存的是**名称**、dim_extra 存的是代码。于是名称口径一改
-    // （比如 ID 从「印度」纠正成「印度尼西亚」），主键就变了，upsert 认不出来
-    // —— 它会插一条新行，旧名那行永远留着，同一个国家在统计里裂成两行。
-    // 这里按「日期 + 代码」把旧行清掉，名称就能跟着代码走。
-    await exec(
-      `delete from ${table('stats_daily')}
-       where dimension = 'country' and date = $1::date and dim_extra = $2 and dim_value <> $3`,
-      [String(row.date || ''), code, name],
-    );
-    await exec(
-      `insert into ${table('stats_daily')} (date, dimension, dim_value, dim_extra, visits, unique_visitors)
-       values ($1::date, 'country', $2, $3, $4::int, $5::int)
-       on conflict (date, dimension, dim_value, dim_extra) do update set
-         visits = excluded.visits,
-         unique_visitors = excluded.unique_visitors`,
-      [String(row.date || ''), name, code, Number(row.visits || 0), Number(row.unique_visitors || 0)],
-    );
-  }
+  // 名称统一在应用侧归一（normalizeCountryPair 的口径：两位大写代码 + 固定名称）。
+  const normalized = countries
+    .map((row) => {
+      const code = String(row.code || '').trim();
+      if (!code) return null;
+      const { name } = normalizeCountryPair(code, row.name);
+      return { date: String(row.date || ''), code, name, visits: Number(row.visits || 0), uniques: Number(row.unique_visitors || 0) };
+    })
+    .filter((row): row is { date: string; code: string; name: string; visits: number; uniques: number } => Boolean(row));
+  if (!normalized.length) return;
+
+  // 先删掉「同一天、同一个代码、但名称不同」的旧行，再写新的。
+  //
+  // stats_daily 的主键是 (date, dimension, dim_value, dim_extra)，而 country
+  // 维度的 dim_value 存的是**名称**、dim_extra 存的是代码。于是名称口径一改
+  // （比如 ID 从「印度」纠正成「印度尼西亚」），主键就变了，upsert 认不出来
+  // —— 它会插一条新行，旧名那行永远留着，同一个国家在统计里裂成两行。
+  // 这里按「日期 + 代码」把旧行清掉，名称就能跟着代码走。
+  //
+  // 以前是每行一条 DELETE + 一条 INSERT（N 行 = 2N 次串行往返），现在两条
+  // SQL 走完全部国家。
+  await exec(
+    `delete from ${table('stats_daily')} d
+     where d.dimension = 'country'
+       and exists (
+         select 1 from unnest($1::text[], $2::text[], $3::text[]) as f(date, code, name)
+         where f.date::date = d.date and f.code = d.dim_extra and d.dim_value <> f.name
+       )`,
+    [normalized.map((row) => row.date), normalized.map((row) => row.code), normalized.map((row) => row.name)],
+  );
+  await exec(
+    `insert into ${table('stats_daily')} (date, dimension, dim_value, dim_extra, visits, unique_visitors)
+     select f.date::date, 'country', f.name, f.code, f.visits::int, f.uniques::int
+     from unnest($1::text[], $2::text[], $3::text[], $4::int[], $5::int[]) as f(date, code, name, visits, uniques)
+     on conflict (date, dimension, dim_value, dim_extra) do update set
+       visits = excluded.visits,
+       unique_visitors = excluded.unique_visitors`,
+    [
+      normalized.map((row) => row.date),
+      normalized.map((row) => row.code),
+      normalized.map((row) => row.name),
+      normalized.map((row) => row.visits),
+      normalized.map((row) => row.uniques),
+    ],
+  );
 }
 
 /**

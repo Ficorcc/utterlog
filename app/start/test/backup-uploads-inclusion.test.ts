@@ -1,9 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { shouldIncludeUploads } from '../src/backend/backup/uploads-inclusion';
 
 /**
@@ -18,9 +16,6 @@ import { shouldIncludeUploads } from '../src/backend/backup/uploads-inclusion';
  * 现在判据是「本地磁盘上还有没有附件」——有就必须打包，备份传到哪不影响。
  * 这条测试把这件事锁住：改回按目的地判断时这里会红。
  */
-
-const __dirname = resolve(fileURLToPath(import.meta.url), '..');
-const REPO_ROOT = resolve(__dirname, '..', '..', '..');
 
 function tempDir() {
   return mkdtempSync(join(tmpdir(), 'utterlog-uploads-'));
@@ -63,17 +58,5 @@ describe('附件是否打包进备份', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
-});
-
-describe('备份代码：不再按目的地决定要不要带附件', () => {
-  const source = readFileSync(join(REPO_ROOT, 'app/start/src/backend/routes/backup.ts'), 'utf8');
-
-  test('没有 destination === \'local\' 这类按目的地分叉的写法', () => {
-    expect(source).not.toMatch(/includeUploads\s*:\s*destination/);
-  });
-
-  test('用统一的判据函数决定是否打包附件', () => {
-    expect(source).toContain('shouldIncludeUploads(config.uploadDir)');
   });
 });

@@ -58,38 +58,6 @@ export interface ThemeComponents {
   NotFoundPage?: ThemeComponent;
   DashboardPage?: ThemeComponent;
   GuestbookPage?: ThemeComponent<{ postId: number; commentCount: number; commentAuthors?: number; lastCommentAt?: number }>;
-  /** 主题可以接管「关于」页；不提供时回落到应用层默认的 AboutContent。 */
-  AboutPage?: ThemeComponent<{ recentPosts?: any[] }>;
-  /** 主题可以接管「友链」页；不提供时回落到应用层默认的 LinksClient。 */
-  LinksPage?: ThemeComponent<{ initialLinks?: any[]; initialOptions?: Record<string, string> }>;
-  /**
-   * 主题可以接管「朋友圈」页（友链动态聚合）。
-   * 不提供时回落到应用层默认的 FriendsClient。
-   */
-  FriendsPage?: ThemeComponent<{ friends?: any[]; total?: number; withPosts?: number }>;
-  /**
-   * 主题可以接管「订阅」页。
-   * 数据与朋友圈页同源（友链 + RSS 订阅），但订阅页不铺好友筛选标签栏。
-   * 不提供时回落到应用层默认的 FeedsClient。
-   */
-  FeedsPage?: ThemeComponent<{ friends?: any[]; total?: number; withPosts?: number }>;
-  /**
-   * 主题可以接管「说说」页。
-   * 不提供时回落到应用层默认的 MomentsClient（散落式瀑布）。
-   */
-  MomentsPage?: ThemeComponent<{ initialMoments?: any[] }>;
-  /**
-   * 主题可以接管「外链跳转确认」页（/go）。
-   * 不提供时回落到应用层默认的确认页（用的是 ShanYing 的样式类）。
-   */
-  GoPage?: ThemeComponent<{
-    target: URL | null;
-    countdown: number;
-    countdownTotal?: number;
-    confirmed: boolean;
-    onConfirm: () => void;
-    onBack: () => void;
-  }>;
 }
 
 

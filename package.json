@@ -4,11 +4,6 @@
   "packageManager": "bun@1.4.5",
   "private": true,
   "type": "module",
-  "imports": {
-    "#/*": "./app/start/src/web/*",
-    "@shared/*": "./app/shared/*",
-    "@backend/*": "./app/start/src/backend/*"
-  },
   "workspaces": [
     "app/admin",
     "app/start"
@@ -17,6 +12,7 @@
     "dev": "bun run app/start/src/backend/index.ts",
     "start": "NODE_ENV=production bun run app/start/src/backend/index.ts",
     "test:server": "JWT_SECRET=test-secret-for-server-tests bun test --isolate app/start/test",
+    "test:lint": "JWT_SECRET=test-secret-for-server-tests bun test app/start/lint",
     "test:integration": "UTTERLOG_INTEGRATION_DB=1 JWT_SECRET=test-secret-for-server-tests bun test app/start/test/comments-service.integration.test.ts",
     "test:restore": "UTTERLOG_RESTORE_INTEGRATION_DB=1 JWT_SECRET=test-secret-for-server-tests bun test app/start/test/backup-restore.integration.test.ts",
     "audit:api": "bun scripts/audit-api-coverage.ts",
@@ -24,8 +20,10 @@
     "build:web": "cd app/start && bun run sync:themes",
     "build:admin": "cd app/admin && bun run build",
     "build": "bun run build:admin && bun run start:build",
-    "check": "cd app/start && bun run check",
-    "verify": "bun run check && bun run build && bun run test:server && bun run audit:api",
+    "check": "bun run check:start && bun run check:admin",
+    "check:start": "cd app/start && bun run check",
+    "check:admin": "cd app/admin && bun x tsc --noEmit",
+    "verify": "bun run check && bun run build && bun run test:server && bun run test:lint && bun run audit:api",
     "start:dev": "cd app/start && bun run dev",
     "start:build": "cd app/start && bun run build"
   },

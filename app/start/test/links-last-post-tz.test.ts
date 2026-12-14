@@ -1,64 +1,69 @@
 import { describe, expect, test } from 'bun:test';
+import { datePartsInTimeZone, formatMonthDayInTimeZone } from '../src/web/lib/timezone';
 
 /**
  * 友链「最后更新时间」必须按站点时区算。
  *
  * 这个函数 SSR 和客户端各跑一次：服务器在 America/Los_Angeles（Bun 进程按 UTC），
- * 读者浏览器在本地时区。原实现用 new Date().getFullYear()/getMonth()/getDate()，
+ * 读者浏览器在本地时区。用 new Date().getFullYear()/getMonth()/getDate() 时，
  * 同一个时间戳两边算出的日期差一天 —— React 一比对就是 hydration 失败（#418），
  * 页面反复重渲染。线上 36 条友链里有 6 条日期对不上。
  *
  * 这个 bug 一度被误判成 View Transition 引起的：开了 view transition 只是把
  * 静默的 mismatch 放大成看得见的死循环，回滚它并没有修掉根因。
  *
- * 源码守卫而不是行为测试：格式化函数在组件文件里没导出，与其为测试改导出，
- * 不如直接钉住「不许在这个函数里用本地时区 API」这条约束。
+ * 这里断言的是共享换算函数**算出来的日期**：给定时区，就算那个时区的日子。
  */
-// 相对本测试文件定位，不依赖跑测试时的工作目录
-const SRC = new URL('../src/web/components/pages/links/LegacyLinksView.tsx', import.meta.url);
 
-async function source() {
-  return Bun.file(SRC).text();
-}
+/** 2026-12-14 16:30 UTC —— 在上海已经是 15 号，在纽约还是 14 号。 */
+const CROSS_DAY_UTC = Date.UTC(2026, 11, 14, 16, 30);
 
-function formatLastPostBody(text: string) {
-  const start = text.indexOf('function formatLastPost');
-  expect(start).toBeGreaterThan(-1);
-  // 到下一个顶层 function 为止
-  const rest = text.slice(start + 10);
-  const end = rest.indexOf('\nfunction ');
-  return rest.slice(0, end > -1 ? end : rest.length);
-}
-
-describe('友链最后更新时间按站点时区算', () => {
-  test('formatLastPost 收站点时区作参数', async () => {
-    const body = formatLastPostBody(await source());
-    expect(body).toContain('timeZone: string');
+describe('按站点时区换算日期', () => {
+  test('同一个时间戳在不同站点时区算出不同的日子', () => {
+    expect(datePartsInTimeZone(CROSS_DAY_UTC, 'Asia/Shanghai')).toEqual({ year: 2026, month: 12, day: 15 });
+    expect(datePartsInTimeZone(CROSS_DAY_UTC, 'America/New_York')).toEqual({ year: 2026, month: 12, day: 14 });
+    expect(datePartsInTimeZone(CROSS_DAY_UTC, 'UTC')).toEqual({ year: 2026, month: 12, day: 14 });
   });
 
-  test('不用 new Date() 的本地时区方法 —— 那是 hydration 失败的根因', async () => {
-    const body = formatLastPostBody(await source());
-    for (const banned of ['getFullYear()', 'getMonth()', 'getDate()']) {
-      expect(body).not.toContain(banned);
-    }
+  test('不是取运行环境的本地时区', () => {
+    // 服务器在 America/Los_Angeles、读者在 Asia/Shanghai，两边都得按站点时区算。
+    const shanghai = datePartsInTimeZone(CROSS_DAY_UTC, 'Asia/Shanghai');
+    const newYork = datePartsInTimeZone(CROSS_DAY_UTC, 'America/New_York');
+    expect(shanghai.day).not.toBe(newYork.day);
   });
 
-  test('日期换算走 datePartsInTimeZone', async () => {
-    const text = await source();
-    expect(text).toContain("import { datePartsInTimeZone } from '@/lib/timezone'");
-    expect(formatLastPostBody(text)).toContain('datePartsInTimeZone');
+  test('月日格式跟着时区走', () => {
+    expect(formatMonthDayInTimeZone(CROSS_DAY_UTC, 'Asia/Shanghai')).toBe('12/15');
+    expect(formatMonthDayInTimeZone(CROSS_DAY_UTC, 'UTC')).toBe('12/14');
   });
 
-  test('时区值取自服务端下发的主题上下文，保证两端一致', async () => {
-    const text = await source();
-    expect(text).toContain('useThemeContext');
-    expect(text).toContain('formatLastPost(link.last_post_at, timeZone)');
+  test('非法时区退回运行环境本地日期，不会崩', () => {
+    const parts = datePartsInTimeZone(CROSS_DAY_UTC, 'Not/AZone');
+    expect(parts.year).toBeGreaterThan(2000);
+    expect(parts.month).toBeGreaterThanOrEqual(1);
+    expect(parts.day).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('相对天数按日历天算', () => {
+  /** 与页面里同一个算法：日历天序号相减，而不是按 86400 秒整除。 */
+  function dayNumber(ms: number, timeZone: string) {
+    const { year, month, day } = datePartsInTimeZone(ms, timeZone);
+    return Math.floor(Date.UTC(year, month - 1, day) / 86400000);
+  }
+
+  test('昨天 23:50 与今天 00:10 相差一天，而不是零天', () => {
+    const zone = 'Asia/Shanghai';
+    const yesterdayNight = Date.UTC(2026, 11, 13, 15, 50); // 上海 23:50
+    const todayMorning = Date.UTC(2026, 11, 13, 16, 10);    // 上海 00:10
+    // 按 86400 秒整除：这两个时间戳只差 20 分钟，会被算成同一天
+    expect(Math.floor(todayMorning / 1000) - Math.floor(yesterdayNight / 1000)).toBeLessThan(3600);
+    // 按日历天算：跨了一天
+    expect(dayNumber(todayMorning, zone) - dayNumber(yesterdayNight, zone)).toBe(1);
   });
 
-  test('相对天数按日历天算，不是按 86400 秒整除', async () => {
-    const body = formatLastPostBody(await source());
-    // 整除写法会把「昨天 23:50」算成 0 天前
-    expect(body).not.toMatch(/Date\.now\(\)\s*\/\s*1000\s*-\s*ts\)\s*\/\s*86400/);
-    expect(body).toContain('dayNumberInTimeZone');
+  test('同一天内的两次访问算同一天', () => {
+    const zone = 'Asia/Shanghai';
+    expect(dayNumber(Date.UTC(2026, 11, 13, 2, 0), zone) - dayNumber(Date.UTC(2026, 11, 13, 10, 0), zone)).toBe(0);
   });
 });

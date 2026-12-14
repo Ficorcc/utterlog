@@ -68,7 +68,11 @@ export default function FooterIconsEditor({
     const j = i + dir;
     if (j < 0 || j >= items.length) return;
     const next = [...items];
-    [next[i], next[j]] = [next[j], next[i]];
+    const current = next[i];
+    const moved = next[j];
+    if (!current || !moved) return;
+    next[i] = moved;
+    next[j] = current;
     setItems(next);
   };
 

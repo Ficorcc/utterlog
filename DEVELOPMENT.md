@@ -6,7 +6,7 @@
 
 | 工具 | 版本 | 用途 |
 |---|---|---|
-| Bun | 1.4.0+ | 运行时、包管理、测试与构建 |
+| Bun | 1.4.5 | 运行时、包管理、测试与构建 |
 | PostgreSQL | 19 + pgvector | 本地或外部数据库|
 
 项目只维护根目录 `bun.lock`，不要在 workspace 下生成独立锁文件。
@@ -30,7 +30,7 @@ bun run dev
 |---|---|
 | `bun run dev` | 启动 Bun API、SSR 与静态资源网关 |
 | `bun run start:dev` | 启动 TanStack Start 开发服务 |
-| `bun run check` | 检查服务端与 TanStack Start 类型 |
+| `bun run check` | 检查前台（app/start）与后台（app/admin）两个 workspace 的类型 |
 | `bun run build` | 构建 Admin SPA 与 TanStack Start |
 | `bun run test:server` | 运行服务端测试 |
 | `bun run audit:api` | 审计后台调用与 API 路由覆盖 |

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { table } from '../config';
-import { exec, many, nowUnix, one } from '../db/helpers';
+import { exec, nowUnix, one } from '../db/helpers';
 import { clearLikeGuard, likeGuardHit, markLikeGuard } from './public-write';
 
 /**
@@ -96,17 +96,4 @@ export async function toggleCommentLike(commentId: number, visitorToken: string,
   await exec(`update ${table('comments')} set like_count = $2 where id = $1`, [commentId, likeCount]).catch(() => {});
 
   return { id: commentId, liked, like_count: likeCount };
-}
-
-/** 某条评论的点赞数（列表页批量用）。 */
-export async function commentLikeCounts(commentIds: number[]) {
-  if (!commentIds.length) return new Map<number, number>();
-  const rows = await many<{ comment_id: number; count: string }>(
-    `select comment_id, count(*)::text as count
-     from ${table('comment_likes')}
-     where comment_id = any($1::int[])
-     group by comment_id`,
-    [commentIds],
-  ).catch(() => []);
-  return new Map(rows.map((row) => [Number(row.comment_id), Number(row.count || 0)]));
 }

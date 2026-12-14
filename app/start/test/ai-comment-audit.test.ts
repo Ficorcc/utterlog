@@ -21,6 +21,8 @@ let options: Record<string, string> = {};
 let aiRawResponse = '';
 let aiShouldThrow: Error | null = null;
 let insertedStatus = '';
+/** 模型被调用的次数 —— 用它确认「审核到底跑没跑」。 */
+let aiCalls = 0;
 
 mock.module('../src/backend/db/options', () => ({
   optionValue: async (name: string, fallback = '') => options[name] ?? fallback,
@@ -50,20 +52,49 @@ mock.module('../src/backend/db/helpers', () => ({
   pageParams: () => ({ page: 1, perPage: 20 }),
 }));
 
+// 周边副作用都桩掉：这里只关心「评论最后以什么状态落库」
+mock.module('../src/backend/services/comment-captcha', () => ({
+  verifyCommentCaptcha: async () => true,
+  commentCaptchaMode: async () => 'off',
+}));
+mock.module('../src/backend/services/notifications', () => ({
+  createNotification: async () => {},
+}));
+mock.module('../src/backend/telegram', () => ({
+  sendCommentModerationTelegram: async () => {},
+}));
+mock.module('../src/backend/wechat', () => ({
+  sendCommentModerationWechat: async () => {},
+}));
+mock.module('../src/backend/email', () => ({
+  sendConfiguredEmail: async () => {},
+}));
+mock.module('../src/backend/geoip', () => ({
+  lookupGeoIpCached: async () => null,
+  lookupGeoIp: async () => null,
+  lookupCurrentGeoIp: async () => null,
+  normalizeGeoProvider: () => 'ipx' as const,
+  publicIpForGeo: () => '',
+  resetGeoIpCache: () => {},
+}));
+
 // 只桩掉网络，审核判定逻辑本身要真跑
 const originalFetch = globalThis.fetch;
 globalThis.fetch = (async () => {
+  aiCalls += 1;
   if (aiShouldThrow) throw aiShouldThrow;
   return new Response(JSON.stringify({ choices: [{ message: { content: aiRawResponse } }] }), { status: 200 });
 }) as typeof fetch;
 
 const { auditCommentContent } = await import('../src/backend/ai/comments');
+const { createPublicComment } = await import('../src/backend/services/public-comments');
 
 beforeEach(() => {
   options = { ai_comment_audit_enabled: 'true' };
   aiRawResponse = '';
   aiShouldThrow = null;
   insertedStatus = '';
+  aiCalls = 0;
 });
 
 describe('模型输出的容错', () => {
@@ -156,102 +187,60 @@ describe('调用失败不能变成误杀', () => {
 describe('审核不再被全局审核开关短路', () => {
   // 这是最主要的问题：comment_moderation 默认 false，原来会在审核之前
   // 就把 status 改成 approved，导致审核那行的 status === 'pending' 永不成立。
+  // 这里从「评论最后以什么状态落库」看这条链路。
+
+  /** 走完整的发评论流程，落库状态记在 insertedStatus 里。 */
+  async function submit(content: string) {
+    insertedStatus = '';
+    await createPublicComment(
+      { post_id: 31, content, author_name: '访客', author_email: 'guest@example.com' },
+      { ip: '203.0.113.9', userAgent: 'Mozilla/5.0', passportToken: '', userId: 0 },
+    );
+    return insertedStatus;
+  }
+
   test('默认配置（comment_moderation 未开）下，审核依然会被调用', async () => {
-    const src = await Bun.file('app/start/src/backend/services/public-comments.ts').text();
-    const auditAt = src.indexOf('auditCommentContent');
-    const moderationAt = src.indexOf("optionValue('comment_moderation'");
-    expect(auditAt).toBeGreaterThan(0);
-    expect(moderationAt).toBeGreaterThan(0);
-    // 审核必须排在全局审核开关之前，否则默认配置下永远不执行
-    expect(auditAt).toBeLessThan(moderationAt);
+    options.ai_comment_audit_enabled = 'true';
+    aiRawResponse = '{"passed": true, "confidence": 0.95, "reason": "正常讨论"}';
+    await submit('这篇写得不错，讲得很清楚');
+    // 模型确实被问了一次
+    expect(aiCalls).toBe(1);
   });
 
   test('AI 判过不通过的评论，不会被后面的自动放行覆盖掉', async () => {
-    const src = await Bun.file('app/start/src/backend/services/public-comments.ts').text();
-    // 自动放行那段必须排除掉「AI 判了不通过」的情况
-    const autoApprove = src.slice(src.indexOf("optionValue('comment_moderation'"));
-    expect(autoApprove).toContain('aiAudit');
+    options.ai_comment_audit_enabled = 'true';
+    aiRawResponse = '{"passed": false, "confidence": 0.99, "reason": "垃圾广告"}';
+    // 全局审核开关是关的（默认），但 AI 判了不通过 → 落库状态是 spam，不是 approved
+    expect(await submit('承接各类推广业务，价格优惠')).toBe('spam');
+  });
+
+  test('AI 判过通过的评论，正常走自动放行', async () => {
+    options.ai_comment_audit_enabled = 'true';
+    aiRawResponse = '{"passed": true, "confidence": 0.95, "reason": "正常讨论"}';
+    expect(await submit('这篇写得不错，讲得很清楚')).toBe('approved');
+  });
+
+  test('AI 判不出来时按没审过处理，不误杀', async () => {
+    options.ai_comment_audit_enabled = 'true';
+    aiRawResponse = '我觉得这条评论没问题';
+    expect(await submit('这条评论我觉得完全没有问题')).toBe('approved');
+  });
+
+  test('审核开关没开时不问模型，直接放行', async () => {
+    options.ai_comment_audit_enabled = 'false';
+    aiRawResponse = '{"passed": false, "confidence": 1}';
+    expect(await submit('随便写点什么内容')).toBe('approved');
+    expect(aiCalls).toBe(0);
+  });
+
+  test('AI 判不通过但失败动作是留待人工时，评论留在待审而不是被放行', async () => {
+    options.ai_comment_audit_enabled = 'true';
+    options.ai_comment_audit_fail_action = 'pending';
+    aiRawResponse = '{"passed": false, "confidence": 0.99, "reason": "疑似广告"}';
+    expect(await submit('承接各类推广业务，价格优惠')).toBe('pending');
   });
 });
 
 afterAll(() => {
   globalThis.fetch = originalFetch;
-});
-
-describe('可观测性', () => {
-  // 线上实测过：16 条 ai_logs 里有 12 条 user_id 为 null（评论审核、自动回复、
-  // AI 陪读、语义搜索都写 null），而统计 SQL 带 `where user_id = $1`，
-  // 于是后台「总调用次数 / 总 Token」看不到它们 —— 恰恰是唯一会失控烧钱的几类。
-  test('AI 统计不按 user_id 过滤', async () => {
-    const src = await Bun.file('app/start/src/backend/routes/ai.ts').text();
-    const stats = src.slice(src.indexOf("if (action === 'stats')"), src.indexOf("if (action === 'stats')") + 1600);
-    expect(stats).toContain('ai_logs');
-    expect(stats).not.toMatch(/ai_logs\)\}\s+where user_id = \$1/);
-    expect(stats).not.toMatch(/from \$\{table\('ai_logs'\)\} where user_id/);
-  });
-
-  test('评论侧的 logAi 会写 token 三列', async () => {
-    const src = await Bun.file('app/start/src/backend/ai/comments.ts').text();
-    const logAi = src.slice(src.indexOf('async function logAi'), src.indexOf('async function logAi') + 1200);
-    for (const col of ['prompt_tokens', 'completion_tokens', 'total_tokens']) {
-      expect(logAi).toContain(col);
-    }
-  });
-
-  test('审核跑过就留一条结论日志，与开没开 AI 回复无关', async () => {
-    const src = await Bun.file('app/start/src/backend/services/public-comments.ts').text();
-    expect(src).toContain('logAuditDecision');
-    // 必须在评论落库之后调用 —— 那时才知道最终状态
-    expect(src.indexOf('logAuditDecision(id')).toBeGreaterThan(src.indexOf('rows[0]?.id'));
-  });
-});
-
-describe('队列的数据正确性', () => {
-  // 这几条是源码断言：行为要靠数据库才能测，但「改回去」是能在源码层拦住的。
-  test('限流数的是队列表，不是 ai_logs —— 日志在调用返回后才写，延迟窗口会全绕过', async () => {
-    const src = await Bun.file('app/start/src/backend/ai/comments.ts').text();
-    const fn = src.slice(src.indexOf('async function replyRateLimitReached'), src.indexOf('async function replyDelayMs'));
-    expect(fn).toContain("table('ai_comment_queue')");
-    expect(fn).not.toContain("table('ai_logs')");
-  });
-
-  test('入队 insert 带 on conflict，唯一索引兜底并发去重', async () => {
-    const src = await Bun.file('app/start/src/backend/ai/comments.ts').text();
-    expect(src).toContain('on conflict (comment_id) do nothing');
-    // 撞上时 returning 为空，必须提前返回，不能拿 queueId=0 去白跑一次 AI
-    const after = src.slice(src.indexOf('on conflict (comment_id) do nothing'));
-    expect(after).toContain('if (!queueId) return;');
-  });
-
-  test('迁移里有唯一索引与外键（新装库走 schema.sql，没有外键，靠这里统一补）', async () => {
-    const src = await Bun.file('app/start/src/backend/db/client.ts').text();
-    expect(src).toContain('create unique index if not exists idx_ai_comment_queue_comment');
-    expect(src).toContain('ai_comment_queue');
-    expect(src).toMatch(/foreign key \(comment_id\) references \$\{table\('comments'\)\}\(id\) on delete cascade/);
-  });
-
-  test('启动流程注册了中断恢复', async () => {
-    const src = await Bun.file('app/start/src/backend/index.ts').text();
-    expect(src).toContain('startAiQueueRecovery()');
-  });
-});
-
-describe('关键词拦截不再误杀', () => {
-  test('英文按词边界：Essex / sexism / adulthood 不能被拦', async () => {
-    const src = await Bun.file('app/start/src/backend/services/public-comments.ts').text();
-    // 不再有裸的 'sex' / 'adult' / 'subscribe' 子串项
-    const listArea = src.slice(src.indexOf('SPAM_WORDS_EN'), src.indexOf('async function isSpamComment'));
-    expect(listArea).not.toContain("'sex'");
-    expect(listArea).not.toContain("'adult'");
-    expect(listArea).not.toContain("'subscribe'");
-    // 英文走词边界正则
-    expect(src).toContain('SPAM_EN_RE');
-  });
-
-  test('中文不再有单字「药」—— 中药 / 药店 这类正常内容曾被整个拦掉', async () => {
-    const src = await Bun.file('app/start/src/backend/services/public-comments.ts').text();
-    const listArea = src.slice(src.indexOf('SPAM_WORDS_ZH'), src.indexOf('SPAM_EN_RE'));
-    expect(listArea).not.toContain("'药'");
-    expect(listArea).toContain("'壮阳药'");
-  });
 });

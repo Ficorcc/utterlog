@@ -1,7 +1,8 @@
 
 import { useEffect, useState } from 'react';
 import { useNavigate, Link } from '@/lib/router';
-import { postsApi, optionsApi } from '@/lib/api';
+import { postsApi, optionsApi, readListResult } from '@/lib/api';
+import { usePagedList } from '@/lib/use-paged-list';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
 import {
@@ -21,7 +22,7 @@ import { usePageBadge } from '@/layouts/DashboardLayout';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n';
 import AboutPageEditor from '@/components/AboutPageEditor';
-import { AdminToolbar } from '@/components/ui';
+import { AdminToolbar, ListPagination } from '@/components/ui';
 
 // A built-in page with `contentKey` gets an inline HTML/markdown editor
 // stored in that option. Pages without contentKey are pure list views
@@ -87,7 +88,9 @@ function parseCodingSelectedRepos(value: any): string[] {
   try {
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean);
-  } catch {}
+  } catch {
+    // 不是合法 JSON → 退回逗号分隔的原始写法。
+  }
   return raw.split(',').map(v => v.trim()).filter(Boolean);
 }
 
@@ -131,9 +134,7 @@ function parseCodingSourceRepos(value: string) {
 export default function PagesPage() {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const [pages, setPages] = useState<any[]>([]);
   const { setPageBadge } = usePageBadge();
-  const [loading, setLoading] = useState(true);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [builtinStatus, setBuiltinStatus] = useState<Record<string, boolean>>({});
   const [editingKey, setEditingKey] = useState<string | null>(null);
@@ -152,14 +153,23 @@ export default function PagesPage() {
   const [codingRepoError, setCodingRepoError] = useState('');
   const [savingCoding, setSavingCoding] = useState(false);
 
-  useEffect(() => { fetchPages(); fetchBuiltinStatus(); }, []);
+  useEffect(() => { fetchBuiltinStatus(); }, []);
+
+  // 自定义页面走服务端分页：总数与当前区间由页脚显示，翻页能看到全部页面。
+  const {
+    rows: pages, total, page, pageSize, loading, goToPage, reload: fetchPages,
+  } = usePagedList<any>(async (targetPage, perPage) => {
+    const r: any = await postsApi.list({ page: targetPage, per_page: perPage, type: 'page' });
+    const result = readListResult(r);
+    return { rows: result.rows, total: result.total };
+  }, { onError: () => toast.error(t('admin.pages.toast.fetchFailed', '获取页面失败')) });
 
   // 列表总数统一放在 header badge（五个列表页同一落位）。
   useEffect(() => {
-    setPageBadge(<span>{t('admin.pages.totalPages', '{count} 个页面', { count: builtinPages.length + pages.length })}</span>);
+    setPageBadge(<span>{t('admin.pages.totalPages', '{count} 个页面', { count: builtinPages.length + total })}</span>);
     return () => setPageBadge(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pages.length, t]);
+  }, [total, t]);
 
   const openContentEditor = async (contentKey: string) => {
     if (contentKey === 'page_about_content') {
@@ -263,7 +273,10 @@ export default function PagesPage() {
         status[p.key] = isBuiltinEnabled(p, opts);
       });
       setBuiltinStatus(status);
-    } catch {}
+    } catch (error) {
+      // 内置页面的启用状态取不到时保持默认（启用），记一笔到控制台。
+      console.error('读取内置页面状态失败：', error);
+    }
   };
 
   const toggleBuiltin = async (key: string) => {
@@ -274,15 +287,6 @@ export default function PagesPage() {
       await optionsApi.updateMany({ [optionKey]: String(next) });
       toast.success(next ? t('admin.pages.toast.enabled', '已启用') : t('admin.pages.toast.disabled', '已关闭'));
     } catch { toast.error(t('admin.common.operationFailed', '操作失败')); }
-  };
-
-  const fetchPages = async () => {
-    setLoading(true);
-    try {
-      const r: any = await postsApi.list({ limit: 500, type: 'page' } as any);
-      setPages(r.data?.posts || r.data || []);
-    } catch { toast.error(t('admin.pages.toast.fetchFailed', '获取页面失败')); }
-    finally { setLoading(false); }
   };
 
   const toggleStatus = async (page: any) => {
@@ -306,18 +310,19 @@ export default function PagesPage() {
     ...codingSelectedRepos.map(item => item.toLowerCase()),
     ...codingSourceSelectedRepos,
   ]).size;
+  // 内置页面是固定的一份配置，只在第一页出现；自定义页面按服务端分页翻。
   const tableRows = [
-    ...builtinPages.map((page) => ({
-      id: page.key,
+    ...(page === 1 ? builtinPages.map((item) => ({
+      id: item.key,
       kind: 'builtin' as const,
-      page,
-      enabled: builtinStatus[page.key] !== false,
-    })),
-    ...pages.map((page) => ({
-      id: `custom-${page.id}`,
+      page: item,
+      enabled: builtinStatus[item.key] !== false,
+    })) : []),
+    ...pages.map((item) => ({
+      id: `custom-${item.id}`,
       kind: 'custom' as const,
-      page,
-      enabled: page.status === 'publish',
+      page: item,
+      enabled: item.status === 'publish',
     })),
   ];
 
@@ -397,6 +402,14 @@ export default function PagesPage() {
         </Table>
         </div>
       </Card>
+
+      <ListPagination
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        onPageChange={goToPage}
+        {...(total > pageSize ? { hint: '内置页面只在第 1 页显示' } : {})}
+      />
 
       <ConfirmDialog open={!!deleteId} onOpenChange={(o) => !o && setDeleteId(null)} onConfirm={handleDelete} title={t('admin.posts.confirmDeleteTitle', '确认删除')} message={t('admin.common.deleteIrreversible', '删除后无法恢复')} />
 

@@ -970,14 +970,6 @@ img[data-blog-image][data-failed="1"] {
   transition: width 140ms ease-out, opacity 180ms ease-in 140ms;
   opacity: 0;
 }
-@media (prefers-reduced-motion: reduce) {
-  .nav-progress--loading,
-  .nav-progress--done {
-    transition: none;
-  }
-}
-
-
 /* ========================================
    Scrollbar
    ======================================== */
@@ -1016,14 +1008,6 @@ img[data-blog-image][data-failed="1"] {
 @keyframes mosaicReveal {
   to { opacity: 0; }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  /* 直接给清晰图，不做逐块揭示 */
-  .mosaic-overlay {
-    display: none;
-  }
-}
-
 /* ---- 全屏场合的加载指示（LoadingSquares 组件）----
 
    四个方块顺时针依次外扩。原设计用 SMIL 的链式 begin
@@ -1053,15 +1037,6 @@ img[data-blog-image][data-failed="1"] {
   50%  { transform: scale(1); }
   100% { transform: scale(1); }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .blog-squares rect {
-    animation: none;
-    opacity: 0.6;
-  }
-  .blog-squares rect:nth-of-type(1) { opacity: 0.9; }
-}
-
 /* ---- 块状区域的加载指示（LoadingBars 组件）----
 
    三条竖条依次起伏。原设计用 SMIL 的链式 begin
@@ -1084,17 +1059,6 @@ img[data-blog-image][data-failed="1"] {
   from { transform: scaleY(1);     opacity: 1; }
   to   { transform: scaleY(0.636); opacity: 0.2; }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  /* 停在三条不等高的静态形态，仍能看出是「加载中」而不是装饰 */
-  .blog-bars rect {
-    animation: none;
-    opacity: 0.55;
-  }
-  .blog-bars rect:nth-of-type(2) { opacity: 0.8; }
-  .blog-bars rect:nth-of-type(3) { opacity: 0.35; }
-}
-
 /* ---- 全站加载指示（LoadingSpinner 组件）----
 
    一段沿圆周伸缩的弧线 + 整体旋转。动画写在 CSS 而不是 SVG 的 SMIL
@@ -1125,20 +1089,6 @@ img[data-blog-image][data-failed="1"] {
   95%   { stroke-dasharray: 42 150; stroke-dashoffset: -59; }
   100%  { stroke-dasharray: 42 150; stroke-dashoffset: -59; }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  /* 不转了，但要留一段可见的弧 —— 两条动画都停掉的话
-     dasharray 会停在初始的 0（整圈不可见），加载指示就没了 */
-  .blog-spinner {
-    animation: none;
-  }
-  .blog-spinner circle {
-    stroke-dasharray: 42 150;
-    stroke-dashoffset: -16;
-    animation: none;
-  }
-}
-
 /* 手写的 .animate-spin + @keyframes spin 已于 2026-08-17 删除：前台 tsx 里
    0 处使用，而且它跟 Tailwind v4 内置的 animate-spin 同名 —— 文件顶部
    @import "tailwindcss"，将来真有组件写上 animate-spin，Tailwind 会自动生成，
@@ -1154,14 +1104,6 @@ img[data-blog-image][data-failed="1"] {
 .vinyl-paused {
   animation-play-state: paused;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  /* 唱片不自转了 —— 无限循环动画对开了「减少动态效果」的人是纯噪音 */
-  .vinyl-spinning {
-    animation: none;
-  }
-}
-
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
@@ -1326,18 +1268,6 @@ html[data-img-effect="none"] :where([data-blog-image] img, img[data-blog-image])
 @keyframes lazy-skeleton-shimmer {
   0%   { background-position: 100% 0; }
   100% { background-position: -100% 0; }
-}
-
-/* Respect user's reduced-motion preference for every option except
- * the pure "none" no-op. Skips the animation entirely. */
-@media (prefers-reduced-motion: reduce) {
-  html[data-img-effect] :where([data-blog-image] img, img[data-blog-image]) {
-    animation: none !important;
-    opacity: 1 !important;
-    transform: none !important;
-    filter: none !important;
-    clip-path: none !important;
-  }
 }
 
 .post-hero-footprint-flags {
@@ -2820,14 +2750,6 @@ html[data-img-effect="none"] :where([data-blog-image] img, img[data-blog-image])
   border-radius: 999px;
   animation: github-repo-card-spin 0.75s linear infinite;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  /* 仓库卡片上的转圈停掉 —— 留一个静止的圆环，读者仍看得出这里在加载 */
-  .github-repo-card__spinner {
-    animation: none;
-  }
-}
-
 @keyframes github-repo-card-spin {
   to {
     transform: rotate(360deg);
@@ -3172,41 +3094,6 @@ html[data-img-effect="none"] :where([data-blog-image] img, img[data-blog-image])
   .route-skeleton { padding: 20px 16px; }
   .route-skeleton-thumb { width: 48px; height: 48px; }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  /* 不扫光也不淡入，直接是一组静态灰块 —— 仍然表达「在加载」 */
-  .route-skeleton {
-    opacity: 1;
-    animation: none;
-  }
-  .route-skeleton-bar,
-  .route-skeleton-thumb {
-    background: var(--color-bg-soft, #f0f1f3);
-    animation: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .route-pending-bar {
-    /* 关掉动画时给一条静止的半宽指示，仍然表达「加载中」 */
-    width: 100%;
-    opacity: 0.5;
-    animation: none;
-  }
-
-  /* 磨砂层保留 —— 它是状态指示不是装饰，去掉读者就不知道页面在切换了。
-     只把渐变去掉，直接显隐。 */
-  .route-veil,
-  .route-pending {
-    transition: none;
-  }
-
-  ::view-transition-old(root),
-  ::view-transition-new(root) {
-    animation: none;
-  }
-}
-
 /* ============ 滚动显现 ============
 
    关键约定：**没有 data-reveal-ready 时一切照常显示**。
@@ -3242,13 +3129,111 @@ html[data-img-effect="none"] :where([data-blog-image] img, img[data-blog-image])
 [data-reveal-ready] [data-revealed] {
   will-change: auto;
 }
+/* ========================================
+   朋友圈页（/friends）
+   一屏放不下几十张好友卡片，每张卡片都带头像与三条动态。
+   content-visibility 让浏览器跳过视口外的卡片：不在视口里的卡片不参与
+   样式计算与布局，滚动时才渲染 —— 长列表的滚动流畅度差别很明显。
+   contain-intrinsic-size 给一个尺寸估计，滚动条长度才不会跳。
+   ======================================== */
+.friends-feed__card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}
+
+/* ================================================================
+   减少动态效果 —— 全站唯一的守卫块
+   ================================================================
+   系统里开了 prefers-reduced-motion 的访客不该被无限动画反复闪。
+   这些规则原先散在文件各处（11 个 @media 块），每加一处动效就要记得
+   再补一个守卫，漏一处就漏一处。合成一个尾块：新增动效时只改这一处，
+   也不必再关心它在文件里的位置。
+
+   放在文件末尾是有意的 —— 守卫要盖住它前面所有动效规则，层叠顺序靠后
+   才生效。
+   ================================================================ */
 
 @media (prefers-reduced-motion: reduce) {
-  /* hook 里已经直接 return 不加 ready 标记了，这里再兜一层：
-     万一标记以别的方式加上，也不要有位移和淡入 */
-  [data-reveal-ready] [data-reveal] {
-    opacity: 1;
-    transform: none;
-    transition: none;
-  }
+    .nav-progress--loading,
+    .nav-progress--done {
+      transition: none;
+    }
+    /* 直接给清晰图，不做逐块揭示 */
+    .mosaic-overlay {
+      display: none;
+    }
+    .blog-squares rect {
+      animation: none;
+      opacity: 0.6;
+    }
+    .blog-squares rect:nth-of-type(1) { opacity: 0.9; }
+    /* 停在三条不等高的静态形态，仍能看出是「加载中」而不是装饰 */
+    .blog-bars rect {
+      animation: none;
+      opacity: 0.55;
+    }
+    .blog-bars rect:nth-of-type(2) { opacity: 0.8; }
+    .blog-bars rect:nth-of-type(3) { opacity: 0.35; }
+    /* 不转了，但要留一段可见的弧 —— 两条动画都停掉的话
+       dasharray 会停在初始的 0（整圈不可见），加载指示就没了 */
+    .blog-spinner {
+      animation: none;
+    }
+    .blog-spinner circle {
+      stroke-dasharray: 42 150;
+      stroke-dashoffset: -16;
+      animation: none;
+    }
+    /* 唱片不自转了 —— 无限循环动画对开了「减少动态效果」的人是纯噪音 */
+    .vinyl-spinning {
+      animation: none;
+    }
+    /* Respect user's reduced-motion preference for every option except
+       the pure "none" no-op. Skips the animation entirely. */
+    html[data-img-effect] :where([data-blog-image] img, img[data-blog-image]) {
+      animation: none !important;
+      opacity: 1 !important;
+      transform: none !important;
+      filter: none !important;
+      clip-path: none !important;
+    }
+    /* 仓库卡片上的转圈停掉 —— 留一个静止的圆环，读者仍看得出这里在加载 */
+    .github-repo-card__spinner {
+      animation: none;
+    }
+    /* 不扫光也不淡入，直接是一组静态灰块 —— 仍然表达「在加载」 */
+    .route-skeleton {
+      opacity: 1;
+      animation: none;
+    }
+    .route-skeleton-bar,
+    .route-skeleton-thumb {
+      background: var(--color-bg-soft, #f0f1f3);
+      animation: none;
+    }
+    .route-pending-bar {
+      /* 关掉动画时给一条静止的半宽指示，仍然表达「加载中」 */
+      width: 100%;
+      opacity: 0.5;
+      animation: none;
+    }
+
+    /* 磨砂层保留 —— 它是状态指示不是装饰，去掉读者就不知道页面在切换了。
+       只把渐变去掉，直接显隐。 */
+    .route-veil,
+    .route-pending {
+      transition: none;
+    }
+
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+      animation: none;
+    }
+    /* hook 里已经直接 return 不加 ready 标记了，这里再兜一层：
+       万一标记以别的方式加上，也不要有位移和淡入 */
+    [data-reveal-ready] [data-reveal] {
+      opacity: 1;
+      transform: none;
+      transition: none;
+    }
 }

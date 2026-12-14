@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
-import { categoriesApi } from '@/lib/api';
+import { categoriesApi, readListResult } from '@/lib/api';
+import { usePagedList } from '@/lib/use-paged-list';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
 import { useForm } from 'react-hook-form';
@@ -10,6 +11,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '@/components/ui/shadcn';
 import { RowAction, RowActionGroup } from '@/components/ui/row-actions';
+import { ListPagination } from '@/components/ui';
 import { usePostsToolbar } from '@/layouts/PostsLayout';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -17,8 +19,6 @@ import { SELECT_CLS } from './settings/shared';
 
 export default function CategoriesPage() {
   const { t } = useI18n();
-  const [categories, setCategories] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
@@ -42,16 +42,33 @@ export default function CategoriesPage() {
     return () => setToolbar(null);
   }, [t]);
 
-  useEffect(() => { fetchCategories(); }, []);
+  // 分类列表走服务端分页：总数与当前区间由页脚显示，翻页能看到全部分类。
+  const {
+    rows: categories, total, page, pageSize, loading, goToPage, reload: fetchCategories,
+  } = usePagedList<any>(async (targetPage, perPage) => {
+    const response: any = await categoriesApi.list({ page: targetPage, per_page: perPage });
+    const result = readListResult(response);
+    return { rows: result.rows, total: result.total };
+  }, { onError: () => toast.error(t('admin.categories.toast.fetchFailed', '获取分类失败')) });
 
-  const fetchCategories = async () => {
-    setLoading(true);
-    try {
-      const response: any = await categoriesApi.list();
-      setCategories(response.data || []);
-    } catch { toast.error(t('admin.categories.toast.fetchFailed', '获取分类失败')); }
-    finally { setLoading(false); }
-  };
+  // 「父分类」是个下拉选择，不是列表页 —— 它要的是候选项全集，单独取一份。
+  // 超过服务端单次上限时给出提示，不能让管理员以为下拉里就是全部。
+  const [parentOptions, setParentOptions] = useState<any[]>([]);
+  const [parentTotal, setParentTotal] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    categoriesApi.list({ per_page: 500 })
+      .then((response: any) => {
+        if (cancelled) return;
+        const result = readListResult(response);
+        setParentOptions(result.rows);
+        setParentTotal(result.total);
+      })
+      .catch(() => {
+        if (!cancelled) toast.error(t('admin.categories.toast.fetchFailed', '获取分类失败'));
+      });
+    return () => { cancelled = true; };
+  }, []);
 
   const openCreate = () => {
     setEditingId(null);
@@ -203,6 +220,8 @@ export default function CategoriesPage() {
         </Card>
       )}
 
+      <ListPagination page={page} pageSize={pageSize} total={total} onPageChange={goToPage} />
+
       {/* Modal */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
         <DialogContent>
@@ -252,10 +271,15 @@ export default function CategoriesPage() {
               <Label>{t('admin.categories.parent', '父分类')}</Label>
               <select className={SELECT_CLS} {...register('parent_id')}>
                 <option value="">{t('admin.common.none', '无')}</option>
-                {categories.filter(c => c.id !== editingId).map((cat) => (
+                {parentOptions.filter(c => c.id !== editingId).map((cat) => (
                   <option key={cat.id} value={cat.id}>{cat.name}</option>
                 ))}
               </select>
+              {parentTotal > parentOptions.length && (
+                <p className="mt-1 text-2xs text-muted-foreground">
+                  分类总数 {parentTotal} 条，父分类候选项只列出了前 {parentOptions.length} 条。
+                </p>
+              )}
             </div>
             <div className="flex flex-col gap-1.5">
               <Label>{t('admin.common.description', '描述')}</Label>

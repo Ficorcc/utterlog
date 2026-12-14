@@ -99,7 +99,12 @@ export default function AnalyticsPage() {
 
   // Fetch online users + poll every 30s
   useEffect(() => {
-    const fetch = () => api.get('/analytics/online').then((r: any) => setOnlineUsers(Array.isArray(r.data?.online) ? r.data.online : [])).catch(() => {});
+    const fetch = () => api.get('/analytics/online')
+      .then((r: any) => setOnlineUsers(Array.isArray(r.data?.online) ? r.data.online : []))
+      .catch((error) => {
+        // 在线人数是轮询的辅助指标，失败不打扰用户，只记日志。
+        console.error('读取在线人数失败：', error);
+      });
     fetch();
     const timer = setInterval(fetch, 30000);
     return () => clearInterval(timer);
@@ -405,7 +410,10 @@ function RecentVisitorsPanel() {
         setTotal(Number(r?.meta?.total) || 0);
         setTotalPages(Number(r?.meta?.total_pages) || 1);
       })
-      .catch(() => {})
+      .catch((error) => {
+        // 访客列表是本页的主表，取不到就留空表，记一笔到控制台。
+        console.error('读取访客列表失败：', error);
+      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });

@@ -179,7 +179,7 @@ function formatDisk(value?: string | number): string {
   return value.replace(/i/g, '');
 }
 
-function InfoRow({ label, value, children }: { label: string; value?: string; children?: ReactNode }) {
+function InfoRow({ label, value, children }: { label: string; value?: string | undefined; children?: ReactNode }) {
   return (
     <div className="border-b border-border py-1" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
       <span className="text-muted-foreground">{label}</span>
@@ -230,8 +230,8 @@ function formatUptime(uptime: string | number | undefined, t: (key: string, fall
   const m = uptime.match(/(\d+)m/);
   const s = uptime.match(/(\d+)\./);
   const parts = [];
-  if (h) parts.push(t('admin.time.hoursShort', '{count}时', { count: h[1] }));
-  if (m) parts.push(t('admin.time.minutesShort', '{count}分', { count: m[1] }));
-  if (!h && !m && s) parts.push(t('admin.time.secondsShort', '{count}秒', { count: s[1] }));
+  if (h) parts.push(t('admin.time.hoursShort', '{count}时', { count: h[1] ?? '' }));
+  if (m) parts.push(t('admin.time.minutesShort', '{count}分', { count: m[1] ?? '' }));
+  if (!h && !m && s) parts.push(t('admin.time.secondsShort', '{count}秒', { count: s[1] ?? '' }));
   return parts.join('') || uptime;
 }

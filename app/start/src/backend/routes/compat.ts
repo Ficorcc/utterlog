@@ -2420,9 +2420,3 @@ export async function identifyPassport(input: Record<string, unknown>) {
   return { identified: true, utterlog_id: data.utterlog_id || '', nickname: data.nickname || '', avatar: data.avatar || '',
     email: data.email || '', email_hash: data.email_hash || '', site_url: data.site_url || '' };
 }
-
-export class SocialServiceError extends Error {
-  constructor(public status: number, public code: string, message: string) {
-    super(message);
-  }
-}

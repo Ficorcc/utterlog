@@ -135,9 +135,10 @@ export default function DashboardPage() {
 
   // 状态改成纯文字：列表里绝大多数是「已发布」，彩色底块只是噪音。
   // 只有需要动作的状态（草稿 / 待审）才用主色点出来。
+  const draftStatus = { text: t('admin.status.draft', '草稿'), cls: 'text-primary' };
   const statusMap: Record<string, { text: string; cls: string }> = {
     publish: { text: t('admin.status.published', '已发布'), cls: 'text-muted-foreground' },
-    draft: { text: t('admin.status.draft', '草稿'), cls: 'text-primary' },
+    draft: draftStatus,
     pending: { text: t('admin.status.pending', '待审'), cls: 'text-primary' },
   };
 
@@ -158,7 +159,9 @@ export default function DashboardPage() {
     for (let i = 0; i < sparkline.length; i++) {
       const isLabeled = i === 0 || i === sparkline.length - 1 || i % 5 === 4;
       if (!isLabeled) { result.push(null); continue; }
-      const [month, day] = sparkline[i].date.split('-');
+      const entry = sparkline[i];
+      if (!entry) { result.push(null); continue; }
+      const [month = '', day = ''] = entry.date.split('-');
       const showMonth = month !== lastMonth;
       lastMonth = month;
       result.push({ month, day, showMonth });
@@ -297,7 +300,7 @@ export default function DashboardPage() {
           ) : (
             <div className="flex flex-1 flex-col">
               {recentPosts.map((post, idx) => {
-                const st = statusMap[post.status] || statusMap.draft;
+                const st = statusMap[post.status] ?? draftStatus;
                 return (
                   <div key={post.id} onClick={() => openPostPage(post)}
                     className={`flex min-h-16 cursor-pointer items-center px-4 py-3 transition-colors hover:bg-muted/50 md:px-5 ${idx < recentPosts.length - 1 ? 'border-b border-border' : ''}`}>

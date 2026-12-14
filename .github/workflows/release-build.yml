@@ -43,7 +43,7 @@ jobs:
             --exclude='content' \
             --exclude='.env' \
             -czf "utterlog-${RELEASE_VERSION}.tar.gz" \
-            AGENT.md LICENSE README.md INSTALL.md .env.example package.json bun.lock bunfig.toml tsconfig.json \
+            AGENT.md LICENSE README.md INSTALL.md .env.example package.json bun.lock bunfig.toml \
             install.sh Makefile app deploy scripts
 
       - name: Upload release artifact

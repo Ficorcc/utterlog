@@ -52,12 +52,56 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: (id) => {
-          if (id.includes("node_modules")) {
-            if (id.includes("react") || id.includes("@tanstack")) return "vendor";
-            if (id.includes("@base-ui") || id.includes("lucide") || id.includes("clsx") || id.includes("tailwind-merge")) return "ui";
-            if (id.includes("react-hook-form") || id.includes("hookform") || id.includes("zod")) return "form";
-          }
+        // Vite 8 底层是 Rolldown。`manualChunks` 是 Rollup 的 API，Rolldown
+        // 不认它 —— 写在这里会被静默忽略，vendor 分组从来没生效过。
+        // Rolldown 的等价能力是 `output.codeSplitting.groups`。
+        codeSplitting: {
+          // 分组用 `name` 函数，**不要用 `test` 函数**。
+          //
+          // 实测（Vite 8.4.0 + Rolldown 1.3.4）：同样一条路径匹配，
+          // 写成 `test: (id) => id.includes('/node_modules/react/')` 时
+          // react / react-dom 一条都没匹配上 —— 入口 chunk 照旧压着 371 KB；
+          // 改成 `name: (id) => ... ? 'vendor' : null` 才真的分出独立块。
+          // `test` 形式对 ui / form 两组有效、对 vendor 无效，行为不统一，
+          // 踩过一次就不要再用。
+          //
+          // 另一个坑：`name` 函数返回 null 表示「不属于这一组」，Rolldown
+          // 会继续看下一组，所以几组可以各写各的，不用互相排除。
+          //
+          // 匹配用包名精确路径，不要用 `id.includes("react")` 这种粗判：
+          // react-hook-form 的路径里也带 "react"，粗判会把它塞进 vendor，
+          // 而它其实是表单自己的依赖（与 zod、@hookform/resolvers 同组）。
+          groups: [
+            {
+              name: (id: string) =>
+                id.includes('/node_modules/react-hook-form/') ||
+                id.includes('/node_modules/@hookform/') ||
+                id.includes('/node_modules/zod/')
+                  ? 'form'
+                  : null,
+              priority: 30,
+            },
+            {
+              name: (id: string) =>
+                id.includes('/node_modules/@base-ui/') ||
+                id.includes('/node_modules/lucide-react/') ||
+                id.includes('/node_modules/clsx/') ||
+                id.includes('/node_modules/tailwind-merge/') ||
+                id.includes('/node_modules/class-variance-authority/')
+                  ? 'ui'
+                  : null,
+              priority: 20,
+            },
+            {
+              name: (id: string) =>
+                id.includes('/node_modules/react/') ||
+                id.includes('/node_modules/react-dom/') ||
+                id.includes('/node_modules/scheduler/')
+                  ? 'vendor'
+                  : null,
+              priority: 10,
+            },
+          ],
         },
       },
     },

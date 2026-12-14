@@ -54,7 +54,10 @@ export default function NotificationBell() {
     try {
       const r: any = await api.get('/notifications?page=1&per_page=10');
       setNotifications(r.data || []);
-    } catch {}
+    } catch (error) {
+      // 铃铛是顶栏的辅助组件，取不到就保持空列表，记一笔到控制台。
+      console.error('读取通知失败：', error);
+    }
     setLoading(false);
   };
 
@@ -66,7 +69,10 @@ export default function NotificationBell() {
       // 同步重拉 pendingComments —— 万一这次刚好审批了评论让数据
       // 跟服务器端短暂不一致，再 fetch 一次保证准确
       window.dispatchEvent(new Event('admin:notifications-changed'));
-    } catch {}
+    } catch (error) {
+      // 标记已读失败时红点会继续显示，下次轮询会纠正；记一笔到控制台。
+      console.error('标记通知已读失败：', error);
+    }
   };
 
   const handleOpen = () => {

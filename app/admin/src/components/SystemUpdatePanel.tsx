@@ -133,7 +133,7 @@ function renderChangelog(md: string): string {
       .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,;!?]|$)/g, '$1<em>$2</em>')
       .replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,;!?]|$)/g, '$1<em>$2</em>')
       .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
-      .replace(/\u0000(\d+)\u0000/g, (_, n) => codeStash[Number(n)]);
+      .replace(/\u0000(\d+)\u0000/g, (_, n) => codeStash[Number(n)] ?? '');
     return t;
   };
 
@@ -143,6 +143,7 @@ function renderChangelog(md: string): string {
 
   for (let i = 0; i < rawLines.length; i++) {
     const rawLine = rawLines[i];
+    if (rawLine === undefined) continue;
     const fence = rawLine.match(/^```\s*([\w-]*)\s*$/);
     if (fence) {
       if (inCode) { flushCode(); }
@@ -154,14 +155,19 @@ function renderChangelog(md: string): string {
     // GFM 表格：当前行以 | 开头 + 下一行像 |---|---| 分隔行 → 整段做表格
     // 这是之前缺的功能，导致 release notes 里的对比表格全部当成 <p> 显示
     // 成 "| col | col |" 的原文 raw 字符。
-    if (/^\s*\|.*\|\s*$/.test(rawLine) && i + 1 < rawLines.length && /^\s*\|?[\s|:-]+\|?\s*$/.test(rawLines[i + 1]) && rawLines[i + 1].includes('-')) {
+    const separatorLine = rawLines[i + 1];
+    if (/^\s*\|.*\|\s*$/.test(rawLine) && separatorLine !== undefined && /^\s*\|?[\s|:-]+\|?\s*$/.test(separatorLine) && separatorLine.includes('-')) {
       flushList();
       const headers = splitRow(rawLine);
       i++; // 吃掉分隔行
       const rows: string[][] = [];
-      while (i + 1 < rawLines.length && /^\s*\|.*\|\s*$/.test(rawLines[i + 1])) {
+      while (i + 1 < rawLines.length) {
+        const rowLine = rawLines[i + 1];
+        if (rowLine === undefined || !/^\s*\|.*\|\s*$/.test(rowLine)) break;
         i++;
-        rows.push(splitRow(rawLines[i]));
+        const row = rawLines[i];
+        if (row === undefined) break;
+        rows.push(splitRow(row));
       }
       out.push('<div class="changelog-table-wrap"><table class="changelog-table"><thead><tr>');
       for (const h of headers) out.push(`<th>${inlineFmt(h)}</th>`);
@@ -183,7 +189,8 @@ function renderChangelog(md: string): string {
 
     flushList();
     if (/^#+\s+/.test(rawLine)) {
-      const level = Math.min(rawLine.match(/^#+/)![0].length + 2, 6);
+      const hashes = rawLine.match(/^#+/);
+      const level = Math.min((hashes?.[0]?.length ?? 1) + 2, 6);
       out.push(`<h${level}>${inlineFmt(rawLine.replace(/^#+\s+/, ''))}</h${level}>`);
     } else if (/^---+\s*$/.test(rawLine)) {
       out.push('<hr />');

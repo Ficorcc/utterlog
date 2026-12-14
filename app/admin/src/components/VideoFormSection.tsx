@@ -211,7 +211,11 @@ export default function VideoFormSection({ initialMeta, initialEpisodes, onChang
       const j = idx + dir;
       if (j < 0 || j >= eps.length) return eps;
       const next = [...eps];
-      [next[idx], next[j]] = [next[j], next[idx]];
+      const current = next[idx];
+      const moved = next[j];
+      if (!current || !moved) return eps;
+      next[idx] = moved;
+      next[j] = current;
       return next;
     });
   };
@@ -239,11 +243,12 @@ export default function VideoFormSection({ initialMeta, initialEpisodes, onChang
     const next: VideoEpisode[] = [...episodes];
     lines.forEach((line, idx) => {
       const parts = line.split('|').map(p => p.trim());
+      const [rawNo, rawTitle, rawUrl] = parts;
       let no: number, title: string, url: string;
-      if (parts.length >= 3 && /^\d+$/.test(parts[0])) {
-        no = parseInt(parts[0], 10);
-        title = parts[1] || `第 ${String(no).padStart(2, '0')} 集`;
-        url = parts[2];
+      if (parts.length >= 3 && rawNo !== undefined && /^\d+$/.test(rawNo)) {
+        no = parseInt(rawNo, 10);
+        title = rawTitle || `第 ${String(no).padStart(2, '0')} 集`;
+        url = rawUrl ?? '';
       } else {
         no = startNo + idx;
         title = `第 ${String(no).padStart(2, '0')} 集`;

@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 import { useThemeContext } from '@/lib/theme-context';
 import { buildPermalink } from '@/lib/permalink';
 import LoadingSpinner from '@/components/blog/LoadingSpinner';
+import { useFocusTrap } from '@/components/ui/Modal';
 
 const API_BASE = '/api/v1';
 
@@ -32,6 +33,8 @@ export default function Header() {
   const modalSearchRef = useRef<HTMLInputElement>(null);
   const headerSearchRef = useRef<HTMLInputElement>(null);
   const headerActionsRef = useRef<HTMLDivElement>(null);
+  // 搜索弹窗容器：焦点陷阱挂在这上面（Escape 关闭后焦点还原到打开前那处）
+  const searchModalRef = useRef<HTMLDivElement>(null);
   const { menus, site, options } = useThemeContext();
 
   // 滚动容器是 .blog-main，不是 window —— 整个站的主体在那个元素里滚，
@@ -103,6 +106,9 @@ export default function Header() {
     const id = window.requestAnimationFrame(() => modalSearchRef.current?.focus());
     return () => window.cancelAnimationFrame(id);
   }, [searchOpen]);
+  // 焦点陷阱：搜索弹窗打开后焦点锁在弹窗内，Escape 关闭后还给打开前那处。
+  // 初始焦点给搜索框（与原先 rAF 聚焦的行为一致）。
+  useFocusTrap({ active: searchOpen, containerRef: searchModalRef, initialFocusRef: modalSearchRef });
   useEffect(() => {
     if (!headerSearchOpen) return;
     const id = window.requestAnimationFrame(() => headerSearchRef.current?.focus());
@@ -448,7 +454,7 @@ export default function Header() {
       )}
 
       {searchOpen && (
-        <div className="azure-search-modal" role="dialog" aria-modal="true">
+        <div ref={searchModalRef} className="azure-search-modal" role="dialog" aria-modal="true" aria-label="站内搜索" tabIndex={-1}>
           <button
             type="button"
             className="azure-search-modal-backdrop"

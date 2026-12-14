@@ -1,10 +1,11 @@
-import { createHash } from 'node:crypto';
 import { table } from '../config';
 import { many, nowUnix, one } from '../db/helpers';
 import { optionValue } from '../db/options';
 import { lookupGeoIpCached, normalizeGeoProvider } from '../geoip';
+import { gravatarUrl } from '../public-post-fields';
 import { requestIp } from '../request-ip';
-import { ephemeral } from '../store/ephemeral';
+import { siteTimeZone } from './options';
+import { collectOnlineVisitors } from './tracking';
 
 export const analyticsPeriods = ['24h', '7d', '30d', 'year', '365d', 'all'] as const;
 export type AnalyticsPeriod = typeof analyticsPeriods[number];
@@ -17,10 +18,6 @@ export class AnalyticsServiceError extends Error {
 
 export function analyticsPeriod(value: string | null): AnalyticsPeriod {
   return analyticsPeriods.includes(value as AnalyticsPeriod) ? value as AnalyticsPeriod : '24h';
-}
-
-async function siteTimeZone() {
-  return (await optionValue('site_timezone', 'Asia/Shanghai')).trim() || 'Asia/Shanghai';
 }
 
 async function siteDate(value = new Date()) {
@@ -191,11 +188,6 @@ async function countryRows(period: AnalyticsPeriod, limit = 20) {
   return rows.map((row) => ({ name: row.name, code: row.code, count: Number(row.count || 0), ratio: Number((Number(row.count || 0) / total).toFixed(4)) }));
 }
 
-function gravatar(email: string, size = 256) {
-  const normalized = email.trim().toLowerCase();
-  return normalized ? `https://gravatar.bluecdn.com/avatar/${createHash('md5').update(normalized).digest('hex')}?s=${size}&d=mp` : '';
-}
-
 export async function analyticsOverview(period: AnalyticsPeriod) {
   const where = await analyticsWhere(period);
   const timeZone = await siteTimeZone();
@@ -222,36 +214,29 @@ export async function analyticsOverview(period: AnalyticsPeriod) {
     devices: await dimensionRows('device_type', period, 10), countries: await countryRows(period), hourly, daily, recent };
 }
 
+/**
+ * 后台「在线访客」。
+ *
+ * 以前这里是逐个访客发 1~3 条 SQL（按 visitor_id 查评论、查不到再按 IP 查
+ * 评论、再查访问日志的属地）—— 在线访客一多就是几百上千次串行往返。
+ *
+ * 同一份逻辑的批量化版本一直都在（services/tracking.ts 的
+ * collectOnlineVisitors：3 条 SQL 拿全部在线访客），现在直接复用它。
+ */
 export async function onlineVisitors() {
-  const keys = await ephemeral.scan('online:');
-  const raw = (await Promise.all(keys.map(async (key) => {
-    try { return JSON.parse(await ephemeral.get(key) || '{}') as Record<string, unknown>; } catch { return null; }
-  }))).filter(Boolean) as Record<string, unknown>[];
-  const result: Record<string, unknown>[] = [];
-  for (const item of raw) {
-    const visitorId = String(item.visitor_id || '');
-    const ip = String(item.ip || '');
-    const user: Record<string, unknown> = { visitor_id: visitorId, path: String(item.path || ''), ts: item.ts || 0, ip };
-    let comment = visitorId ? await one<{ author_name: string; author_email: string }>(
-      `select author_name, coalesce(author_email,'') as author_email from ${table('comments')}
-       where visitor_id = $1 and visitor_id != '' order by created_at desc, id desc limit 1`, [visitorId],
-    ).catch(() => null) : null;
-    if (!comment && ip) comment = await one<{ author_name: string; author_email: string }>(
-      `select author_name, coalesce(author_email,'') as author_email from ${table('comments')} where author_ip = $1 order by created_at desc, id desc limit 1`, [ip],
-    ).catch(() => null);
-    if (comment?.author_name) { user.name = comment.author_name; if (comment.author_email) user.avatar = gravatar(comment.author_email); }
-    const geo = ip ? await one<{ country: string; country_code: string; city: string }>(
-      `select coalesce(country_name,'') as country, coalesce(country,'') as country_code, coalesce(city,'') as city
-       from ${table('access_logs')} where ip = $1 and country != '' order by created_at desc, id desc limit 1`, [ip],
-    ).catch(() => null) : null;
-    user.country = geo?.country || item.country || '';
-    user.country_code = geo?.country_code || item.country_code || '';
-    user.city = geo?.city || item.city || '';
-    result.push(user);
-  }
-  return result;
+  return collectOnlineVisitors(256);
 }
 
+/**
+ * 访客会话列表。
+ *
+ * 那条 6 层窗口函数的 CTE 链以前要跑**两遍**：第一遍只为了取一个 count，
+ * 第二遍才取行。两遍跑的是同一串 CTE，等于把最贵的一段算了两倍。
+ *
+ * 现在合成一条：`count(*) over ()` 在分页之前就把总数算出来，跟行一起
+ * 返回（窗口函数在 LIMIT/OFFSET 之前生效，所以总数是全量而不是当页）。
+ * 只有当页为空（翻过头）时才退回单独查一次 count —— 那是罕见路径。
+ */
 export async function analyticsVisitors(options: { page?: number; perPage?: number } = {}) {
   const page = Math.max(1, Math.floor(options.page || 1));
   const perPage = Math.min(500, Math.max(1, Math.floor(options.perPage || 20)));
@@ -280,29 +265,63 @@ export async function analyticsVisitors(options: { page?: number; perPage?: numb
     entry_logs as (select id,ip,ip_masked,path,referer_host,browser,browser_version,os,os_version,device_type,country_name,country,
       region,city,session_duration as duration,visitor_id,fingerprint,session_start_at as created_at,session_end_at as session_last_at,
       visitor_key,session_no,entry_rank from session_rows where session_no=latest_session_no and entry_rank=1)`;
-  const totalRow = await one<{ count: string }>(`${cte} select count(*)::text as count from entry_logs where entry_rank=1`, [cutoff]);
-  const total = Math.min(Number(totalRow?.count || 0), 1000);
-  if (offset >= total) return { rows: [], meta: { total, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(total / perPage)) } };
   const rows = await many<Record<string, unknown>>(
     `${cte} select e.id,e.ip,e.ip_masked,e.path,e.referer_host as referer,e.browser,e.browser_version,e.os,e.os_version,
      e.device_type as device,e.country_name as country,e.country as country_code,e.region,e.city,coalesce(e.duration,0) as duration,
-     e.visitor_id,e.fingerprint,e.created_at,cm.author_name,cm.author_email from entry_logs e
+     e.visitor_id,e.fingerprint,e.created_at,cm.author_name,cm.author_email,
+     count(*) over ()::text as total_count from entry_logs e
      left join lateral (select author_name,author_email from ${table('comments')} c
        where (e.visitor_id!='' and c.visitor_id=e.visitor_id) or (e.ip!='' and host(c.author_ip)=e.ip)
        order by case when e.visitor_id!='' and c.visitor_id=e.visitor_id then 0 else 1 end,c.created_at desc,c.id desc limit 1) cm on true
      where e.entry_rank=1 order by e.session_last_at desc,e.id desc limit $2 offset $3`,
     [cutoff, Math.min(perPage, 1000 - offset), offset],
   ).catch(() => []);
-  return { rows: rows.map((row) => ({ ...row, author_avatar: gravatar(String(row.author_email || '')) })),
-    meta: { total, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(total / perPage)) } };
+  const meta = (total: number) => ({
+    total,
+    page,
+    per_page: perPage,
+    total_pages: Math.max(1, Math.ceil(total / perPage)),
+  });
+  if (!rows.length) {
+    // 翻过头了：当页没有行，count(*) over () 也就无从带回 —— 这时才单独查一次。
+    const totalRow = await one<{ count: string }>(
+      `${cte} select count(*)::text as count from entry_logs where entry_rank=1`,
+      [cutoff],
+    ).catch(() => null);
+    const total = Math.min(Number(totalRow?.count || 0), 1000);
+    return { rows: [], meta: meta(total) };
+  }
+  const total = Math.min(Number(rows[0]?.total_count || 0), 1000);
+  const data = rows.map(({ total_count: _totalCount, ...row }) => ({
+    ...row,
+    author_avatar: gravatarUrl(String(row.author_email || ''), 256),
+  }));
+  return { rows: data, meta: meta(total) };
 }
+
+/**
+ * 日志列表返回给管理后台的列。
+ *
+ * 原来是 `select *` —— access_logs 一行里带着**未脱敏的 ip**、完整的
+ * user_agent 和 fingerprint，三样都是访客的可关联标识，而后台页面根本
+ * 不用它们（页面显示的是 ip_masked）。也就是说这些数据每次拉日志都被
+ * 原样送到浏览器里，谁打开开发者工具谁就能看到。
+ *
+ * 这里改成显式列白名单：ip 只给脱敏值，user_agent 与 fingerprint 不下发。
+ */
+const ANALYTICS_LOG_COLUMNS = `
+  id, ip_masked, path, method, referer, referer_host, device_type,
+  browser, browser_version, os, os_version,
+  country, country_name, region, city,
+  latitude, longitude, duration, guid, created_at, visitor_id
+`;
 
 export async function analyticsLogs(options: { page?: number; perPage?: number } = {}) {
   const page = Math.max(1, Math.floor(options.page || 1));
   const perPage = Math.min(500, Math.max(1, Math.floor(options.perPage || 20)));
   const totalRow = await one<{ count: string }>(`select count(*)::text as count from ${table('access_logs')}`);
   const rows = await many<Record<string, unknown>>(
-    `select * from ${table('access_logs')} order by created_at desc,id desc limit $1 offset $2`, [perPage, (page - 1) * perPage],
+    `select ${ANALYTICS_LOG_COLUMNS} from ${table('access_logs')} order by created_at desc,id desc limit $1 offset $2`, [perPage, (page - 1) * perPage],
   );
   const total = Number(totalRow?.count || 0);
   return { rows, meta: { total, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(total / perPage)) } };

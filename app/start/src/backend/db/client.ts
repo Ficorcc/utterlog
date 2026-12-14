@@ -255,6 +255,13 @@ async function runCoreMigrations(sql: TransactionSql, fresh: boolean) {
   // 邮箱查询一律是 lower(author_email) = $1，所以索引建在表达式上。
   await sql.unsafe(`create index if not exists idx_comments_author_email on ${table('comments')} (lower(author_email))`);
   await sql.unsafe(`create index if not exists idx_media_url on ${table('media')} (url)`);
+  // 统计维度索引：后台的「按浏览器 / 操作系统 / 设备类型 / 来源域名」分组
+  // 都是全表扫，access_logs 的行数会一直涨 —— 这四列没有索引时，分组统计
+  // 的耗时随日志量线性变慢。全部 create index if not exists，重复执行无副作用。
+  await sql.unsafe(`create index if not exists idx_access_browser on ${table('access_logs')} (browser)`);
+  await sql.unsafe(`create index if not exists idx_access_os on ${table('access_logs')} (os)`);
+  await sql.unsafe(`create index if not exists idx_access_device_type on ${table('access_logs')} (device_type)`);
+  await sql.unsafe(`create index if not exists idx_access_referer_host on ${table('access_logs')} (referer_host)`);
   await sql.unsafe(`create index if not exists idx_posts_display_id on ${table('posts')} (type, display_id) where display_id > 0`);
   // 唯一索引建不出来时（老库里真有两行同 type 同编号）不能让整个启动失败 ——
   // 编号唯一性还有 advisory lock 兜着，这里退化成普通索引即可。

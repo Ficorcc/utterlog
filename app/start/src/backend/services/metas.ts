@@ -1,8 +1,20 @@
 import { table } from '../config';
 import { exec, many, nowUnix, one } from '../db/helpers';
-import { stripSiteOrigin, stripSiteOriginList } from '../public-post-fields';
+import { PUBLIC_META_COLUMNS, stripSiteOrigin, stripSiteOriginList } from '../public-post-fields';
 
 export type MetaType = 'category' | 'tag';
+
+/**
+ * 匿名访客能拿到的分类 / 标签列。
+ *
+ * 以前这个接口是整行直出（`select *`）：实测 248 条标签 = 61,672 字节，
+ * 每行 15 个字段里 8 个是 null（SEO 三列、同步来源三列、order_num、
+ * parent_id、created_at / updated_at），公开页面一处都不读。
+ *
+ * 管理员那条路保留整行 —— 后台的分类标签管理要看得见 SEO 字段与同步来源
+ * 标识（排查同步来源要用）。
+ */
+const PUBLIC_META_COLUMN_LIST = PUBLIC_META_COLUMNS.join(', ');
 
 export async function listMetaRecords(type: MetaType, options: {
   includeEmpty?: boolean;
@@ -26,8 +38,9 @@ export async function listMetaRecords(type: MetaType, options: {
   }
   const whereSql = `where ${where.join(' and ')}`;
   const totalRow = await one<{ count: string }>(`select count(*)::text as count from ${table('metas')} ${whereSql}`, params);
+  const columns = options.authed ? '*' : PUBLIC_META_COLUMN_LIST;
   const rows = await many<Record<string, unknown>>(
-    `select * from ${table('metas')} ${whereSql}
+    `select ${columns} from ${table('metas')} ${whereSql}
      order by order_num asc, count desc, name asc
      limit $${params.length + 1} offset $${params.length + 2}`,
     [...params, perPage, (page - 1) * perPage],
@@ -41,7 +54,8 @@ export async function listMetaRecords(type: MetaType, options: {
 
 export async function getMetaRecord(type: MetaType, id: number, authed = false) {
   if (!Number.isInteger(id) || id <= 0) return null;
-  const row = await one<Record<string, unknown>>(`select * from ${table('metas')} where id = $1 and type = $2`, [id, type]);
+  const columns = authed ? '*' : PUBLIC_META_COLUMN_LIST;
+  const row = await one<Record<string, unknown>>(`select ${columns} from ${table('metas')} where id = $1 and type = $2`, [id, type]);
   return row ? stripSiteOrigin(row, authed) : null;
 }
 

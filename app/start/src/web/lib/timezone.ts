@@ -58,15 +58,6 @@ export function isValidTimeZone(timeZone?: string | null): boolean {
   }
 }
 
-export function localTimeZone(): string {
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    return tz || 'UTC';
-  } catch {
-    return 'UTC';
-  }
-}
-
 export function resolveSiteTimeZone(options?: Record<string, string | undefined> | null, fallback?: string): string {
   const configured = String(options?.site_timezone || '').trim();
   if (isValidTimeZone(configured)) return configured;

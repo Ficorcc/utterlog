@@ -1,6 +1,9 @@
-[resolve.alias]
-"@/components" = "./app/start/src/web/components"
-"@/hooks" = "./app/start/src/web/hooks"
-"@/lib" = "./app/start/src/web/lib"
-"@/themes" = "./app/start/src/web/themes"
-"@/types" = "./app/start/src/web/types"
+# 路径别名只有一处来源：各 workspace 的 tsconfig.json 里的 paths。
+#
+# 原来这里还有一份 [resolve.alias]（@/components、@/hooks、@/lib、@/themes、@/types），
+# 与 tsconfig 的 "@/*" 并存：bunfig 只在 Bun 运行期生效、tsc 不认，
+# 新增目录要改两处，而改错一处不会报错 —— 类型检查通过、运行时才炸。
+#
+# Bun 运行期会读 tsconfig 的 paths，Vite 构建走各自的 vite.config.ts，
+# 所以这里不需要再声明任何别名。新增别名请改 app/start/tsconfig.json
+# 或 app/admin/tsconfig.json 的 paths。
