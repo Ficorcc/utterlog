@@ -1,0 +1,17 @@
+name: CI canary
+
+# 探针工作流：只证明「push 事件到底会不会触发工作流」。
+# 它不跑任何构建，只回一句当前提交号 —— 几秒钟就结束。
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  ping:
+    name: Push trigger probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report the pushed commit
+        run: echo "push trigger reached ${GITHUB_SHA}"
