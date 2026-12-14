@@ -239,6 +239,6 @@ describe('发布与升级脚本', () => {
     // 比对不上就一直判失败，升级必然回退。
     const index = readFileSync(join(REPO_ROOT, 'app/start/src/backend/index.ts'), 'utf8');
     expect(index).not.toContain("'git', 'rev-parse', 'HEAD'");
-    expect(index).toContain('resolveBuildCommit()');
+    expect(index).toContain('currentBuildCommit()');
   });
 });

@@ -23,18 +23,29 @@ const RELEASE_COMMIT_FILE = '.runtime/release.commit';
 /** 提交号是十六进制串，7 到 40 位（短哈希到完整哈希都认）。 */
 const COMMIT_PATTERN = /^[0-9a-f]{7,40}$/i;
 
-/** 从文件读发布流程写下的提交号；没有文件、内容不合法就读不到。 */
-export function readReleaseCommitFile(installDir?: string): string {
-  for (const root of candidateRoots(installDir)) {
-    let raw = '';
-    try {
-      raw = readFileSync(join(root, RELEASE_COMMIT_FILE), 'utf8').trim();
-    } catch {
-      continue;
-    }
-    if (COMMIT_PATTERN.test(raw)) return raw;
+/** 取提交号时用到的几处来源。 */
+export interface ReleaseCommitSources {
+  /** 发布流程写下的提交号文件所在的目录（依次尝试）。 */
+  roots?: string[];
+  /** 是否读环境变量 BUILD_COMMIT。 */
+  useEnv?: boolean;
+  /** 是否退回 git（开发环境用得到，生产上读不到）。 */
+  useGit?: boolean;
+}
+
+/**
+ * 从一个目录读发布流程写下的提交号。
+ *
+ * 只看这一个目录：目录不存在、文件不存在、内容不是提交号，都读不到。
+ */
+export function readReleaseCommitFile(root: string): string {
+  let raw = '';
+  try {
+    raw = readFileSync(join(root, RELEASE_COMMIT_FILE), 'utf8').trim();
+  } catch {
+    return '';
   }
-  return '';
+  return COMMIT_PATTERN.test(raw) ? raw : '';
 }
 
 /**
@@ -42,21 +53,36 @@ export function readReleaseCommitFile(installDir?: string): string {
  *
  * 顺序：发布流程写的文件 → 环境变量 → git。三者都拿不到就返回空串，
  * 调用方据此知道「这份代码对应哪个提交」暂时无从谈起。
+ *
+ * 来源由参数指定而不是写死：服务器的升级流程会带着 UTTERLOG_INSTALL_DIR
+ * 跑测试，来源写死的话，测试里的临时目录就会被环境里的真目录盖过去 ——
+ * 断言于是取决于机器上碰巧有什么，而不是取决于被测代码的行为。
  */
-export function resolveBuildCommit(installDir?: string): string {
-  const fromFile = readReleaseCommitFile(installDir);
-  if (fromFile) return fromFile;
+export function resolveBuildCommit(sources: ReleaseCommitSources = {}): string {
+  const roots = sources.roots ?? defaultRoots();
+  for (const root of roots) {
+    const fromFile = readReleaseCommitFile(root);
+    if (fromFile) return fromFile;
+  }
 
-  const fromEnv = (process.env.BUILD_COMMIT || '').trim();
-  if (COMMIT_PATTERN.test(fromEnv)) return fromEnv;
+  if (sources.useEnv !== false) {
+    const fromEnv = (process.env.BUILD_COMMIT || '').trim();
+    if (COMMIT_PATTERN.test(fromEnv)) return fromEnv;
+  }
 
-  return readCommitFromGit();
+  if (sources.useGit !== false) return readCommitFromGit();
+
+  return '';
 }
 
-/** 候选的安装目录：显式传入的 > 环境变量里的 > 进程当前目录。 */
-function candidateRoots(installDir?: string): string[] {
+/** 进程启动时用它：默认的来源顺序。 */
+export function currentBuildCommit(): string {
+  return resolveBuildCommit({ roots: defaultRoots() });
+}
+
+/** 候选的安装目录：环境变量里的 > 进程当前目录。 */
+function defaultRoots(): string[] {
   const roots: string[] = [];
-  if (installDir) roots.push(installDir);
   const fromEnv = (process.env.UTTERLOG_INSTALL_DIR || '').trim();
   if (fromEnv) roots.push(fromEnv);
   roots.push(process.cwd());

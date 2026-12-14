@@ -14,11 +14,11 @@ import { legacyArchiveRedirect } from './http/legacy-redirect';
 import { uploadsResponse } from './static/uploads';
 import { applyContentSecurityPolicy, buildContentSecurityPolicy, extractInjectedOrigins } from '../server/csp';
 import { optionValue } from './db/options';
-import { resolveBuildCommit } from './release-commit';
+import { currentBuildCommit } from './release-commit';
 
 // 运行中的代码对应哪个提交：读发布流程写下的文件，读不到再退回 git。
 // 生产上的 .git 归 root:root，服务用户读不了 git（详见 release-commit.ts）。
-const buildCommit = resolveBuildCommit();
+const buildCommit = currentBuildCommit();
 if (buildCommit) process.env.BUILD_COMMIT = buildCommit;
 
 startCpuMonitor();
