@@ -10,7 +10,22 @@ export UPDATE_TEST_ROOT="$scratch/site"
 export UPDATE_TEST_PORT="$(bash "$project/scripts/find-free-port.sh" 19320 40)"
 export UPDATE_TEST_BUN="$(command -v bun)"
 export UPDATE_TEST_CURL="$(command -v curl)"
-export UPDATE_TEST_LEGACY="$(git -C "$repo" rev-list -1 "$legacy_tag")"
+# 「上一版」的代码要先定位到具体提交。以前这一步写的是
+# `export UPDATE_TEST_LEGACY="$(git rev-list -1 "$legacy_tag")"` ——
+# export 会把命令替换的退出码吃掉（export 自己返回 0），所以 tag 找不到时
+# 脚本不报错，只是带着一个空提交号继续往下跑，最后在 clone 那一步才炸，
+# 报错信息还跟真正的原因对不上。这里改成先算再导出，取不到就明确失败。
+legacy_commit="$(git -C "$repo" rev-list -1 "$legacy_tag" 2>/dev/null || true)"
+if [ -z "$legacy_commit" ]; then
+  # CI 的 checkout 默认不抓 tag（fetch-tags: false），fork 远端也没有任何 tag，
+  # 所以「上一版」的发布 tag 要显式去上游取 —— 上游就是这个项目本身的仓库。
+  legacy_remote="${UTTERLOG_TEST_LEGACY_REMOTE:-https://github.com/utterlog/utterlog.git}"
+  echo "The legacy tag $legacy_tag is not in this clone; fetching it from $legacy_remote." >&2
+  git -C "$repo" fetch --quiet --no-tags "$legacy_remote" "refs/tags/$legacy_tag:refs/tags/$legacy_tag" \
+    || { echo "Cannot resolve the legacy tag $legacy_tag (set UTTERLOG_TEST_LEGACY_TAG or UTTERLOG_TEST_LEGACY_REMOTE)." >&2; exit 2; }
+  legacy_commit="$(git -C "$repo" rev-list -1 "$legacy_tag")"
+fi
+export UPDATE_TEST_LEGACY="$legacy_commit"
 export UPDATE_TEST_LOG="$scratch/server.log"
 # 升级日志写到测试自己的目录里：脚本默认写 /var/log/utterlog/upgrade.log，
 # 测试机上多半没权限，会退回 .runtime/upgrade.log —— 两条分支都要覆盖，

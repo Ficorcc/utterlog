@@ -23,6 +23,12 @@ jobs:
     runs-on: ubuntu-latest
     # 装 PG + 装依赖 + 三轮测试，超时就得有人看一眼了。
     timeout-minutes: 45
+    defaults:
+      run:
+        # 必须用带 pipefail 的 shell：GitHub 默认的 `bash -e` 没有 pipefail，
+        # 下面那些 `... | tee 日志` 的步骤会把测试的退出码换成 tee 的 0 ——
+        # 测试挂了步骤照样报成功，整条 CI 变成一颗不会红的绿灯。
+        shell: bash
     steps:
       - uses: actions/checkout@v5
         with:
@@ -64,16 +70,17 @@ jobs:
           sudo pg_ctlcluster "${PG_MAJOR}" main start || sudo pg_ctlcluster "${PG_MAJOR}" main status
           sudo pg_isready -h 127.0.0.1 -p 5432
           psql --version
-          # 测试角色需要超级用户权限：app/start/assets/schema.sql 是「全新安装」
-          # 的真源，里面有一句 CREATE EXTENSION vector —— pgvector 不是 trusted
-          # 扩展，只有超级用户能建。测试要模拟的正是全新安装，所以角色得能建它。
-          # （生产环境由管理员预装扩展，应用侧走 create extension if not exists。）
+          # 测试角色用普通权限（不是超级用户）：生产上应用连的库角色本来就没有
+          # 超级用户权限，备份恢复测试也会断言这一点（rolsuper 必须为 false）。
           sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
-          create role utterlog_test with login password 'utterlog_test' superuser;
+          create role utterlog_test with login password 'utterlog_test';
           create database utterlog_test owner utterlog_test;
           create database utterlog_restore_test owner utterlog_test;
           create database utterlog_upgrade_test owner utterlog_test;
           SQL
+          # pgvector 不是 trusted 扩展，只有超级用户能建 —— 生产上也是管理员
+          # 先把扩展装好，应用再用 `create extension if not exists` 兜底。
+          # 这里照同样的分工：扩展由 postgres 装，测试角色保持普通权限。
           for database in utterlog_test utterlog_restore_test utterlog_upgrade_test; do
             sudo -u postgres psql -d "$database" -v ON_ERROR_STOP=1 -c 'create extension vector'
           done

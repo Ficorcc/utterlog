@@ -309,6 +309,14 @@
 
 - **移动端安全区终于拿得到数值**：viewport meta 全仓只有一处，原先是 `width=device-width, initial-scale=1` —— 缺 `viewport-fit=cover`，导致全站 `env(safe-area-inset-*)` 恒为 0，底部固定元素（山映的阅读工具条与返回顶部、说说页底栏）在带底部指示条的 iPhone 上会被系统指示条压住。现在补上 `viewport-fit=cover`，并把各处底部固定元素的底距改成 `calc(原值 + env(safe-area-inset-bottom, 0px))`。
 
+- **CI 里的测试失败以前根本不会让 CI 变红**：三个测试步骤都写成 `bun run test:server 2>&1 | tee 日志`，而 GitHub Actions 默认的 shell 是 `bash -e`（**没有 pipefail**）—— 管道的退出码取的是 `tee` 的 0，测试挂了步骤照样报成功。实测过一次完整运行：服务端测试 635 通过 / 13 跳过 / **1 失败**、备份恢复测试 **1 失败**、升级回滚脚本直接报错，整条 CI 却显示全绿。现在整个 job 改用带 pipefail 的 `shell: bash`，测试挂了就是红。
+
+- **CI 的测试角色不再要超级用户权限**：CI 里把测试角色建成 `superuser`，理由是「pgvector 不是 trusted 扩展，只有超级用户能建」—— 但备份恢复测试恰恰断言了当前角色**不能**是超级用户（`rolsuper` 必须是 false，模拟生产里应用连库角色的真实权限），两边直接打架。现在按生产的真实分工来：扩展由 postgres 预装（应用侧仍是 `create extension if not exists` 兜底），测试角色保持普通权限。
+
+- **升级回滚测试不再找不到「上一版」**：这个测试要拿上一版的代码来跑，脚本原先写的是 `export UPDATE_TEST_LEGACY="$(git rev-list -1 v1.6.0)"` —— `export` 会把命令替换的退出码吃掉，tag 不在时脚本不报错，只是带着空提交号继续跑，最后在 clone 那一步炸出一条对不上真正原因的报错。而 CI 的 checkout 默认 `fetch-tags: false`，fork 远端又没有任何 tag，所以那一步永远拿不到。现在改成先解析再导出：本地有就用本地，没有就显式去上游把那个 tag 取回来，取不到就明确失败并说清怎么配。
+
+- **macOS 上的农历日显示错了**：山映主题天气卡片上的农历，代码把 ICU 返回的「日」直接 `Number()` 解析。但 ICU 对农历日的返回有两种形态：macOS 自带的 ICU 给汉字（"初五"），Linux 给数字（"5"）。`Number("初五")` 是 NaN，于是 macOS 上会一路落到兜底分支，**把初五显示成三十**。现在两种形态都认，数字照旧换算、汉字直接用。顺带把那条只认「冬月」一个别名的断言改成月份与日都断言 —— 农历月名本来就随 ICU 版本变化（macOS「冬月」、Linux「十一月」），锁死别名等于给跨平台埋雷。
+
 
 ### 移除
 

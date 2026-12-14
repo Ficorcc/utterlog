@@ -40,6 +40,25 @@ function condition(code: number, day: boolean) {
 }
 
 /**
+ * 农历日的写法：ICU 对农历「日」有两种返回形态 —— 数字（"5"）或汉字（"初五"）。
+ * macOS 自带的 ICU 给汉字、Linux runner 上的 ICU 给数字，两边都得认：
+ * 只按数字解析的话，macOS 上 Number("初五") 是 NaN，会一路落到兜底分支，
+ * 把初五显示成三十。
+ */
+const LUNAR_DIGITS = ['一','二','三','四','五','六','七','八','九','十'];
+
+function lunarDayName(value: string) {
+  if (!/^\d+$/.test(value)) return value;
+  const day = Number(value);
+  if (day <= 0) return '';
+  if (day <= 10) return `初${LUNAR_DIGITS[day - 1]}`;
+  if (day < 20) return `十${LUNAR_DIGITS[day - 11]}`;
+  if (day === 20) return '二十';
+  if (day < 30) return `廿${LUNAR_DIGITS[day - 21]}`;
+  return '三十';
+}
+
+/**
  * 天气卡片上的日期信息：公历日期、星期、农历。
  *
  * 单独抽出来是为了能脱离组件单测「Intl 实例被复用」这件事。
@@ -49,10 +68,8 @@ export function heroWeatherDateParts(now: Date, zone: string) {
   const weekday = weatherFormatter('zh-CN', zone, { weekday: 'long' }).format(now);
   const parts = weatherFormatter('zh-CN-u-ca-chinese', zone, { month: 'long', day: 'numeric' }).formatToParts(now);
   const month = parts.find(p => p.type === 'month')?.value || '';
-  const day = Number(parts.find(p => p.type === 'day')?.value);
-  const digits = ['一','二','三','四','五','六','七','八','九','十'];
-  const dayName = day <= 10 ? `初${digits[day - 1]}` : day < 20 ? `十${digits[day - 11]}` : day === 20 ? '二十' : day < 30 ? `廿${digits[day - 21]}` : '三十';
-  return { date, weekday, lunar: `${month}${dayName}` };
+  const day = parts.find(p => p.type === 'day')?.value || '';
+  return { date, weekday, lunar: `${month}${lunarDayName(day)}` };
 }
 
 export default function HeroWeather() {

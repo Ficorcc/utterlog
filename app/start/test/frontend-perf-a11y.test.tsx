@@ -320,6 +320,9 @@ describe('天气组件的 Intl 实例复用', () => {
     expect(second).toEqual(first);
     expect(first.date).toBe('2026年12月13日');
     expect(first.weekday).toBe('星期日');
-    expect(first.lunar).toContain('冬月');
+    // 农历的月名在不同 ICU 版本上不一样：macOS 的 ICU 给「冬月」，
+    // Linux runner 上的 ICU 给「十一月」—— 两个都是同一个农历月的别名。
+    // 锁死其中一个写法，换个平台就假失败，所以这里断言月份与日，不锁别名。
+    expect(first.lunar).toMatch(/^(冬月|十一月)初五$/);
   });
 });
