@@ -445,6 +445,27 @@ ssh <host> "curl -s -H 'Accept-Encoding: identity' http://127.0.0.1:<PORT>/ | gr
 
 再和本地构建产物的 hash 对比。两边一致才算真的上线。
 
+### ⚠️ dist 就是线上的运行时，改 src 必须重建它
+
+服务器上跑的是 `bun run app/start/src/backend/index.ts`，但那**只是入口壳**：
+它 import 的是 `app/start/dist/server/server.js`（见 `src/backend/paths.ts` 的
+`startServerEntry`）。TanStack Start 的路由 loader、`src/server/public-pages.ts`、
+`src/backend/services/*` 全都打进了这份 bundle —— **真正处理 HTTP 的是它，
+不是 `src/` 下的源码**。
+
+所以「改了 `src/` 却没重建 `dist/`」＝改动根本没上线，而且**从服务器上看不出来**：
+磁盘上的源码是新的、进程是新的、只有输出还是旧的。2026-12-14 就这么把
+「朋友圈摘要剥 HTML」漏在门外：那次部署带了 `--no-build`，复用了上一个 commit
+的旧 bundle，源码里明明有 `stripHtml`，线上输出仍然带 `<p>`。
+
+现在 `scripts/deploy-utterlog-bun.sh` 给 dist 打了构建戳：
+
+- 每次完整构建后，把参与打包的源码指纹写进 `app/start/dist/.build-stamp`；
+- `--no-build` 时重算指纹，对不上就**直接报错**，不再让旧 bundle 上线。
+
+所以 `--no-build` 只在「源码确实没动」时才能用（例如只改文档、只改部署脚本本身）。
+改了 `src/` 下的任何东西就去掉它。
+
 ### 不变量
 
 - 默认安装目录 `/opt/utterlog`，服务名 `utterlog-app`，监听 `127.0.0.1:9260`

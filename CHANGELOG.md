@@ -146,6 +146,10 @@
 
 ### 修复
 
+- **部署链路：改了 `src/` 却没重建 `dist/` ＝ 改动根本没上线，现在会被直接拦下**：服务器上跑的是 `bun run app/start/src/backend/index.ts`，但那个文件只是**入口壳** —— 它 import 的是 `app/start/dist/server/server.js`（见 `src/backend/paths.ts` 的 `startServerEntry`）。TanStack Start 的路由 loader、`src/server/public-pages.ts`、`src/backend/services/*` 全都打进了这份 bundle，**真正处理 HTTP 的是编译产物，不是 `src/` 下的源码**。所以只要部署时带了 `--no-build`（只同步源码、复用已有 dist），源码里的改动就一行都不会生效。这个坑最难查的地方在于它**从服务器上看不出来**：磁盘上的源码是新的、进程是新的、配置是新的、单独在服务器上跑那段逻辑也正常 —— 唯一旧的是那份没人会去看的编译产物，排查时所有直觉检查都会给出「代码没问题」的结论。2026-12-14 就这么把「朋友圈动态摘要剥 HTML」漏在门外（源码里明明有 `stripHtml`，线上输出仍然带 `<p>`）。现在给 dist 加了构建戳：每次完整构建后把参与打包的源码指纹写进 `app/start/dist/.build-stamp`，`--no-build` 时重算指纹，对不上就**直接报错中止**，不再让旧 bundle 蒙混上线；`AGENT.md` §11 也补了「dist 就是线上的运行时」这一节。
+
+- **朋友圈动态摘要不再把 HTML 源码当正文给访客看**：RSS 的 `description` 基本都是一段 HTML（`<p>…</p>` 之类），而朋友圈卡片是**按纯文本渲染**的 —— 以前 React 把标签转义成字面量，访客看到的就是一串「`<p>最近一个半月…</p>`」的源码。现在先剥掉标签、还原常见 HTML 实体（`&amp;` `&lt;` `&nbsp;` 等），再截断到 80 字；顺带把空白压成单空格（转义后的尖括号一个就要 6 个字节，剥掉既好看也省载荷）。实测线上 `/friends` 的 **234 条动态描述里 0 条含 HTML 标签**（改前 43 处 `<p>`）。
+
 - **站点同步来源标识不再从公开接口外流**：`source_site_uuid` / `source_type` / `source_id` 三列（说明「这一条是从哪个站点同步来的」）在 posts / comments / metas / media / links 五张表上都有。评论侧早就按「匿名置空、管理员保留」处理过，内容侧却一直漏着 —— 审计实测公开文章接口 39 篇带 site uuid、评论接口 487/500 条带，友链与相册接口则是整行直出。现在补齐同一套口径（新增 `public-post-fields.ts` 的 `stripSiteOrigin`）：文章的列表与详情、分类标签（列表与单条）、友链、相册照片，匿名访客一律拿不到那三列，管理员照旧看得见。
 
 - **公开文章接口改用字段白名单**：`GET /api/v1/posts` 以前是 `select p.*` 整行查出来再逐个 delete，于是正文、同步来源标识、embedding、AI 问答、SEO 字段、内部状态一起进了响应体。现在匿名访客走一份明确的白名单（id / title / slug / display_id / type / status / published_at / created_at / updated_at / cover_url / excerpt / ai_summary / comment_count / view_count / meta），管理员仍然整行取 —— 后台要看得见全部内部字段。
