@@ -38,6 +38,8 @@ const FEATURED_LIMIT = 100;
 export type CommentRankingEntry = {
   key: string;
   author: string;
+  /** 访客填的个人网站（评论时填的「网站」）：榜单上的名字点它跳过去。 */
+  author_url: string;
   comment_count: number;
   message_count: number;
   total: number;
@@ -66,6 +68,7 @@ type RankingRow = {
   identity_key: string;
   author: string;
   email: string;
+  author_url: string;
   comment_count: number;
   message_count: number;
   total: number;
@@ -76,6 +79,7 @@ type MomentRow = {
   identity_key: string;
   author: string;
   email: string;
+  author_url: string;
   total: number;
   last_at: number;
 };
@@ -181,6 +185,7 @@ export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RAN
                end as identity_key,
                coalesce(c.author_name, '') as author,
                lower(trim(coalesce(c.author_email, ''))) as email,
+               coalesce(c.author_url, '') as author_url,
                c.created_at,
                case when p.type = 'guestbook' then 1 else 0 end as is_message
              from ${table('comments')} c
@@ -196,6 +201,7 @@ export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RAN
          identity_key,
          (array_agg(author order by created_at desc, author))[1] as author,
          (array_agg(email order by created_at desc, email))[1] as email,
+         (array_agg(author_url order by created_at desc, author))[1] as author_url,
          count(*) filter (where is_message = 1)::int as message_count,
          count(*) filter (where is_message = 0)::int as comment_count,
          count(*)::int as total,
@@ -222,6 +228,7 @@ export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RAN
                end as identity_key,
                coalesce(mc.author_name, '') as author,
                lower(trim(coalesce(mc.author_email, ''))) as email,
+               coalesce(mc.author_url, '') as author_url,
                mc.created_at
              from ${table('moment_comments')} mc
              left join lateral (
@@ -240,6 +247,7 @@ export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RAN
          identity_key,
          (array_agg(author order by created_at desc, author))[1] as author,
          (array_agg(email order by created_at desc, email))[1] as email,
+         (array_agg(author_url order by created_at desc, author))[1] as author_url,
          count(*)::int as total,
          max(created_at)::bigint as last_at
        from base
@@ -253,6 +261,7 @@ export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RAN
   const merged = new Map<string, {
     author: string;
     email: string;
+    author_url: string;
     comment_count: number;
     message_count: number;
     total: number;
@@ -261,6 +270,7 @@ export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RAN
 
   for (const row of commentRows) {
     const email = String(row.email || '');
+    const authorUrl = String(row.author_url || '');
     const current = merged.get(row.identity_key);
     const commentCount = Number(row.comment_count || 0);
     const messageCount = Number(row.message_count || 0);
@@ -270,11 +280,13 @@ export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RAN
       current.total += Number(row.total || 0);
       current.last_at = Math.max(current.last_at, Number(row.last_at || 0));
       if (!current.email && email) current.email = email;
+      if (!current.author_url && authorUrl) current.author_url = authorUrl;
       continue;
     }
     merged.set(row.identity_key, {
       author: String(row.author || ''),
       email,
+      author_url: authorUrl,
       comment_count: commentCount,
       message_count: messageCount,
       total: Number(row.total || 0),
@@ -285,6 +297,7 @@ export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RAN
   // 说说评论算「评论」：它们同样是读者留下的评论，只是不在文章下面。
   for (const row of momentRows) {
     const email = String(row.email || '');
+    const authorUrl = String(row.author_url || '');
     const total = Number(row.total || 0);
     if (!total) continue;
     const current = merged.get(row.identity_key);
@@ -292,11 +305,13 @@ export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RAN
       current.comment_count += total;
       current.total += total;
       current.last_at = Math.max(current.last_at, Number(row.last_at || 0));
+      if (!current.author_url && authorUrl) current.author_url = authorUrl;
       continue;
     }
     merged.set(row.identity_key, {
       author: String(row.author || ''),
       email,
+      author_url: authorUrl,
       comment_count: total,
       message_count: 0,
       total,
@@ -308,6 +323,7 @@ export async function listCommentRanking(timeZone = 'Asia/Shanghai', limit = RAN
     .map(([key, item]) => ({
       key,
       author: item.author || '访客',
+      author_url: item.author_url || '',
       comment_count: item.comment_count,
       message_count: item.message_count,
       total: item.total,

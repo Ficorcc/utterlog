@@ -417,7 +417,20 @@ export default function DashboardPage({
                         />
                       </span>
                       <span className="sy-dash-rank-body">
-                        <strong>{item.author || '访客'}</strong>
+                        {/* 访客在评论时填了「网站」→ 名字点一下跳过去。
+                            外链一律走 /go 确认页，跟文章评论区、说说评论区同一套约定。 */}
+                        <strong>
+                          {item.author_url ? (
+                            <a
+                              className="sy-dash-rank-author"
+                              href={`/go?url=${encodeURIComponent(item.author_url)}`}
+                              rel="noopener noreferrer"
+                              title={item.author_url}
+                            >
+                              {item.author || '访客'}
+                            </a>
+                          ) : (item.author || '访客')}
+                        </strong>
                         <span className="sy-dash-rank-meta">
                           评论 {item.comment_count || 0} · 留言 {item.message_count || 0}
                         </span>

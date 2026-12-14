@@ -6077,6 +6077,18 @@ html[data-theme='ShanYing'] .sy-dash-rank-body strong {
   font-size: 13.5px;
 }
 
+/* 排行榜上的访客名字：填了网站的点一下跳过去（外链走 /go 确认页）。 */
+html[data-theme='ShanYing'] .sy-dash-rank-author {
+  color: inherit;
+  text-decoration: none;
+}
+
+html[data-theme='ShanYing'] .sy-dash-rank-author:hover {
+  color: var(--sy-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 html[data-theme='ShanYing'] .sy-dash-rank-meta {
   color: var(--sy-muted);
   font-size: 11.5px;
