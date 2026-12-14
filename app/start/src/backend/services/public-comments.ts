@@ -12,7 +12,45 @@ import { notifyCommentReply } from './comments';
 import { commentPagePath } from './guestbook';
 import { createNotification } from './notifications';
 import { PublicWriteError, issueCommentOwnerCookie } from './public-write';
+import { sameVisitor } from './visitor-identity';
 import { verifyCommentCaptcha } from './comment-captcha';
+
+/**
+ * 「老访客自动放行」：这个邮箱以前有已通过的评论，而且这次的来路对得上。
+ *
+ * 两条路都算「对得上」：
+ *
+ *   1. 邮箱 + 服务端看到的 IP 都一样（老规矩）；
+ *   2. 邮箱一样 + 访客标识的签名一样 —— 还是那个浏览器来的就算老访客。
+ *      换 IP 的场景很常见（移动网络换基站、宽带重拨、换个网络环境回来），
+ *      只认 IP 的话这些老读者每次回来都要重新排进待审。
+ *
+ * 第 2 条比的是**签名**不是访客标识明文：访客标识是客户端自报的随机串，
+ * 直接拿来当证据不成立（谁报对了都能冒充），但拿它跟库里那条已通过评论的
+ * 访客标识做签名比对是成立的 —— 等于「你还拿着当初那个浏览器里的钥匙」。
+ * 明文比对在 SQL 里做不了（库里存的是明文），所以这条路是取回候选行、
+ * 在服务端逐个比签名。
+ *
+ * 两条路都要求**邮箱同时对上**：只知道访客标识、邮箱随便填是不够的。
+ */
+async function returningVisitorApproved(email: string, ip: string, visitorId: string) {
+  if (!email) return false;
+  if (ip) {
+    const sameIp = await one<{ count: string }>(
+      `select count(*)::text as count from ${table('comments')}
+       where status = 'approved' and author_email = $1 and author_ip = $2`,
+      [email, ip],
+    ).catch(() => null);
+    if (Number(sameIp?.count || 0) > 0) return true;
+  }
+  if (!visitorId) return false;
+  const rows = await many<{ visitor_id: string }>(
+    `select distinct coalesce(visitor_id,'') as visitor_id from ${table('comments')}
+     where status = 'approved' and author_email = $1 and coalesce(visitor_id,'') != ''`,
+    [email],
+  ).catch(() => []);
+  return rows.some((row) => sameVisitor(String(row.visitor_id || ''), visitorId));
+}
 
 export type PublicCommentRequest = {
   ip: string;
@@ -93,6 +131,13 @@ export async function createPublicComment(input: unknown, request: PublicComment
   if ((await optionValue('allow_comments', 'true')) === 'false') throw new PublicWriteError(400, 'BAD_REQUEST', '站点已关闭评论');
 
   const authorEmail = String(body.author_email || body.email || '').trim();
+  // 客户端自报的访客标识：浏览器 localStorage 里的 UUID。
+  //
+  // 它**不是**身份凭证（谁报对了都能冒充），所以编辑权限另有服务端签发的
+  // Cookie。这里用它只是两件事：一是「私密评论只有作者本人看得到正文」这类
+  // 同浏览器识别；二是老访客免审的签名比对（见 returningVisitorApproved）——
+  // 比的是签名，不是明文。
+  const visitorId = String(body.visitor_id || '');
   const authorUrl = String(body.author_url || body.url || '').trim();
   if ((await optionValue('comment_require_email', 'true')) !== 'false' && !authorEmail) {
     throw new PublicWriteError(400, 'BAD_REQUEST', '请填写邮箱');
@@ -128,19 +173,7 @@ export async function createPublicComment(input: unknown, request: PublicComment
   }
   if (status === 'pending' && await isSpamComment(content, authorEmail, request.ip)) status = 'spam';
   if (status === 'pending' && (await optionValue('comment_trust_returning', 'true')) !== 'false') {
-    // 「老访客自动放行」只认**邮箱 + 服务端看到的 IP**。
-    //
-    // 以前还认 visitor_id，但那是客户端自称的：任何人填一个别人用过的值，
-    // 自己的评论就能直接进 approved，绕过审核。visitor_id 只是浏览器里的
-    // 一个随机串，不是身份凭证，不能拿来当「你是老访客」的证据。
-    const trusted = authorEmail && request.ip
-      ? await one<{ count: string }>(
-        `select count(*)::text as count from ${table('comments')}
-         where status = 'approved' and author_email = $1 and author_ip = $2`,
-        [authorEmail, request.ip],
-      ).catch(() => null)
-      : null;
-    if (Number(trusted?.count || 0) > 0) status = 'approved';
+    if (await returningVisitorApproved(authorEmail, request.ip, visitorId)) status = 'approved';
   }
 
   // AI 审核要排在「全局审核开关」之前。
@@ -175,9 +208,6 @@ export async function createPublicComment(input: unknown, request: PublicComment
   // 私密评论：只有站长和作者本人看得到正文（列表接口按访客身份遮罩）。
   const isPrivate = body.private === true || body.private === 1 || body.private === '1'
     || body.is_private === true || body.is_private === 1 || body.is_private === '1';
-  // 客户端自报的访客标识：只用于「私密评论只有作者本人看得到正文」这类
-  // 同浏览器识别，**不作为身份凭证**（编辑凭证另有服务端签发的 Cookie）。
-  const visitorId = String(body.visitor_id || '');
   const rows = await many<{ id: number }>(
     `insert into ${table('comments')}
       (post_id, parent_id, author_name, author_email, author_url, content, status, author_ip,

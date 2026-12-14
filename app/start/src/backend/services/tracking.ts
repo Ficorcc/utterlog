@@ -9,6 +9,7 @@ import { gravatarUrl } from '../public-post-fields';
 import { requestIp } from '../request-ip';
 import { ephemeral } from '../store/ephemeral';
 import { parsePermalinkPath } from './permalink';
+import { publicVisitorAlias } from './visitor-identity';
 
 export { requestIp };
 
@@ -529,13 +530,21 @@ export async function collectOnlineVisitors(avatarSize = 64, signal?: AbortSigna
  * 对外公开的字段只有：昵称（评论表能对上就显示昵称，否则匿名访客）、头像
  * （gravatar）、属地（国家 / 城市）、脱敏 IP。**不返回访客当前正在看的页面**，
  * 完整 IP 也不外发 —— 那是原始地址。
+ *
+ * 访客标识也不外发：它现在是「老访客免审」那条判定里要比对签名的东西，
+ * 原样挂到公网上等于把别人的钥匙发出去。对外给的是它的公开别名（同一个
+ * 访客每次拿到同一个别名，外面的人推不出原值）。
  */
-export async function publicOnlineVisitors() {
-  const enabled = !['0', 'false'].includes((await optionValue('show_online_visitors', '1')).toLowerCase());
-  if (!enabled) return { count: 0, online: [], enabled: false };
-  const rows = await collectOnlineVisitors(64);
-  const online = rows.map((row) => ({
-    visitor_id: row.visitor_id,
+/**
+ * 对外的在线访客条目。
+ *
+ * 访客标识换成公开别名：它现在是「老访客免审」那条判定里要比对签名的
+ * 东西，原样挂到公网上等于把别人的钥匙发出去。其余字段按对外口径给 ——
+ * IP 只给脱敏值，页面路径根本不给。
+ */
+export function toPublicOnlineVisitor(row: OnlineVisitorRow) {
+  return {
+    visitor_id: publicVisitorAlias(row.visitor_id),
     ts: row.ts,
     ip_masked: row.ip ? maskIp(row.ip) : '',
     name: row.name,
@@ -544,7 +553,14 @@ export async function publicOnlineVisitors() {
     country_code: row.country_code,
     region: row.region,
     city: row.city,
-  }));
+  };
+}
+
+export async function publicOnlineVisitors() {
+  const enabled = !['0', 'false'].includes((await optionValue('show_online_visitors', '1')).toLowerCase());
+  if (!enabled) return { count: 0, online: [], enabled: false };
+  const rows = await collectOnlineVisitors(64);
+  const online = rows.map((row) => toPublicOnlineVisitor(row));
   return { count: online.length, online, enabled: true };
 }
 

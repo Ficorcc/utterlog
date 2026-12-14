@@ -1,8 +1,11 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { config, table } from '../config';
+import { table } from '../config';
 import { exec, many, nowUnix, one } from '../db/helpers';
 import { isSafeHttpUrl } from '@shared/safe-url';
+import { commentOwnerHash, signValue, timingSafeEqualString } from './visitor-identity';
+
+/** 访客标识的签名在 visitor-identity 里，与「老访客免审」用的是同一套。 */
+export { commentOwnerHash };
 
 export class PublicWriteError extends Error {
   constructor(public readonly status: 400 | 403 | 404 | 413, public readonly code: string, message: string) {
@@ -76,37 +79,11 @@ export async function applyForLink(input: unknown) {
 // 加服务端签名，客户端拿不到原值，也伪造不出别的评论的凭证。
 // 凭证在发表评论时就下发（见 createPublicComment），编辑时只认它。
 
-/** 匿名评论的编辑窗口：上一次编辑之后 60 秒。 */
-export const EDIT_WINDOW_SECONDS = 60;
-
 /**
- * 归属凭证的签名密钥。
- *
- * 生产环境由 assertSecureConfig 保证 JWT_SECRET 非空。开发与测试环境没配时，
- * 用一个**进程级随机值**，而不是写死在源码里的常量 —— 写死的常量等于把
- * 签名密钥公开给所有读到源码的人，任何人都能伪造出别人的评论编辑凭证。
+ * 归属凭证的签名密钥与访客标识签名共用（见 visitor-identity）。
+ * 生产环境由 assertSecureConfig 保证 JWT_SECRET 非空。
  */
-const FALLBACK_OWNER_SECRET = randomBytes(32).toString('hex');
-
-function ownerSecret() {
-  return config.jwtSecret || FALLBACK_OWNER_SECRET;
-}
-
-function signValue(value: string) {
-  return createHmac('sha256', ownerSecret()).update(value).digest('base64url');
-}
-
-function timingSafeEqualString(left: string, right: string) {
-  const a = Buffer.from(left);
-  const b = Buffer.from(right);
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
-}
-
-/** 访客标识的哈希：Cookie 里不放 visitor_id 本身。 */
-export function commentOwnerHash(visitorId: string) {
-  return signValue(`visitor:${visitorId}`);
-}
+export const EDIT_WINDOW_SECONDS = 60;
 
 export function commentOwnerCookieName(commentId: number) {
   return `utterlog_comment_owner_${commentId}`;

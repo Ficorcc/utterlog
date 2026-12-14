@@ -23,9 +23,13 @@ const NOW = 1_800_000_000;
 const VISITOR_A = 'visitor-a';
 const VISITOR_B = 'visitor-b';
 
-/** 库里「已经通过审核的历史评论」：老访客判定只认邮箱 + IP 这两列。 */
+/** 库里「已经通过审核的历史评论」：老访客判定认邮箱 +（IP 或访客标识签名）。 */
 const APPROVED_COMMENTS = [
   { author_email: 'returning@example.com', author_ip: '10.0.0.9', visitor_id: VISITOR_A },
+  // 同一个读者换了网络地址（移动网络换基站、宽带重拨），访客标识没变。
+  { author_email: 'returning@example.com', author_ip: '10.0.0.77', visitor_id: VISITOR_A },
+  // 另一个邮箱也用过同一个访客标识（同一台电脑换邮箱写）。
+  { author_email: 'shared@example.com', author_ip: '10.0.0.5', visitor_id: VISITOR_A },
 ];
 
 /** 编辑时的目标评论。 */
@@ -34,11 +38,12 @@ const COMMENT_ROW = { visitor_id: VISITOR_A, created_at: NOW, updated_at: NOW };
 const POST = { id: 31, title: '一篇文章', slug: 'hello', type: 'post', allow_comment: null };
 
 const trustQueries: string[] = [];
+const visitorQueries: string[] = [];
 const updates: { sql: string; params: unknown[] }[] = [];
 
 mock.module('../src/backend/db/helpers', () => ({
   one: async (sql: string, params: unknown[] = []) => {
-    // 老访客判定：邮箱 + 服务端看到的 IP 都对得上才算数。
+    // 老访客判定（第一条路）：邮箱 + 服务端看到的 IP 都对得上才算数。
     if (sql.includes('author_email = $1') && sql.includes('author_ip = $2')) {
       trustQueries.push(sql);
       const [email, ip] = params;
@@ -55,7 +60,18 @@ mock.module('../src/backend/db/helpers', () => ({
     if (sql.includes('title, slug')) return { title: '一篇文章', slug: 'hello', type: 'post' };
     return null;
   },
-  many: async () => [{ id: 4242 }],
+  many: async (sql: string, params: unknown[] = []) => {
+    // 老访客判定（第二条路）：取这个邮箱已通过评论里的访客标识，
+    // 服务端再逐个比签名 —— SQL 里不比客户端自报的访客标识。
+    if (sql.includes('distinct coalesce(visitor_id')) {
+      visitorQueries.push(sql);
+      const [email] = params;
+      return APPROVED_COMMENTS
+        .filter((row) => row.author_email === email && row.visitor_id)
+        .map((row) => ({ visitor_id: row.visitor_id }));
+    }
+    return [{ id: 4242 }];
+  },
   exec: async (sql: string, params: unknown[] = []) => {
     updates.push({ sql, params });
     return { count: 1 };
@@ -351,8 +367,31 @@ describe('老访客自动放行', () => {
     expect(result.status).toBe('approved');
   });
 
+  test('IP 变了但还是那个浏览器（访客标识一致），照样放行 —— 换 IP 的老访客不用重新审', async () => {
+    const result = await publicComments.createPublicComment({
+      post_id: 31,
+      author_name: '老访客',
+      author_email: 'returning@example.com',
+      content: '换了网络地址再写一条',
+      visitor_id: VISITOR_A,
+    }, { ...baseRequest, ip: '203.0.113.7' });
+    expect(result.status).toBe('approved');
+  });
+
+  test('IP 变了、访客标识也换了 —— 重新排队审核', async () => {
+    const result = await publicComments.createPublicComment({
+      post_id: 31,
+      author_name: '陌生人',
+      author_email: 'returning@example.com',
+      content: '邮箱一样但换了浏览器',
+      visitor_id: VISITOR_B,
+    }, { ...baseRequest, ip: '203.0.113.7' });
+    expect(result.status).toBe('pending');
+  });
+
   test('只自称别人的 visitor_id，不再自动放行', async () => {
     trustQueries.length = 0;
+    visitorQueries.length = 0;
     const result = await publicComments.createPublicComment({
       post_id: 31,
       author_name: '冒名者',
@@ -362,6 +401,8 @@ describe('老访客自动放行', () => {
     }, { ...baseRequest, ip: '203.0.113.7' });
     expect(result.status).toBe('pending');
     expect(trustQueries.join('\n')).not.toContain('visitor_id');
+    // 访客标识只用来取回候选行，服务端再比签名 —— SQL 里绝不拿它直接比库。
+    expect([...trustQueries, ...visitorQueries].join('\n')).not.toMatch(/visitor_id\s*=\s*\$\d/);
   });
 
   test('匿名评论创建时就下发编辑凭证', async () => {
