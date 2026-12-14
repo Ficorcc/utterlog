@@ -69,7 +69,10 @@ export async function saveOption(name: string, value: string) {
     `insert into ${table('options')} (name, value, created_at, updated_at)
      values ($1, $2, $3, $3)
      on conflict (name) do update set value = $2, updated_at = $3`,
-    [name, value, now, now],
+    // 参数个数必须跟占位符对上：这条 SQL 只用到 $1..$3。多传一个值，
+    // PostgreSQL 在解析阶段就会报「could not determine data type of
+    // parameter $4」—— 多出来的那个参数没有任何上下文可推断类型。
+    [name, value, now],
   );
   // 写完立刻失效：后台改设置要马上生效，不能等 TTL。
   cache.delete(name);

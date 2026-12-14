@@ -30,6 +30,13 @@ env_value() {
 
 SERVICE="${UTTERLOG_SERVICE:-$(env_value UTTERLOG_SERVICE utterlog-app)}"
 APP_USER="${UTTERLOG_SERVICE_USER:-$(env_value UTTERLOG_SERVICE_USER utterlog)}"
+# chown 要的是「用户:组」，组名取不到就退回同名组。
+#
+# 这行必须在任何 chown 之前定义：它原来定义在脚本后半段（切换产物之后），
+# 而前半段建暂存目录时已经在 chown 了 —— 脚本开头是 `set -u`，用到一个
+# 还没定义的变量就直接中断，整个升级失败。表现是日志里一句
+# 「APP_GROUP: unbound variable」，然后升级看起来毫无动静。
+APP_GROUP="${UTTERLOG_SERVICE_GROUP:-$(id -gn "$APP_USER" 2>/dev/null || echo "$APP_USER")}"
 BUN_BIN="${UTTERLOG_BUN_BIN:-$(command -v bun || true)}"
 REQUEST_FILE="${UTTERLOG_UPDATE_REQUEST_FILE:-$(env_value UTTERLOG_UPDATE_REQUEST_FILE "$ROOT/.runtime/update.request")}"
 # 升级日志不写发布目录：那里是代码，不是日志的归宿；写进去的话，
@@ -125,7 +132,14 @@ failed() {
   if [ "$SWITCHING" -eq 1 ]; then
     log "恢复上一版本 [$OLD_REV]"
     if systemd stop; then
-      git reset --keep "$OLD_REV" || rollback_ok=0
+      # 先试 --keep（不丢本地改动），失败再退到 --hard。
+      #
+      # --keep 有一道额外检查：凡是「当前提交」与「目标提交」之间有差异的文件，
+      # 工作树里的那份必须跟索引一致，否则它不敢动，直接报
+      # 「Entry ... not uptodate. Cannot merge.」。发布目录是受管目录，
+      # 里面的文件按 git 说的算就行 —— 回滚要是被这种记账问题卡住，
+      # 线上就停在「升级了一半、也没退回去」的状态，比回滚本身更糟。
+      git reset --keep "$OLD_REV" 2>/dev/null || git reset --hard "$OLD_REV" || rollback_ok=0
       for path in "${SWITCHED[@]}"; do
         if [ -e "$ROOT/$path" ] || [ -L "$ROOT/$path" ]; then
           run_as_app mkdir -p "$STAGE/$(dirname "$path")"
@@ -254,7 +268,7 @@ done
 #
 # .git 与 .env 除外：服务用户能写 .git 就等于能往 .git/hooks 里塞东西，
 # 下一次以 root 跑的 git 操作会把它当钩子执行。
-APP_GROUP="$(id -gn "$APP_USER" 2>/dev/null || echo "$APP_USER")"
+# （APP_GROUP 在脚本开头就定义好了 —— 见那处的说明。）
 find "$ROOT" -mindepth 1 -maxdepth 1 \
   ! -name '.git' ! -name '.env' \
   -exec chown -R "$APP_USER:$APP_GROUP" {} + 2>/dev/null || true

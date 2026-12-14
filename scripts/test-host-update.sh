@@ -86,8 +86,12 @@ exec "$UPDATE_TEST_CURL" "$@"
 EOF
 printf '%s\n' '#!/usr/bin/env bash' 'exec "$@"' > "$scratch/bin/sudo"
 if ! command -v flock >/dev/null 2>&1; then
-  # The single updater runs sequentially on macOS, where util-linux is absent.
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$scratch/bin/flock"
+  # flock(1) 只有 util-linux 有，macOS 上没有 —— 用等价替身（scripts/flock-standin.sh）。
+  #
+  # 这里不能用「什么都不做、直接退出 0」的假 flock：升级流程里跑着完整的测试套件，
+  # 而部署脚本的「第二个发布进程被挡在锁外」那条用例也在这套测试里 ——
+  # 一个假装永远拿得到锁的 flock 会让那条用例判成「锁没生效」。
+  cp "$project/scripts/flock-standin.sh" "$scratch/bin/flock"
 fi
 chmod +x "$scratch/bin/"*
 
