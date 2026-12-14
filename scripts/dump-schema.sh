@@ -40,6 +40,13 @@ echo "Dumping schema from $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME ..."
     | sed -E "s/(^|[^[:alnum:]_])${DB_PREFIX}/\1ul_/g" \
     | awk '
         /^\\/ || /^SET / || /^SELECT pg_catalog\.set_config\(/ { next }
+        # 清理语句一律不要：这份 schema.sql 是「全新安装」用的，装到空库上。
+        # 一旦带上 pg_dump 的「先 DROP 再 CREATE」，安装路径就会要求超级用户
+        # （pgvector 不是 trusted 扩展，删了就得超级用户才能重建），应用角色
+        # 降权这条路直接被堵死，备份恢复测试的「装到一半失败要原样回滚」也测不了。
+        /^DROP (INDEX|TABLE|SEQUENCE|EXTENSION|VIEW|MATERIALIZED VIEW|FUNCTION|TRIGGER|TYPE|AGGREGATE|CAST|DOMAIN|POLICY) / { next }
+        /^ALTER TABLE (IF EXISTS )?ONLY .* DROP CONSTRAINT / { next }
+        /^ALTER TABLE (IF EXISTS )?.* ALTER COLUMN .* DROP DEFAULT;$/ { next }
         !NF { blank++; next }
         { if (seen && blank) print ""; if (seen && blank > 1) print ""; print; blank = 0; seen = 1 }
       '

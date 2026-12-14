@@ -321,3 +321,35 @@ describe('登出请求显式带 Authorization 头', () => {
     }
   });
 });
+
+describe('全新安装用的 schema.sql 不带清理语句', () => {
+  /**
+   * schema.sql 是「装到空库上」用的安装脚本。它一旦带上 pg_dump 的
+   * 「先 DROP 再 CREATE」清理语句，安装路径就会要求超级用户：
+   * 删掉 pgvector 之后，普通角色没权重建（pgvector 不是 trusted 扩展），
+   * 应用角色降权这条路直接被堵死。
+   *
+   * 这份文件被重新生成过一次（把上游 v3.0.0 的纯 CREATE 版本换成了
+   * 带清理语句的版本），当时没人发现：安装权限悄悄变高了，
+   * 备份恢复测试也跟着一起失效。
+   */
+  const schema = readFileSync(join(REPO_ROOT, 'app/start/assets/schema.sql'), 'utf8');
+  const cleanup = schema
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) =>
+      /^DROP (INDEX|TABLE|SEQUENCE|EXTENSION|VIEW|MATERIALIZED VIEW|FUNCTION|TRIGGER|TYPE|AGGREGATE|CAST|DOMAIN|POLICY) /.test(line) ||
+      /^ALTER TABLE (IF EXISTS )?ONLY .* DROP CONSTRAINT /.test(line) ||
+      /^ALTER TABLE (IF EXISTS )?.* ALTER COLUMN .* DROP DEFAULT;$/.test(line),
+    );
+
+  test('没有 DROP / DROP CONSTRAINT / DROP DEFAULT 这类清理语句', () => {
+    expect(cleanup).toEqual([]);
+  });
+
+  test('表与索引照样建得出来', () => {
+    expect(schema).toMatch(/^CREATE TABLE public\.ul_users/m);
+    expect(schema).toMatch(/^CREATE TABLE public\.ul_posts/m);
+    expect(schema).toMatch(/^CREATE INDEX idx_access_browser/m);
+  });
+});

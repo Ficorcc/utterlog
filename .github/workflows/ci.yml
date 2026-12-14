@@ -70,8 +70,9 @@ jobs:
           sudo pg_ctlcluster "${PG_MAJOR}" main start || sudo pg_ctlcluster "${PG_MAJOR}" main status
           sudo pg_isready -h 127.0.0.1 -p 5432
           psql --version
-          # 测试角色用普通权限（不是超级用户）：生产上应用连的库角色本来就没有
-          # 超级用户权限，备份恢复测试也会断言这一点（rolsuper 必须为 false）。
+          # 测试角色用普通权限（不是超级用户）：这是应用真正需要的权限级别。
+          # 前提是 schema.sql 里不能带 pg_dump 的「先 DROP 再 CREATE」清理语句 ——
+          # 带了的话，删除扩展就得超级用户（pgvector 不是 trusted 扩展）。
           sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
           create role utterlog_test with login password 'utterlog_test';
           create database utterlog_test owner utterlog_test;
