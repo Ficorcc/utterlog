@@ -249,11 +249,11 @@ acquire_lock
 "${SSH[@]}" "mkdir -p '${REMOTE_PATH}/app' '${REMOTE_PATH}/scripts' '${REMOTE_PATH}/deploy/systemd'"
 log "rsync 根依赖清单文件"
 # CHANGELOG.md 一起带上：服务器上那份以前不跟着更新，会一直落后于仓库。
-rsync -az -e "$RSYNC_SSH" package.json bun.lock bunfig.toml CHANGELOG.md "${USER}@${HOST}:${REMOTE_PATH}/"
-rsync -az -e "$RSYNC_SSH" scripts/update-bun.sh "${USER}@${HOST}:${REMOTE_PATH}/scripts/"
+rsync -az --no-owner --no-group -e "$RSYNC_SSH" package.json bun.lock bunfig.toml CHANGELOG.md "${USER}@${HOST}:${REMOTE_PATH}/"
+rsync -az --no-owner --no-group -e "$RSYNC_SSH" scripts/update-bun.sh "${USER}@${HOST}:${REMOTE_PATH}/scripts/"
 # systemd 单元模板也带上：后台「一键升级」靠 utterlog-update.path 监听升级请求
 # 文件，模板改了不在服务器上重渲染，单元就会和仓库对不上。
-rsync -az -e "$RSYNC_SSH" deploy/systemd/ "${USER}@${HOST}:${REMOTE_PATH}/deploy/systemd/"
+rsync -az --no-owner --no-group -e "$RSYNC_SSH" deploy/systemd/ "${USER}@${HOST}:${REMOTE_PATH}/deploy/systemd/"
 
 # workspace 成员的 package.json 也要在 install 之前就位。
 #
@@ -271,7 +271,7 @@ log "rsync workspace 成员的 package.json"
 for wsdir in app/*/; do
   [ -f "${wsdir}package.json" ] || continue
   "${SSH[@]}" "mkdir -p '${REMOTE_PATH}/${wsdir}'"
-  rsync -az -e "$RSYNC_SSH" "${wsdir}package.json" "${USER}@${HOST}:${REMOTE_PATH}/${wsdir}"
+  rsync -az --no-owner --no-group -e "$RSYNC_SSH" "${wsdir}package.json" "${USER}@${HOST}:${REMOTE_PATH}/${wsdir}"
 done
 
 log "服务器: bun install --frozen-lockfile（此时线上仍是旧版本，服务正常）"
@@ -311,7 +311,7 @@ find .rollback -maxdepth 1 -name 'app-failed-*' -mtime +3 -exec rm -rf -- {} + 2
 EOF
 
 log "rsync app/（含 dist，排除 node_modules）"
-rsync -az --delete -e "$RSYNC_SSH" --exclude node_modules --exclude .DS_Store \
+rsync -az --no-owner --no-group --delete -e "$RSYNC_SSH" --exclude node_modules --exclude .DS_Store \
   --filter='protect /start/dist/client/assets/**' \
   --filter='protect /admin/dist/client/assets/**' \
   app/ "${USER}@${HOST}:${REMOTE_PATH}/app/"
@@ -341,7 +341,7 @@ if [ -n "${DEPLOY_COMMIT}" ]; then
   if git fetch --quiet origin "${DEPLOY_BRANCH}" 2>/dev/null; then
     if git cat-file -e "${DEPLOY_COMMIT}^{commit}" 2>/dev/null; then
       git reset --hard "${DEPLOY_COMMIT}" >/dev/null
-      echo "git 账本已对齐 \${DEPLOY_COMMIT}"
+      echo "git 账本已对齐 ${DEPLOY_COMMIT}"
     else
       echo "远端还没有这个提交（先推送再部署），账本保持原样"
     fi
