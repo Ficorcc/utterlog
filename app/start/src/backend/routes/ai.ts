@@ -939,7 +939,9 @@ async function generateQwenMultimodalImage(provider: Record<string, unknown>, pr
     body: JSON.stringify({
       model: provider.model || '',
       input: { messages: [{ role: 'user', content: [{ text: prompt }] }] },
-      parameters: { size: size.replace('x', '*'), n: 1 },
+      // 百炼默认会给生成图打「AI 生成」水印，封面图不要那玩意儿；
+      // prompt_extend 让模型自己把提示词展开，画面更完整。
+      parameters: { size: size.replace('x', '*'), n: 1, watermark: false, prompt_extend: true },
     }),
     signal: AbortSignal.timeout(Math.max(120, Number(provider.timeout || 120)) * 1000),
   });
@@ -1002,7 +1004,7 @@ async function persistAiImage(bytes: Buffer, mimeType: string, provider: Record<
 
 async function callAiImage(prompt: string, userId: number, requestedSize = '') {
   const provider = await activeAiProvider('image');
-  if (!provider) throw new Error('未配置启用的图片 AI 提供商');
+  if (!provider) throw new Error('未配置启用的图片 AI 提供商（后台 → AI 设置 → 提供商，添加一个类型=「图片」的提供商）');
   const endpoint = String(provider.endpoint || '');
   const size = /^[1-9]\d{2,4}x[1-9]\d{2,4}$/.test(requestedSize)
     ? requestedSize
