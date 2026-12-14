@@ -1,5 +1,7 @@
 import { table } from '../config';
 import { sql } from '../db/client';
+import { optionValue } from '../db/options';
+import { postPath } from './posts';
 
 // A published, non-article post gives the guestbook its own comment thread.
 // Its type keeps it out of post archives, feeds, search and article counts,
@@ -50,10 +52,40 @@ export async function guestbookThread() {
   });
 }
 
-export function commentPagePath(post: { type?: string | null; slug?: string | null } | null, postId: number, commentId: number) {
-  const path = post?.type === 'guestbook'
-    ? '/guestbook'
-    : `/posts/${encodeURIComponent(post?.slug || String(postId))}`;
+/**
+ * 评论所在的文章链接。
+ *
+ * 走后台的「固定链接结构」（默认 /posts/%postname%，本站是 /archives/%display_id%），
+ * 与前台 buildPermalink、后端 postPath 同一套 token 约定 —— 早先这里写死
+ * `/posts/${slug}`，中文标题的老数据 slug 存的是百分号编码（情绪 → %e6%83%85%e7%bb%aa），
+ * 拼出来的链接直接 404，回复通知邮件里的「查看回复」点开就是死链。
+ */
+export async function commentPagePath(
+  post: {
+    type?: string | null;
+    slug?: string | null;
+    id?: number;
+    display_id?: number | null;
+    published_at?: string | number | null;
+    created_at?: string | number | null;
+    category_slug?: string | null;
+  } | null,
+  postId: number,
+  commentId: number,
+) {
+  if (post?.type === 'guestbook') return `/guestbook#comment-${commentId}`;
+  const [structure, timeZone] = await Promise.all([
+    optionValue('permalink_structure', '/posts/%postname%'),
+    optionValue('site_timezone', 'Asia/Shanghai'),
+  ]);
+  const path = postPath({
+    id: post?.id ?? postId,
+    slug: post?.slug,
+    display_id: post?.display_id,
+    published_at: post?.published_at,
+    created_at: post?.created_at,
+    category_slug: post?.category_slug,
+  }, structure, timeZone);
   return `${path}#comment-${commentId}`;
 }
 

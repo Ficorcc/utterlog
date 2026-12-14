@@ -128,10 +128,18 @@ async function publishTelegramCommentReply(commentId: number, content: string) {
 
   const recipient = String(parent.author_email || '').trim().toLowerCase();
   if (recipient && parent.role !== 'admin' && recipient !== String(admin?.email || '').trim().toLowerCase() && !(await isCommentReplyOptedOut(recipient))) {
-    const post = await one<{ title: string; slug: string | null; type: string }>(`select title, slug, type from ${table('posts')} where id = $1`, [parent.post_id]).catch(() => null);
+    const post = await one<{
+      id: number; title: string; slug: string | null; type: string;
+      display_id: number | null; published_at: string | null; created_at: number | null; category_slug: string;
+    }>(
+      `select p.id, p.title, p.slug, p.type, p.display_id, p.published_at, p.created_at,
+              coalesce((select m.slug from ${table('relationships')} r join ${table('metas')} m on m.id = r.meta_id
+     where r.post_id = p.id and m.type = 'category' order by m.id asc limit 1), '') as category_slug
+       from ${table('posts')} p where p.id = $1`, [parent.post_id],
+    ).catch(() => null);
     const siteTitle = await optionValue('site_title', 'Utterlog');
     const siteUrl = (await optionValue('site_url', config.appUrl)).replace(/\/+$/, '');
-    const postUrl = `${siteUrl}${commentPagePath(post, parent.post_id, Number(inserted?.id || 0))}`;
+    const postUrl = `${siteUrl}${await commentPagePath(post, parent.post_id, Number(inserted?.id || 0))}`;
     const unsubscribe = await commentReplyUnsubscribeUrl(siteUrl, recipient);
     const site = await emailSite();
     await sendConfiguredEmail(

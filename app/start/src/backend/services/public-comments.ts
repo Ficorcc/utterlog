@@ -143,8 +143,14 @@ export async function createPublicComment(input: unknown, request: PublicComment
     throw new PublicWriteError(400, 'BAD_REQUEST', '请填写邮箱');
   }
   const postId = Number.parseInt(String(body.post_id || body.postId || ''), 10) || 0;
-  const post = await one<{ id: number; title: string; slug: string | null; type: string; allow_comment: boolean | null }>(
-    `select id, title, slug, type, allow_comment from ${table('posts')} where id = $1 and status = 'publish' limit 1`,
+  const post = await one<{
+    id: number; title: string; slug: string | null; type: string; allow_comment: boolean | null;
+    display_id: number | null; published_at: string | null; created_at: number | null; category_slug: string;
+  }>(
+    `select p.id, p.title, p.slug, p.type, p.allow_comment, p.display_id, p.published_at, p.created_at,
+            coalesce((select m.slug from ${table('relationships')} r join ${table('metas')} m on m.id = r.meta_id
+     where r.post_id = p.id and m.type = 'category' order by m.id asc limit 1), '') as category_slug
+     from ${table('posts')} p where p.id = $1 and p.status = 'publish' limit 1`,
     [postId],
   );
   if (!post) throw new PublicWriteError(404, 'NOT_FOUND', '文章');
@@ -306,7 +312,7 @@ export async function createPublicComment(input: unknown, request: PublicComment
           postedAt: now,
           approveUrl,
           spamUrl,
-          postUrl: `${siteUrl}${commentPagePath(post, postId, id)}`,
+          postUrl: `${siteUrl}${await commentPagePath(post, postId, id)}`,
           manageUrl: `${siteUrl}/admin/comments`,
         }),
       ).catch(() => {});
