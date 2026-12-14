@@ -15,6 +15,7 @@
 #     bash scripts/deploy-utterlog-bun.sh                # 构建+部署
 #     bash scripts/deploy-utterlog-bun.sh --skip-tests   # 跳过 server tests
 #     bash scripts/deploy-utterlog-bun.sh --no-build     # 只 rsync+重启（复用已有 dist）
+#                                                      # 仅限「源码没动」时用；源码改过会被构建戳拦下
 #     bash scripts/deploy-utterlog-bun.sh --dry-run      # 只做本地校验
 #
 #   环境变量（必填 / 可覆盖）：
@@ -157,7 +158,42 @@ acquire_lock() {
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 log "部署目标: ${USER}@${HOST}:${REMOTE_PATH}  服务: ${SERVICE}"
 
-# ---- 1. 本地构建（纯 JS dist，可跨平台传输；backend 直接跑 TS 源码不需构建）----
+# ---- 1. 本地构建 ----
+#
+# **dist 不是可选产物，它就是线上的请求处理入口。**
+# TanStack Start 的路由 loader、src/server/public-pages.ts、src/backend/services/*
+# 全被打进 app/start/dist/server/server.js；服务器上 `bun run src/backend/index.ts`
+# 只是入口壳（它 import 的是 dist 里的 server.js，见 src/backend/paths.ts 的
+# startServerEntry），真正处理 HTTP 的是那份编译产物。
+#
+# 所以「改了 src 却没重建 dist」= 改动根本没上线，而且**从服务器上看不出来**：
+# 磁盘上的源码是新的、进程是新的、只有输出还是旧的 —— 排查时极容易误判成
+# 「代码写错了」。2026-12-14 就这么把「朋友圈摘要剥 HTML」漏在门外：
+# 那次部署带了 --no-build，复用了上一个 commit 的旧 bundle。
+#
+# 下面给 dist 打一个构建戳：构建时记下参与打包的源码指纹，--no-build 时对不上
+# 就直接报错 —— 不让旧 bundle 再上一次线。
+STAMP_FILE="app/start/dist/.build-stamp"
+
+bundle_fingerprint() {
+  local dirs=()
+  for d in app/start/src app/admin/src; do
+    [ -d "$d" ] && dirs+=("$d")
+  done
+  [ "${#dirs[@]}" -gt 0 ] || { echo ""; return 0; }
+  # app/start/src/web/public 是 sync:themes 的产物（prebuild 每次都会重新生成
+  # 它），算进指纹会让每次构建的指纹都不同 —— 所以排除掉。
+  find "${dirs[@]}" -type f \
+    \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' \
+       -o -name '*.css' -o -name '*.json' -o -name '*.mjs' \) \
+    -not -path '*/node_modules/*' \
+    -not -path 'app/start/src/web/public/*' \
+    -exec shasum {} + \
+  | LC_ALL=C sort \
+  | shasum \
+  | cut -d ' ' -f 1
+}
+
 if [ "$BUILD" -eq 1 ]; then
   log "本地: bun install --frozen-lockfile"; bun install --frozen-lockfile
   log "本地: 类型检查";                      bun run check
@@ -165,8 +201,20 @@ if [ "$BUILD" -eq 1 ]; then
   if [ "$SKIP_TESTS" -eq 0 ]; then
     log "本地: 服务端测试"; bun run test:server
   else warn "跳过 server tests（--skip-tests）"; fi
+  # 指纹在构建**之后**算：prebuild 的 sync:themes 会改 src/web/public。
+  fingerprint="$(bundle_fingerprint)"
+  [ -n "$fingerprint" ] || err "算不出源码指纹，拒绝部署"
+  printf '%s\n' "$fingerprint" > "$STAMP_FILE"
+  ok "已写入 dist 构建戳 ${fingerprint:0:12}"
 else
   warn "跳过本地构建（--no-build），复用现有 dist"
+  [ -f "$STAMP_FILE" ] || err "现有 dist 没有构建戳，无法确认它与当前源码一致：去掉 --no-build 完整构建一次"
+  stamped="$(cat "$STAMP_FILE" 2>/dev/null || true)"
+  fingerprint="$(bundle_fingerprint)"
+  if [ "$stamped" != "$fingerprint" ]; then
+    err "源码在上次构建之后改过（指纹 ${stamped:0:12} → ${fingerprint:0:12}）。--no-build 会把旧 bundle 一起发上去，改动不会生效：去掉 --no-build 重新构建"
+  fi
+  ok "dist 构建戳与当前源码一致（${fingerprint:0:12}）"
 fi
 [ -f app/admin/dist/client/index.html ] || err "缺少 app/admin/dist（先构建，别带 --no-build）"
 [ -d app/start/dist ]                   || err "缺少 app/start/dist（先构建）"
