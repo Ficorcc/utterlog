@@ -118,6 +118,8 @@ make logs
 
 后台“一键升级”通过 `utterlog-update.path` 触发同一个脚本。脚本先在独立目录构建，再切换源码和产物，并检查数据库、运行提交、首页和后台。失败时回退应用源码和产物。升级前请备份数据库，数据库主版本迁移和已提交的 schema 迁移需按各自的备份恢复流程处理。
 
+升级结果是机器可读的：`cat /opt/utterlog/.runtime/last-update.result` 给出 `updated`（已升级）、`up_to_date`（版本没变，没重建也没重启）、`rolled_back`（健康检查没通过，已退回上一版）、`rollback_failed`（回退也没成功，需要人工介入）或 `failed`。日志在 `/var/log/utterlog/upgrade.log`（目录不可写时退回 `/opt/utterlog/.runtime/upgrade.log`）。只想确认链路通不通，可以触发一次「版本没变」的升级：写入请求文件 `/opt/utterlog/.runtime/update.request`，systemd 的 `utterlog-update.path` 会拉起同一个脚本。
+
 如果旧 systemd 实例还没有 `scripts/check-host.sh`，第一次使用新版升级器时执行 `curl -fsSL https://github.com/utterlog/utterlog/releases/latest/download/update-bun.sh | sudo UTTERLOG_INSTALL_DIR=/opt/utterlog bash`。已有 PostgreSQL 18 实例先完成数据库迁移。
 
 ## 故障排查

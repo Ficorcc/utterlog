@@ -125,9 +125,16 @@ let skipped = 0;
  * 几十毫秒，不值得为了省时间降质量。
  */
 function writeCompressedVariants(css, dest) {
+  const gzip = gzipSync(Buffer.from(css, 'utf8'), { level: 9 });
+  // gzip 头第 10 个字节是「操作系统」：macOS 写 0x13、Linux 写 0x03。
+  // 内容一样、只有这一个字节不同，但 git 看二进制文件就是「变了」——
+  // 于是同一份 CSS 在开发机和服务器上各生成一次，工作树就永远脏着：
+  // 服务器上的 git 账本对不上 HEAD，升级脚本每跑一次都先 reset 一遍工作树。
+  // 这里把这一字节固定成 255（未知），两边生成的字节就完全一致了。
+  gzip[9] = 255;
   const variants = [
     { suffix: '.br', bytes: brotliCompressSync(Buffer.from(css, 'utf8'), { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }) },
-    { suffix: '.gz', bytes: gzipSync(Buffer.from(css, 'utf8'), { level: 9 }) },
+    { suffix: '.gz', bytes: gzip },
   ];
   for (const variant of variants) {
     const target = dest + variant.suffix;
