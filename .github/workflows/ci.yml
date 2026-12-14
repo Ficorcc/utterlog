@@ -76,10 +76,12 @@ jobs:
           # 的安装脚本，pgvector 由管理员预装，应用角色全程不需要超级用户 ——
           # 备份恢复测试也会断言这一点（rolsuper 必须是 false）。
           #
-          # utterlog_upgrade（超级用户）：上一版的安装路径。v1.6.0 那份 schema.sql
-          # 带 pg_dump 的清理语句，会删掉 pgvector 再重建 —— pgvector 不是 trusted
-          # 扩展，只有超级用户能重建。升级测试要装的正是那一版，所以这个角色必须
-          # 是超级用户。
+          # utterlog_upgrade（超级用户）：升级测试的安装路径。升级测试装的
+          # 「上一版」默认是上一个提交（生产发布目录里放的就是它），那份
+          # schema.sql 同样是纯 CREATE，普通权限就够用；这里保留超级用户，
+          # 是为了还能用旧 tag 覆盖 UTTERLOG_TEST_LEGACY_REF —— 旧版本的
+          # schema.sql 带 pg_dump 的清理语句，会删掉 pgvector 再重建，
+          # 而 pgvector 不是 trusted 扩展，只有超级用户能重建。
           sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
           create role utterlog_test with login password 'utterlog_test';
           create role utterlog_upgrade with login password 'utterlog_upgrade' superuser;

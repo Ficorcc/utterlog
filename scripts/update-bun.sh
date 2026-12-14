@@ -65,6 +65,14 @@ fi
 
 exec 9>"$LOCK_FILE"
 flock -n 9 || { printf 'Another Utterlog update is already running.\n' >&2; exit 1; }
+# 退出时主动解锁。
+#
+# 锁本来是靠「持有 fd 的进程退出、fd 自动关闭」释放的，但脚本退出前还会
+# 拉起后台进程（systemd 起的站点、以及测试里替身 systemctl 起的服务进程），
+# 它们继承了这个 fd —— 同一个打开的文件描述被父子进程共用，锁就一直被
+# 占着。紧接着的下一次升级会被自己的残留锁挡住，报
+# 「Another Utterlog update is already running.」。
+trap 'flock -u 9 2>/dev/null || true' EXIT
 rm -f "$REQUEST_FILE"
 
 exec > >(tee -a "$LOG_FILE") 2>&1

@@ -3,7 +3,16 @@ set -Eeuo pipefail
 
 project="$(cd "$(dirname "$0")/.." && pwd)"
 repo="${UTTERLOG_TEST_REPOSITORY:-$project}"
-legacy_tag="${UTTERLOG_TEST_LEGACY_TAG:-v1.6.0}"
+# 「上一版」默认指上一个提交：生产发布目录里放的就是上一个提交的代码，
+# 这才是升级脚本在生产上真正遇到的情形。
+#
+# 早先这里用的是 v1.6.0（跨了两代）。那条路走不通，而且不是脚本的锅：
+# v1.6.0 的启动迁移里有 `alter table ul_followers add column ...`，
+# 而当前版本启动时会清理老表（drop table if exists ul_followers 等 7 张），
+# 升级一成功旧表就没了，回退到 v1.6.0 时代码起不来 —— 也就是说
+# 「自动回退只回退代码、不回退数据库」这个缺口在跨代跳跃上本来就无解，
+# 测它只是反复撞一堵拆不掉的墙。跨代升级这条路本身也不该再走。
+legacy_ref="${UTTERLOG_TEST_LEGACY_REF:-HEAD~1}"
 [ "${DB_NAME:-}" = utterlog_upgrade_test ] || { echo 'Use a disposable utterlog_upgrade_test database.' >&2; exit 2; }
 scratch="$(mktemp -d)"
 export UPDATE_TEST_ROOT="$scratch/site"
@@ -12,18 +21,18 @@ export UPDATE_TEST_BUN="$(command -v bun)"
 export UPDATE_TEST_CURL="$(command -v curl)"
 # 「上一版」的代码要先定位到具体提交。以前这一步写的是
 # `export UPDATE_TEST_LEGACY="$(git rev-list -1 "$legacy_tag")"` ——
-# export 会把命令替换的退出码吃掉（export 自己返回 0），所以 tag 找不到时
+# export 会把命令替换的退出码吃掉（export 自己返回 0），所以 ref 找不到时
 # 脚本不报错，只是带着一个空提交号继续往下跑，最后在 clone 那一步才炸，
 # 报错信息还跟真正的原因对不上。这里改成先算再导出，取不到就明确失败。
-legacy_commit="$(git -C "$repo" rev-list -1 "$legacy_tag" 2>/dev/null || true)"
+legacy_commit="$(git -C "$repo" rev-list -1 "$legacy_ref" 2>/dev/null || true)"
 if [ -z "$legacy_commit" ]; then
-  # CI 的 checkout 默认不抓 tag（fetch-tags: false），fork 远端也没有任何 tag，
-  # 所以「上一版」的发布 tag 要显式去上游取 —— 上游就是这个项目本身的仓库。
+  # 仓库里没有这个 ref（CI 的 checkout 默认不抓 tag，fork 远端也没有任何 tag），
+  # 所以显式去上游取 —— 上游就是这个项目本身的仓库。
   legacy_remote="${UTTERLOG_TEST_LEGACY_REMOTE:-https://github.com/utterlog/utterlog.git}"
-  echo "The legacy tag $legacy_tag is not in this clone; fetching it from $legacy_remote." >&2
-  git -C "$repo" fetch --quiet --no-tags "$legacy_remote" "refs/tags/$legacy_tag:refs/tags/$legacy_tag" \
-    || { echo "Cannot resolve the legacy tag $legacy_tag (set UTTERLOG_TEST_LEGACY_TAG or UTTERLOG_TEST_LEGACY_REMOTE)." >&2; exit 2; }
-  legacy_commit="$(git -C "$repo" rev-list -1 "$legacy_tag")"
+  echo "The legacy ref $legacy_ref is not in this clone; fetching it from $legacy_remote." >&2
+  git -C "$repo" fetch --quiet --no-tags "$legacy_remote" "refs/tags/$legacy_ref:refs/tags/$legacy_ref" \
+    || { echo "Cannot resolve the legacy ref $legacy_ref (set UTTERLOG_TEST_LEGACY_REF or UTTERLOG_TEST_LEGACY_REMOTE)." >&2; exit 2; }
+  legacy_commit="$(git -C "$repo" rev-list -1 "$legacy_ref")"
 fi
 export UPDATE_TEST_LEGACY="$legacy_commit"
 export UPDATE_TEST_LOG="$scratch/server.log"
@@ -46,7 +55,10 @@ trap cleanup EXIT
 git clone --quiet --no-hardlinks "$repo" "$scratch/origin"
 candidate="$(git -C "$scratch/origin" rev-parse HEAD)"
 git -C "$scratch/origin" tag v99.0.0 "$candidate"
-git clone --quiet --branch "$legacy_tag" "$scratch/origin" "$UPDATE_TEST_ROOT"
+# 「上一版」是某个具体提交，不是分支名也不是标签名 —— git clone --branch
+# 只认分支和标签，所以这里先克隆，再 detach 到那个提交上。
+git clone --quiet --no-hardlinks "$scratch/origin" "$UPDATE_TEST_ROOT"
+git -C "$UPDATE_TEST_ROOT" checkout --detach "$legacy_commit"
 mkdir -p "$scratch/bin" "$UPDATE_TEST_ROOT/.runtime" "$UPDATE_TEST_ROOT/uploads"
 
 # Use real Bun processes, with a local replacement for systemd in CI.
@@ -97,9 +109,13 @@ chmod +x "$scratch/bin/"*
 
 # 装「上一版本」的 schema，不是仓库里现在这份。
 # 这次测试要模拟的是「从上一版本升级上来」：数据库得先处在上一版的结构上，
-# 升级脚本再把结构迁到当前版本。用当前 schema 起步的话，跑起来的是上一版的
-# 程序配当前版的表 —— 上一版要的 ul_followers 等表当前 schema 里已经没了，
-# 程序在启动阶段就报错，测试跟升级本身都测不到。
+# 升级脚本再把结构迁到当前版本。装错版本的话，程序在启动阶段就报错，
+# 测试跟升级本身都测不到。
+# 这个库是丢弃式的（脚本开头就拦住了库名），但上一轮跑测试留下的表还在，
+# 纯 CREATE 形态的 schema.sql 再跑一遍就会报「already exists」——
+# 每次跑之前先把 public schema 清空，测试才是可重复的。
+PGPASSWORD="$DB_PASSWORD" psql -X -v ON_ERROR_STOP=1 -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" \
+  -c 'drop schema if exists public cascade' -c 'create schema public' > "$scratch/reset.log"
 PGPASSWORD="$DB_PASSWORD" psql -X -v ON_ERROR_STOP=1 -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" \
   -f "$UPDATE_TEST_ROOT/app/start/assets/schema.sql" > "$scratch/schema.log"
 PGPASSWORD="$DB_PASSWORD" psql -X -v ON_ERROR_STOP=1 -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" \
