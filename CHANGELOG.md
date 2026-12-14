@@ -82,6 +82,8 @@
 
 ### 优化
 
+- **「一键升级」的自检步骤写成文档了**：结果文件 `.runtime/last-update.result` 的五种取值（`updated` / `up_to_date` / `rolled_back` / `rollback_failed` / `failed`）、日志落在哪、怎么用一次「版本没变」的升级验证链路通不通 —— 这些原本只散在脚本注释里，现在写进了 AGENT.md（运维自检）与 INSTALL.md（用户看得懂的那份）。
+
 - **主题样式表预压缩，230 KB 的 CSS 变成 34 KB**：主题样式表是裸文件由浏览器直接取的，不进打包器 —— 打包器的压缩完全不沾边，每次访问都要原样下载一遍。现在同步脚本在写 styles.css 的同时产出同名 `.br` 与 `.gz`，运行时那条路由本来就会按 `Accept-Encoding` 去取预压缩文件（`backend/static/response.ts` 的 `fileResponse` 早就是这个行为），缺的只是把这两个文件生成出来。实测山映 230,807 → 34,189 字节（-85%）、蔚蓝 134,005 → 26,182 字节（-80%），brotli 质量 11、gzip 质量 9。
 
 - **四季图与随机封面改用 AVIF**：四季图（山映 4 张，1672×941）补了 AVIF 版本（-37%~-42%，1,192,270 → 716,987 字节），404 页改用 `<picture>` 输出（AVIF 优先、WebP 兜底），并给图补上真实的 `width` / `height`。随机封面端点（`/api/v1/media/random-cover`，落在首页）以前只发 WebP（165,726 字节），同目录的 AVIF 只有 90,890 字节（-45%）—— 现在按请求的 `Accept` 头协商，支持 AVIF 的浏览器拿更小的那份，其余自动落回 WebP。

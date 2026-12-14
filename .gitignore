@@ -36,6 +36,8 @@ dist/
 build/
 out/
 /.runtime/
+# 部署脚本在安装目录里留的回滚点快照（.rollback/app-prev-*）
+/.rollback/
 
 # Uploads (user data)
 uploads/
