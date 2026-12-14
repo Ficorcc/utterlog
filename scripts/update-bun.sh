@@ -46,6 +46,13 @@ LOG_FILE="${UTTERLOG_UPDATE_LOG:-/var/log/utterlog/upgrade.log}"
 # 日志是给人看的，文案一改就断；这个文件给脚本和测试读，
 # 断言它而不是断言日志里的某句话。
 RESULT_FILE="${UTTERLOG_UPDATE_RESULT_FILE:-$ROOT/.runtime/last-update.result}"
+# 发布流程写下的提交号文件：应用启动时读它，就知道自己跑的是哪个提交。
+#
+# 应用不再自己去跑 git rev-parse —— 生产上的 .git 归 root:root，服务用户
+# 读不了 git（git 会报 dubious ownership），提交号会一直是空串，
+# 而健康检查正是拿这个字段跟目标提交比对（详见
+# app/start/src/backend/release-commit.ts）。
+RELEASE_COMMIT_FILE="${UTTERLOG_RELEASE_COMMIT_FILE:-$ROOT/.runtime/release.commit}"
 LOCK_FILE="${UTTERLOG_UPDATE_LOCK:-$ROOT/.runtime/update.lock}"
 
 case "$SERVICE" in (*[!a-zA-Z0-9_.@-]*|'') printf 'Invalid systemd service name: %s\n' "$SERVICE" >&2; exit 1 ;; esac
@@ -95,6 +102,40 @@ write_result() {
 
 app_home() {
   getent passwd "$APP_USER" 2>/dev/null | cut -d: -f6
+}
+
+# 写下「运行中的代码对应哪个提交」。应用启动时读这个文件，
+# 升级脚本的健康检查再拿它跟目标提交比对 —— 两边对不上就是没换成新版本。
+#
+# 先写临时文件再改名：应用可能正在读它，半截内容会读出一个错提交号。
+write_release_commit() {
+  local rev="$1" tmp="" dir=""
+  [ -n "$rev" ] || return 0
+  dir="$(dirname "$RELEASE_COMMIT_FILE")"
+  mkdir -p "$dir" 2>/dev/null || true
+  tmp="$(mktemp "${RELEASE_COMMIT_FILE}.XXXXXX" 2>/dev/null || true)"
+  if [ -n "$tmp" ] && printf '%s\n' "$rev" > "$tmp" 2>/dev/null; then
+    mv -f "$tmp" "$RELEASE_COMMIT_FILE" 2>/dev/null || rm -f "$tmp" 2>/dev/null || true
+    # 应用是以服务用户的身份读它：目录要能穿过、文件要能读。
+    chown "$APP_USER:$APP_GROUP" "$dir" 2>/dev/null || chmod 755 "$dir" 2>/dev/null || true
+    chmod 644 "$RELEASE_COMMIT_FILE" 2>/dev/null || true
+    chown "$APP_USER:$APP_GROUP" "$RELEASE_COMMIT_FILE" 2>/dev/null || true
+  else
+    rm -f "$tmp" 2>/dev/null || true
+  fi
+  return 0
+}
+
+# 只留最新一份上一版快照：每次升级都把整份产物（node_modules 加 dist，
+# 几百 MB）存一份，回退过的那些留在盘上只会越堆越多。
+cleanup_previous_snapshots() {
+  local keep="${1:-}"
+  local old=""
+  for old in "$ROOT"/.runtime/previous.*; do
+    [ -d "$old" ] || continue
+    [ "$old" = "$keep" ] && continue
+    run_as_app rm -rf -- "$old" 2>/dev/null || true
+  done
 }
 
 run_as_app() {
@@ -148,6 +189,8 @@ failed() {
       # 里面的文件按 git 说的算就行 —— 回滚要是被这种记账问题卡住，
       # 线上就停在「升级了一半、也没退回去」的状态，比回滚本身更糟。
       git reset --keep "$OLD_REV" 2>/dev/null || git reset --hard "$OLD_REV" || rollback_ok=0
+      # 回退后的代码对应上一版提交：先把提交号改回去，服务起来才报得出它。
+      write_release_commit "$OLD_REV"
       for path in "${SWITCHED[@]}"; do
         if [ -e "$ROOT/$path" ] || [ -L "$ROOT/$path" ]; then
           run_as_app mkdir -p "$STAGE/$(dirname "$path")"
@@ -158,16 +201,26 @@ failed() {
         fi
       done
       systemd start || rollback_ok=0
-      for attempt in $(seq 1 "$ATTEMPTS"); do
-        if bash "$CHECK_HOST" "$HOST_URL" "$BUN_BIN"; then break; fi
-        if [ "$attempt" -eq "$ATTEMPTS" ]; then rollback_ok=0; else sleep 2; fi
-      done
+      # 回退的校验分两层：先按提交号验（证明跑的是上一版），验不上再退回
+      # 只验「站点是不是恢复了」。
+      #
+      # 之所以要有第二层：健康接口整个坏掉的时候，不能因为它就判「回退未完成」——
+      # 线上明明已经回到上一版、站点也起来了，却报一个让人以为要手工救场的结论，
+      # 比真实情况更糟。
+      if ! bash "$CHECK_HOST" "$HOST_URL" "$BUN_BIN" "$OLD_REV"; then
+        log '提交号没验上，退回只验站点是否恢复'
+        for attempt in $(seq 1 "$ATTEMPTS"); do
+          if bash "$CHECK_HOST" "$HOST_URL" "$BUN_BIN"; then break; fi
+          if [ "$attempt" -eq "$ATTEMPTS" ]; then rollback_ok=0; else sleep 2; fi
+        done
+      fi
     else
       rollback_ok=0
     fi
     if [ "$rollback_ok" -eq 1 ]; then
       log '上一版本已恢复'
       write_result rolled_back
+      cleanup_previous_snapshots "$PREVIOUS"
     else
       log "ERROR 自动回退未完成，上一版本产物保存在 $PREVIOUS"
       write_result rollback_failed
@@ -227,6 +280,9 @@ fi
 if [ "$NEW_REV" = "$OLD_REV" ]; then
   log "源码版本未变 [${OLD_REV:0:12}]，跳过构建与重启"
   trap - ERR INT TERM
+  # 提交号文件补齐：装完就没再重启过服务，文件里是旧的提交号时，
+  # 下一个读它的人（比如后台的版本显示）会拿到对不上的值。
+  write_release_commit "$OLD_REV"
   write_result up_to_date
   log '升级应用 [Utterlog] 成功 [TASK-END]'
   if [ "$RUNTIME_REQUEST" -eq 0 ]; then
@@ -281,6 +337,10 @@ find "$ROOT" -mindepth 1 -maxdepth 1 \
   ! -name '.git' ! -name '.env' \
   -exec chown -R "$APP_USER:$APP_GROUP" {} + 2>/dev/null || true
 
+# 告诉应用「你现在跑的是哪个提交」：健康检查要拿这个值跟目标提交比对，
+# 比对不上就一直判失败，最后每次升级都回退。
+write_release_commit "$NEW_REV"
+
 systemd start
 
 log "等待数据库、运行版本、首页和后台通过检查 [$HOST_URL]"
@@ -297,10 +357,8 @@ SWITCHING=0
 cleanup_stage
 trap - ERR INT TERM
 write_result updated
-# Keep the immediate previous version and discard older snapshots created here.
-for old in "$ROOT"/.runtime/previous.*; do
-  if [ "$old" != "$PREVIOUS" ] && [ -f "$old/commit" ]; then run_as_app rm -rf -- "$old"; fi
-done
+# 只留最近一份上一版快照，更早的那些删掉。
+cleanup_previous_snapshots "$PREVIOUS"
 log "当前源码 [$NEW_REV]"
 log '升级应用 [Utterlog] 成功 [TASK-END]'
 

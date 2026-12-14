@@ -155,14 +155,23 @@ touch .runtime/reject-health
 if bash "$project/scripts/update-bun.sh"; then echo 'Expected health check failure.' >&2; exit 1; fi
 [ "$(git rev-parse HEAD)" = "$UPDATE_TEST_LEGACY" ]
 bash "$project/scripts/check-host.sh" "$url" "$UPDATE_TEST_BUN"
+# 回退之后跑的要真是上一版：提交号得跟着回退回去。
+#
+# 健康检查要拿「运行中的代码对应哪个提交」跟目标提交比对，所以升级脚本
+# 得在换产物前后把这个值写对 —— 生产上的 .git 归 root:root，服务用户自己
+# 跑 git 读不到提交号，这条路靠的是 .runtime/release.commit。
+[ "$(cat .runtime/release.commit)" = "$UPDATE_TEST_LEGACY" ]
 # 断言机器可读的结果文件，而不是 grep 日志里的某句文案 ——
 # 日志文案一改测试就断，防线也跟着失效。
 [ "$(cat "$UPDATE_TEST_RESULT_FILE")" = 'result=rolled_back' ]
 [ -f "$UPDATE_TEST_UPGRADE_LOG" ]
 rm .runtime/reject-health
+# 健康接口恢复之后，回退出来的服务报的确实是上一版的提交号。
+bash "$project/scripts/check-host.sh" "$url" "$UPDATE_TEST_BUN" "$UPDATE_TEST_LEGACY"
 
 bash "$project/scripts/update-bun.sh"
 bash "$project/scripts/check-host.sh" "$url" "$UPDATE_TEST_BUN" "$candidate"
+[ "$(cat .runtime/release.commit)" = "$candidate" ]
 [ "$(git rev-parse HEAD)" = "$candidate" ]
 [ "$(cat uploads/sentinel.txt)" = 'original uploaded file' ]
 [ "$(cat "$UPDATE_TEST_RESULT_FILE")" = 'result=updated' ]

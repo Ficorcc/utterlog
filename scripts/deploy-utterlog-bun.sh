@@ -357,6 +357,16 @@ chown "\$app_user:\$app_group" package.json bun.lock bunfig.toml CHANGELOG.md 2>
 # 下一次以 root 跑的 git 操作会把它当钩子执行。
 chown -R root:root .git 2>/dev/null || true
 chown -R "\$app_user:\$app_group" app scripts deploy .runtime 2>/dev/null || true
+# 「这份代码对应哪个提交」写进 .runtime/release.commit，应用启动时读它。
+#
+# 应用自己跑 git rev-parse 在生产上读不到（.git 归 root:root，git 会报
+# dubious ownership），提交号就一直是空串 —— 而升级脚本的健康检查要拿这个
+# 值跟目标提交比对，比对不上就判失败，升级这条路等于不通。
+# 本地工作树是脏的（部署的不是任何一个提交）时写空串：宁可报「不知道」，
+# 也不报一个对不上的提交号。
+mkdir -p .runtime
+printf '%s\n' "${DEPLOY_COMMIT}" > .runtime/release.commit
+chmod 644 .runtime/release.commit
 run_app ${REMOTE_BUN} app/start/src/web/scripts/sync-theme-styles.mjs
 # 顺手清掉 macOS 留下的 .DS_Store：它在发布目录里跟业务无关，
 # 每次同步都可能被带回去（rsync 只排除了 app/ 里的那几个）。

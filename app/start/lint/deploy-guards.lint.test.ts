@@ -227,4 +227,18 @@ describe('发布与升级脚本', () => {
     expect(deploy).not.toContain('cp -a ".rollback/app-prev-');
     expect(deploy).toContain("name 'app-failed-*'");
   });
+
+  test('一键升级：换产物前后都要写下当前代码对应的提交号', () => {
+    expect(update).toContain('write_release_commit "$NEW_REV"');
+    expect(update).toContain('write_release_commit "$OLD_REV"');
+  });
+
+  test('应用不再靠运行时 git 拿提交号', () => {
+    // 生产上的 .git 归 root:root，服务用户自己跑 git 会被拒（dubious ownership），
+    // 提交号会一直是空串 —— 而升级脚本的健康检查正是拿这个值跟目标提交比对，
+    // 比对不上就一直判失败，升级必然回退。
+    const index = readFileSync(join(REPO_ROOT, 'app/start/src/backend/index.ts'), 'utf8');
+    expect(index).not.toContain("'git', 'rev-parse', 'HEAD'");
+    expect(index).toContain('resolveBuildCommit()');
+  });
 });

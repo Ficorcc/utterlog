@@ -120,6 +120,8 @@ make logs
 
 升级结果是机器可读的：`cat /opt/utterlog/.runtime/last-update.result` 给出 `updated`（已升级）、`up_to_date`（版本没变，没重建也没重启）、`rolled_back`（健康检查没通过，已退回上一版）、`rollback_failed`（回退也没成功，需要人工介入）或 `failed`。日志在 `/var/log/utterlog/upgrade.log`（目录不可写时退回 `/opt/utterlog/.runtime/upgrade.log`）。只想确认链路通不通，可以触发一次「版本没变」的升级：写入请求文件 `/opt/utterlog/.runtime/update.request`，systemd 的 `utterlog-update.path` 会拉起同一个脚本。
 
+运行中的代码对应哪个提交，记在 `/opt/utterlog/.runtime/release.commit`：升级脚本换产物前写新提交号、回退时改回旧提交号，部署脚本同步完源码后写本次部署的提交号。应用启动时读这个文件（不读 git —— 安装目录的 `.git` 归 root:root，服务用户自己跑 git 会被拒），`/api/v1/health` 的 `commit` 字段就是它。升级的健康检查正是拿这个字段跟目标提交比对，所以这个文件缺失或过期时升级会判失败并回退。
+
 如果旧 systemd 实例还没有 `scripts/check-host.sh`，第一次使用新版升级器时执行 `curl -fsSL https://github.com/utterlog/utterlog/releases/latest/download/update-bun.sh | sudo UTTERLOG_INSTALL_DIR=/opt/utterlog bash`。已有 PostgreSQL 18 实例先完成数据库迁移。
 
 ## 故障排查
