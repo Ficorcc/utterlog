@@ -417,13 +417,16 @@ path unit 调用同一脚本。
 `updated` / `up_to_date` / `rolled_back` / `rollback_failed` / `failed`；日志在
 `/var/log/utterlog/upgrade.log`（目录不可写时退回 `.runtime/upgrade.log`）。
 
-自检三步：
+自检四步：
 
 1. `systemctl is-active utterlog-update.path` —— 不 active 就是没在监听，按钮
    点了不会有反应；
 2. `touch .runtime/update.request`，然后看 `systemctl status utterlog-update.service`
    与 `cat .runtime/last-update.result`；
-3. 版本没变时结果是 `up_to_date` —— 不重建、不重启，这是最省事的一次连通性验证。
+3. 版本没变时结果是 `up_to_date` —— 不重建、不重启，这是最省事的一次连通性验证；
+4. 真升级之后确认「跑的就是新版本」：`curl -s http://127.0.0.1:9260/api/v1/health`
+   的 `data.commit` 要等于目标提交（服务器上的 `.runtime/release.commit` 也是它）——
+   结果写着 `updated` 只说明脚本走完了，提交号对得上才说明线上跑的是新代码。
 
 服务器上这套目录的 git 账本要跟部署的内容一致（HEAD 与工作树对得上）：升级脚本
 按 git 记账来快进和回退，账本不准就会算错起点。
