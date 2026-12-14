@@ -315,14 +315,47 @@ rsync -az --delete -e "$RSYNC_SSH" --exclude node_modules --exclude .DS_Store \
   --filter='protect /start/dist/client/assets/**' \
   --filter='protect /admin/dist/client/assets/**' \
   app/ "${USER}@${HOST}:${REMOTE_PATH}/app/"
+
+# ---- 服务器上的 git 账本也要跟上 ----
+#
+# 部署走的是 rsync 同步本地工作树，服务器上从不执行 git —— 于是它的 HEAD
+# 一直停在很早的提交，工作树却是新的。这份账本不准，服务器上的「一键升级」
+# 就会算错起点：那个脚本先把工作树还原到 HEAD 记着的提交，再快进到新版本 ——
+# 起点错了，中间那一步等于把线上代码退回旧版。
+#
+# 只有本地受跟踪的内容与 HEAD 一致时才同步：脏树没有对应的提交，同步过去
+# 只是把账本写成另一份假账。
+DEPLOY_COMMIT=""
+DEPLOY_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '')"
+if [ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] && [ -n "$DEPLOY_BRANCH" ]; then
+  DEPLOY_COMMIT="$(git rev-parse HEAD)"
+else
+  warn "本地受跟踪内容与 HEAD 不一致，服务器账本不同步（没有对应的提交）"
+fi
+
 "${SSH[@]}" bash -s <<EOF
 ${REMOTE_PRELUDE}
+# 账本对齐到这次部署的提交。远端还没推上去就跳过 —— 账本落后于工作树，
+# 总好过写成一份指向不存在的提交的假账。
+if [ -n "${DEPLOY_COMMIT}" ]; then
+  if git fetch --quiet origin "${DEPLOY_BRANCH}" 2>/dev/null; then
+    if git cat-file -e "${DEPLOY_COMMIT}^{commit}" 2>/dev/null; then
+      git reset --hard "${DEPLOY_COMMIT}" >/dev/null
+      echo "git 账本已对齐 \${DEPLOY_COMMIT}"
+    else
+      echo "远端还没有这个提交（先推送再部署），账本保持原样"
+    fi
+  else
+    echo "拉不到远端，账本保持原样"
+  fi
+fi
 # 属主整回来：一键升级那侧是 systemd 以 root 跑 git，git 改写工作树文件时
 # 会把文件变成 root:root，服务用户 utterlog 随即失去对 package.json /
 # bun.lock 的写权限 —— 而下一步的 bun install 正是以 utterlog 跑的。
 chown "\$app_user:\$app_group" package.json bun.lock bunfig.toml CHANGELOG.md 2>/dev/null || true
 # .git 不进 chown 列表：服务用户能写 .git 就等于能往 .git/hooks 里塞东西，
 # 下一次以 root 跑的 git 操作会把它当钩子执行。
+chown -R root:root .git 2>/dev/null || true
 chown -R "\$app_user:\$app_group" app scripts deploy .runtime 2>/dev/null || true
 run_app ${REMOTE_BUN} app/start/src/web/scripts/sync-theme-styles.mjs
 # 顺手清掉 macOS 留下的 .DS_Store：它在发布目录里跟业务无关，
