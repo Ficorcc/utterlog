@@ -196,6 +196,7 @@ import { Route as ApiV1CommentsIdApproveRouteImport } from './routes/api/v1/comm
 import { Route as ApiV1CommentsIdEditRouteImport } from './routes/api/v1/comments/$id/edit'
 import { Route as ApiV1CommentsIdLikeRouteImport } from './routes/api/v1/comments/$id/like'
 import { Route as ApiV1CommentsIdReplyRouteImport } from './routes/api/v1/comments/$id/reply'
+import { Route as ApiV1MomentCommentsIdReplyRouteImport } from './routes/api/v1/moment-comments/$id/reply'
 import { Route as ApiV1MomentsIdCommentsRouteImport } from './routes/api/v1/moments/$id/comments'
 import { Route as ApiV1MomentsIdLikeRouteImport } from './routes/api/v1/moments/$id/like'
 import { Route as ApiV1NotificationsIdReadRouteImport } from './routes/api/v1/notifications/$id/read'
@@ -1174,6 +1175,12 @@ const ApiV1CommentsIdReplyRoute = ApiV1CommentsIdReplyRouteImport.update({
   path: '/reply',
   getParentRoute: () => ApiV1CommentsIdRoute,
 } as any)
+const ApiV1MomentCommentsIdReplyRoute =
+  ApiV1MomentCommentsIdReplyRouteImport.update({
+    id: '/reply',
+    path: '/reply',
+    getParentRoute: () => ApiV1MomentCommentsIdRoute,
+  } as any)
 const ApiV1MomentsIdCommentsRoute = ApiV1MomentsIdCommentsRouteImport.update({
   id: '/comments',
   path: '/comments',
@@ -1430,7 +1437,7 @@ export interface FileRoutesByFullPath {
   '/api/v1/media/test-connection': typeof ApiV1MediaTestConnectionRoute
   '/api/v1/media/upload': typeof ApiV1MediaUploadRoute
   '/api/v1/media/upload-branding': typeof ApiV1MediaUploadBrandingRoute
-  '/api/v1/moment-comments/$id': typeof ApiV1MomentCommentsIdRoute
+  '/api/v1/moment-comments/$id': typeof ApiV1MomentCommentsIdRouteWithChildren
   '/api/v1/moments/$id': typeof ApiV1MomentsIdRouteWithChildren
   '/api/v1/moments/recent-tags': typeof ApiV1MomentsRecentTagsRoute
   '/api/v1/music/search': typeof ApiV1MusicSearchRoute
@@ -1498,6 +1505,7 @@ export interface FileRoutesByFullPath {
   '/api/v1/comments/$id/edit': typeof ApiV1CommentsIdEditRoute
   '/api/v1/comments/$id/like': typeof ApiV1CommentsIdLikeRoute
   '/api/v1/comments/$id/reply': typeof ApiV1CommentsIdReplyRoute
+  '/api/v1/moment-comments/$id/reply': typeof ApiV1MomentCommentsIdReplyRoute
   '/api/v1/moments/$id/comments': typeof ApiV1MomentsIdCommentsRoute
   '/api/v1/moments/$id/like': typeof ApiV1MomentsIdLikeRoute
   '/api/v1/notifications/$id/read': typeof ApiV1NotificationsIdReadRoute
@@ -1644,7 +1652,7 @@ export interface FileRoutesByTo {
   '/api/v1/media/test-connection': typeof ApiV1MediaTestConnectionRoute
   '/api/v1/media/upload': typeof ApiV1MediaUploadRoute
   '/api/v1/media/upload-branding': typeof ApiV1MediaUploadBrandingRoute
-  '/api/v1/moment-comments/$id': typeof ApiV1MomentCommentsIdRoute
+  '/api/v1/moment-comments/$id': typeof ApiV1MomentCommentsIdRouteWithChildren
   '/api/v1/moments/$id': typeof ApiV1MomentsIdRouteWithChildren
   '/api/v1/moments/recent-tags': typeof ApiV1MomentsRecentTagsRoute
   '/api/v1/music/search': typeof ApiV1MusicSearchRoute
@@ -1712,6 +1720,7 @@ export interface FileRoutesByTo {
   '/api/v1/comments/$id/edit': typeof ApiV1CommentsIdEditRoute
   '/api/v1/comments/$id/like': typeof ApiV1CommentsIdLikeRoute
   '/api/v1/comments/$id/reply': typeof ApiV1CommentsIdReplyRoute
+  '/api/v1/moment-comments/$id/reply': typeof ApiV1MomentCommentsIdReplyRoute
   '/api/v1/moments/$id/comments': typeof ApiV1MomentsIdCommentsRoute
   '/api/v1/moments/$id/like': typeof ApiV1MomentsIdLikeRoute
   '/api/v1/notifications/$id/read': typeof ApiV1NotificationsIdReadRoute
@@ -1859,7 +1868,7 @@ export interface FileRoutesById {
   '/api/v1/media/test-connection': typeof ApiV1MediaTestConnectionRoute
   '/api/v1/media/upload': typeof ApiV1MediaUploadRoute
   '/api/v1/media/upload-branding': typeof ApiV1MediaUploadBrandingRoute
-  '/api/v1/moment-comments/$id': typeof ApiV1MomentCommentsIdRoute
+  '/api/v1/moment-comments/$id': typeof ApiV1MomentCommentsIdRouteWithChildren
   '/api/v1/moments/$id': typeof ApiV1MomentsIdRouteWithChildren
   '/api/v1/moments/recent-tags': typeof ApiV1MomentsRecentTagsRoute
   '/api/v1/music/search': typeof ApiV1MusicSearchRoute
@@ -1927,6 +1936,7 @@ export interface FileRoutesById {
   '/api/v1/comments/$id/edit': typeof ApiV1CommentsIdEditRoute
   '/api/v1/comments/$id/like': typeof ApiV1CommentsIdLikeRoute
   '/api/v1/comments/$id/reply': typeof ApiV1CommentsIdReplyRoute
+  '/api/v1/moment-comments/$id/reply': typeof ApiV1MomentCommentsIdReplyRoute
   '/api/v1/moments/$id/comments': typeof ApiV1MomentsIdCommentsRoute
   '/api/v1/moments/$id/like': typeof ApiV1MomentsIdLikeRoute
   '/api/v1/notifications/$id/read': typeof ApiV1NotificationsIdReadRoute
@@ -2143,6 +2153,7 @@ export interface FileRouteTypes {
     | '/api/v1/comments/$id/edit'
     | '/api/v1/comments/$id/like'
     | '/api/v1/comments/$id/reply'
+    | '/api/v1/moment-comments/$id/reply'
     | '/api/v1/moments/$id/comments'
     | '/api/v1/moments/$id/like'
     | '/api/v1/notifications/$id/read'
@@ -2357,6 +2368,7 @@ export interface FileRouteTypes {
     | '/api/v1/comments/$id/edit'
     | '/api/v1/comments/$id/like'
     | '/api/v1/comments/$id/reply'
+    | '/api/v1/moment-comments/$id/reply'
     | '/api/v1/moments/$id/comments'
     | '/api/v1/moments/$id/like'
     | '/api/v1/notifications/$id/read'
@@ -2571,6 +2583,7 @@ export interface FileRouteTypes {
     | '/api/v1/comments/$id/edit'
     | '/api/v1/comments/$id/like'
     | '/api/v1/comments/$id/reply'
+    | '/api/v1/moment-comments/$id/reply'
     | '/api/v1/moments/$id/comments'
     | '/api/v1/moments/$id/like'
     | '/api/v1/notifications/$id/read'
@@ -4092,6 +4105,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1CommentsIdReplyRouteImport
       parentRoute: typeof ApiV1CommentsIdRoute
     }
+    '/api/v1/moment-comments/$id/reply': {
+      id: '/api/v1/moment-comments/$id/reply'
+      path: '/reply'
+      fullPath: '/api/v1/moment-comments/$id/reply'
+      preLoaderRoute: typeof ApiV1MomentCommentsIdReplyRouteImport
+      parentRoute: typeof ApiV1MomentCommentsIdRoute
+    }
     '/api/v1/moments/$id/comments': {
       id: '/api/v1/moments/$id/comments'
       path: '/comments'
@@ -4328,12 +4348,25 @@ const ApiV1CategoriesRouteWithChildren = ApiV1CategoriesRoute._addFileChildren(
   ApiV1CategoriesRouteChildren,
 )
 
+interface ApiV1MomentCommentsIdRouteChildren {
+  ApiV1MomentCommentsIdReplyRoute: typeof ApiV1MomentCommentsIdReplyRoute
+}
+
+const ApiV1MomentCommentsIdRouteChildren: ApiV1MomentCommentsIdRouteChildren = {
+  ApiV1MomentCommentsIdReplyRoute: ApiV1MomentCommentsIdReplyRoute,
+}
+
+const ApiV1MomentCommentsIdRouteWithChildren =
+  ApiV1MomentCommentsIdRoute._addFileChildren(
+    ApiV1MomentCommentsIdRouteChildren,
+  )
+
 interface ApiV1MomentCommentsRouteChildren {
-  ApiV1MomentCommentsIdRoute: typeof ApiV1MomentCommentsIdRoute
+  ApiV1MomentCommentsIdRoute: typeof ApiV1MomentCommentsIdRouteWithChildren
 }
 
 const ApiV1MomentCommentsRouteChildren: ApiV1MomentCommentsRouteChildren = {
-  ApiV1MomentCommentsIdRoute: ApiV1MomentCommentsIdRoute,
+  ApiV1MomentCommentsIdRoute: ApiV1MomentCommentsIdRouteWithChildren,
 }
 
 const ApiV1MomentCommentsRouteWithChildren =

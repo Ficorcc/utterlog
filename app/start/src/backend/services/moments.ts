@@ -1,6 +1,10 @@
-import { table } from '../config';
+import { config, table } from '../config';
 import { exec, many, nowUnix, one } from '../db/helpers';
 import { optionValue, saveOption } from '../db/options';
+import { sendConfiguredEmail } from '../email';
+import { commentReplyUnsubscribeUrl, isCommentReplyOptedOut } from '../email/comment-reply-unsubscribe';
+import { commentReplyEmail, emailSite } from '../email/templates';
+import { emailFingerprint, redactEmails } from '../log-redact';
 import { avatarCandidates } from './avatar';
 import { clearLikeGuard, likeGuardHit, markLikeGuard } from './public-write';
 
@@ -208,31 +212,88 @@ export async function createMomentComment(
   // 以前是「邮箱与站长一致即博主」，那是匿名接口：随便填一个站长邮箱就能给自己
   // 挂上博主徽标。现在只认路由那边验过管理员会话/令牌的结果。
   const isAdmin = options.isAdmin === true;
+  // 博主自己的回复直接放行。管理员身份是服务端验过的（见路由里的会话校验），
+  // 不是访客自己填的邮箱 —— 所以不存在「冒充博主」的问题。
+  // 不放行的话：站主要的评论要自己在后台点一次「通过」才见人，
+  // 前台的评论数也永远差自己那一条。
+  const status = isAdmin ? 'approved' : 'pending';
   const rows = await many<{ id: number }>(
     `insert into ${table('moment_comments')} (moment_id, author_name, author_email, author_url, content, visitor_id, created_at, is_admin, status)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, 'pending') returning id`,
-    [momentId, name, email, url, content, String(visitorId || '').slice(0, 64), nowUnix(), isAdmin],
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+    [momentId, name, email, url, content, String(visitorId || '').slice(0, 64), nowUnix(), isAdmin, status],
   );
-  // status 显式写成 pending：列的默认值是 approved，靠默认值等于「发出去就公开」。
-  return { id: rows[0]?.id || 0, is_admin: isAdmin, status: 'pending' };
+  // 访客的评论显式写成 pending：列的默认值是 approved，靠默认值等于「发出去就公开」。
+  return { id: rows[0]?.id || 0, is_admin: isAdmin, status };
 }
 
 // ── 说说评论 · 后台管理 ────────────────────────────────────
-export async function listMomentCommentsAdmin(params: { page?: number; perPage?: number; search?: string } = {}) {
+
+/**
+ * 说说评论的状态集合，与文章评论（services/comments.ts）保持一致：
+ * pending 待审核 / approved 已通过 / spam 垃圾 / trash 回收站。
+ *
+ * 前台的说说列表只取 approved，所以待审的评论在前台既不显示、
+ * 也不计入卡片上的评论数 —— 与文章评论的规矩一样。
+ */
+const allowedMomentCommentStatuses = new Set(['pending', 'approved', 'spam', 'trash']);
+const editableMomentCommentFields = new Set(['author_name', 'author_email', 'author_url', 'content', 'status']);
+
+function normalizeMomentCommentPatch(input: Record<string, unknown>) {
+  const patch: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input || {})) {
+    if (editableMomentCommentFields.has(key)) patch[key] = value;
+  }
+  if (patch.status !== undefined && !allowedMomentCommentStatuses.has(String(patch.status))) {
+    throw new MomentServiceError(400, '无效的评论状态');
+  }
+  if (patch.content !== undefined) {
+    const content = String(patch.content || '').trim();
+    if (!content) throw new MomentServiceError(400, '评论内容不能为空');
+    if (content.length > 1000) throw new MomentServiceError(400, '评论内容过长（最多 1000 字）');
+    patch.content = content;
+  }
+  if (patch.author_name !== undefined) {
+    const name = String(patch.author_name || '').trim();
+    if (!name) throw new MomentServiceError(400, '昵称不能为空');
+    if (name.length > 30) throw new MomentServiceError(400, '昵称过长');
+    patch.author_name = name;
+  }
+  if (patch.author_email !== undefined) {
+    const email = String(patch.author_email || '').trim();
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new MomentServiceError(400, '邮箱格式不正确');
+    patch.author_email = email;
+  }
+  if (patch.author_url !== undefined) {
+    const url = String(patch.author_url || '').trim();
+    if (url && !/^https?:\/\//i.test(url)) throw new MomentServiceError(400, '网址需以 http(s):// 开头');
+    patch.author_url = url;
+  }
+  return patch;
+}
+
+export async function listMomentCommentsAdmin(params: { page?: number; perPage?: number; search?: string; status?: string } = {}) {
   const page = Math.max(1, params.page || 1);
   const perPage = Math.min(100, Math.max(1, params.perPage || 20));
   const search = String(params.search || '').trim();
   const like = `%${search}%`;
-  const where = search
-    ? `where mc.author_name ilike $1 or mc.content ilike $1 or mc.author_email ilike $1`
-    : '';
-  const args = search ? [like] : [];
+  const status = String(params.status || '').trim();
+  const clauses: string[] = [];
+  const args: unknown[] = [];
+  if (search) {
+    args.push(like);
+    clauses.push(`(mc.author_name ilike $${args.length} or mc.content ilike $${args.length} or mc.author_email ilike $${args.length})`);
+  }
+  if (status && status !== 'all' && allowedMomentCommentStatuses.has(status)) {
+    args.push(status);
+    clauses.push(`mc.status = $${args.length}`);
+  }
+  const where = clauses.length > 0 ? `where ${clauses.join(' and ')}` : '';
   const total = await one<{ count: string }>(
     `select count(*)::text as count from ${table('moment_comments')} mc ${where}`,
     args,
   ).catch(() => null);
   const rows = await many(
-    `select mc.id, mc.author_name, mc.author_email, mc.author_url, mc.content,
+    `select mc.id, mc.author_name, mc.author_email, mc.author_url, mc.content, mc.status,
             mc.is_admin, mc.created_at,
             coalesce((
               select u.avatar from ${table('users')} u
@@ -257,6 +318,156 @@ export async function listMomentCommentsAdmin(params: { page?: number; perPage?:
     })),
     meta: { total: count, page, per_page: perPage, total_pages: Math.max(1, Math.ceil(count / perPage)) },
   };
+}
+
+/**
+ * 后台改一条说说评论：内容 / 昵称 / 邮箱 / 网址 / 状态。
+ *
+ * 表里没有 updated_at 列（说说评论是轻量表），所以只写被改的列。
+ */
+export async function updateMomentComment(id: number, input: Record<string, unknown>) {
+  if (!Number.isInteger(id) || id <= 0) throw new MomentServiceError(400, '无效的评论 ID');
+  const patch = normalizeMomentCommentPatch(input);
+  const entries = Object.entries(patch);
+  if (entries.length > 0) {
+    const sets = entries.map(([key], index) => `${key} = $${index + 1}`);
+    const values = entries.map(([, value]) => (value == null ? null : String(value)));
+    const rows = await many<{ id: number }>(
+      `update ${table('moment_comments')} set ${sets.join(', ')} where id = $${values.length + 1} returning id`,
+      [...values, id],
+    ).catch(() => []);
+    if (!rows[0]) throw new MomentServiceError(404, '评论不存在');
+  } else {
+    const exists = await one<{ id: number }>(
+      `select id from ${table('moment_comments')} where id = $1`, [id],
+    ).catch(() => null);
+    if (!exists) throw new MomentServiceError(404, '评论不存在');
+  }
+  return { id };
+}
+
+/**
+ * 后台「通过」一条说说评论。
+ *
+ * 通过后前台立刻可见：说说的评论数是实时数 approved 条数算出来的，
+ * 所以不需要像文章那样回写 posts.comment_count —— 那里是缓存字段，
+ * 说说这边是子查询实时算。
+ */
+export async function approveMomentComment(id: number) {
+  return updateMomentComment(id, { status: 'approved' });
+}
+
+/**
+ * 后台回复一条说说评论。
+ *
+ * 说说评论没有 parent_id（前台是轻量 @提及，不做嵌套），
+ * 所以回复就是「再插一条 is_admin=true 的评论」，内容以 @原昵称 开头，
+ * 与前台访客回复的写法一致。
+ */
+export async function replyToMomentComment(parentId: number, userId: number, input: unknown) {
+  if (!Number.isInteger(parentId) || parentId <= 0) throw new MomentServiceError(400, '无效的评论 ID');
+  if (!Number.isInteger(userId) || userId <= 0) throw new MomentServiceError(400, '无效的用户 ID');
+  const body = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const content = String(body.content || '').trim();
+  if (!content) throw new MomentServiceError(400, '回复内容不能为空');
+  if (content.length > 1000) throw new MomentServiceError(400, '回复内容过长（最多 1000 字）');
+
+  const parent = await one<{
+    moment_id: number; author_name: string; author_email: string | null;
+    content: string; created_at: number; is_admin: boolean;
+  }>(
+    `select moment_id, author_name, author_email, content, created_at, is_admin
+     from ${table('moment_comments')} where id = $1`,
+    [parentId],
+  );
+  if (!parent) throw new MomentServiceError(404, '评论不存在');
+
+  const admin = await one<{ email: string; username: string; nickname: string | null }>(
+    `select email, username, nickname from ${table('users')} where id = $1`,
+    [userId],
+  );
+  if (!admin) throw new MomentServiceError(400, '用户不存在');
+
+  const adminName = admin.nickname || admin.username || '博主';
+  const text = parent.author_name ? `@${parent.author_name} ${content}` : content;
+  const now = nowUnix();
+  // 博主自己的回复一律 approved：它就是前台要显示的那条。
+  const rows = await many<{ id: number }>(
+    `insert into ${table('moment_comments')} (moment_id, author_name, author_email, author_url, content, visitor_id, created_at, is_admin, status)
+     values ($1, $2, $3, '', $4, '', $5, true, 'approved') returning id`,
+    [parent.moment_id, adminName, admin.email || '', text, now],
+  );
+  const id = Number(rows[0]?.id || 0);
+  return {
+    id,
+    ...(await notifyMomentCommentReply({
+      parent,
+      replier: { name: adminName, email: admin.email || '' },
+      replyId: id,
+      content,
+      now,
+    })),
+  };
+}
+
+/**
+ * 说说评论的回复通知。回给后台，让管理员点完「回复」就知道对方收没收到
+ * —— 与文章评论的 notifyCommentReply 同一套语义（退订、收件人为空都照旧）。
+ */
+async function notifyMomentCommentReply(args: {
+  parent: { moment_id: number; author_name: string; author_email: string | null; content: string; created_at: number; is_admin: boolean };
+  replier: { name: string; email: string };
+  replyId: number;
+  content: string;
+  now: number;
+}): Promise<{ notified: boolean; notifyReason?: string; notifiedTo?: string }> {
+  const { parent, replier, replyId, content, now } = args;
+  const recipient = String(parent.author_email || '').trim().toLowerCase();
+  const replierEmail = String(replier.email || '').trim().toLowerCase();
+
+  if (!recipient) return { notified: false, notifyReason: '对方没有留下邮箱' };
+  // 被回复的是博主自己不通知：博主本来就会收到「新评论」通知，再来一封是重复的
+  if (parent.is_admin) return { notified: false, notifyReason: '被回复的是管理员自己' };
+  if (recipient === replierEmail) return { notified: false, notifyReason: '自己回复自己' };
+  if (await isCommentReplyOptedOut(recipient)) return { notified: false, notifyReason: '对方已退订回复通知' };
+
+  try {
+    const siteTitle = await optionValue('site_title', 'Utterlog');
+    const siteUrl = (await optionValue('site_url', config.appUrl)).replace(/\/+$/, '');
+    const moment = await one<{ content: string }>(
+      `select content from ${table('moments')} where id = $1`, [parent.moment_id],
+    ).catch(() => null);
+    // 邮件里没有「文章标题」那个位置，用说说正文的前 40 字顶上，
+    // 至少能让收信的人知道回复的是哪条说说。
+    const momentTitle = String(moment?.content || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    const site = await emailSite();
+    await sendConfiguredEmail(
+      recipient,
+      `你的评论收到了回复 - ${siteTitle}`,
+      commentReplyEmail(site, {
+        sourceLabel: '说说',
+        recipientName: parent.author_name || '你好',
+        replierName: replier.name || '博主',
+        replierEmail: replier.email || '',
+        recipientEmail: recipient,
+        originalAt: Number(parent.created_at || 0),
+        replyAt: now,
+        postTitle: momentTitle || '说说',
+        originalContent: String(parent.content || '').slice(0, 300),
+        replyContent: content.slice(0, 500),
+        postUrl: `${siteUrl}/moments`,
+        unsubscribeUrl: await commentReplyUnsubscribeUrl(siteUrl, recipient),
+      }),
+    );
+    return { notified: true, notifiedTo: recipient };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(
+      `[moment-comment-reply] 通知收件人#${emailFingerprint(recipient)} 失败（说说评论 #${replyId}）:`,
+      redactEmails(message),
+    );
+    return { notified: false, notifyReason: `发信失败：${message}` };
+  }
 }
 
 export async function deleteMomentComment(id: number) {

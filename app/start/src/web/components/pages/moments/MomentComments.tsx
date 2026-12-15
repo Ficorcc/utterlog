@@ -48,7 +48,8 @@ export function MomentCommentRow({ comment, timeText, onReply }: {
 }) {
   const name = String(comment.author_name || '?');
   return (
-    <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+    // id 用来做锚点（#comment-12）：回复通知邮件里的链接直接落到这条评论上。
+    <div id={`comment-${comment.id}`} style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', scrollMarginTop: '80px' }}>
       <CommentAvatar name={name} candidates={comment.avatar_candidates} size={26} alt="" />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>

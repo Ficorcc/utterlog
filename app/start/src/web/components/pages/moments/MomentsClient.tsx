@@ -437,20 +437,32 @@ export default function MomentsPage({
     // 回复：内容以 @昵称 开头（轻量提及，不改表结构）
     const mention = replyTarget ? `@${replyTarget.author_name} ` : '';
     try {
-      await momentsApi.addComment(momentId, { ...commentForm, content: `${mention}${commentForm.content.trim()}` });
+      const res: any = await momentsApi.addComment(momentId, { ...commentForm, content: `${mention}${commentForm.content.trim()}` });
+      const payload = res?.data ?? res;
+      const status = String(payload?.status || 'pending');
       try {
         localStorage.setItem('moment_commenter', JSON.stringify({
           n: commentForm.author_name.trim(), e: commentForm.author_email.trim(), u: commentForm.author_url.trim(),
         }));
       } catch {}
-      toast.success(replyTarget ? '回复成功' : '评论成功');
+      if (status === 'approved') {
+        toast.success(replyTarget ? '回复成功' : '评论成功');
+      } else {
+        // 待审核的评论前台既不显示、也不计入卡片上的评论数
+        // （后台列表实时数 approved 条数）。说「已提交」而不是「评论成功」，
+        // 免得访客刷新页面发现评论不见了，以为没发出去。
+        toast.success('评论已提交，审核通过后将显示');
+      }
       setCommentModal(null);
       setReplyTarget(null);
       setCommentForm((f) => ({ ...f, content: '' }));
       setCommentsCache((cache) => ({ ...cache, [momentId]: undefined as any })); // 强制重拉
       void loadMomentComments(momentId);
-      setMoments((prev) => prev.map((x: any) => Number(x.id) === momentId
-        ? { ...x, comment_count: Number(x.comment_count || 0) + 1 } : x));
+      // 只有已通过的评论才计数 —— 否则刷新一次数字又掉回去。
+      if (status === 'approved') {
+        setMoments((prev) => prev.map((x: any) => Number(x.id) === momentId
+          ? { ...x, comment_count: Number(x.comment_count || 0) + 1 } : x));
+      }
     } catch (err: any) {
       setCommentFormError(err?.response?.data?.error?.message || '评论失败，请稍后再试');
     } finally {

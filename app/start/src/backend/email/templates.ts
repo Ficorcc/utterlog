@@ -236,6 +236,11 @@ export function commentReplyEmail(site: EmailSite, input: {
   /** 原评论和回复各自的 unix 时间戳，渲染在对应标签行的右端。 */
   originalAt?: number;
   replyAt?: number;
+  /**
+   * 「文章」这个词不是每处都适用：说说评论的回复通知里没有文章，
+   * 传「说说」就写成「说说：《…》」。不传按文章算。
+   */
+  sourceLabel?: string;
 }) {
   // 收件人（原评论者）头像放卡片右上角，回复者头像缩小挂在「XX 的回复：」
   // 的昵称前 —— 引用块不再单独占一列头像，正文就能占满宽度。
@@ -261,7 +266,7 @@ ${time ? `<td align="right" style="font-size:12px;line-height:1.8;color:#aebbcb;
   // 「回复了你的评论」挤到第三行去，读的人要一路扫到最后才知道发生了什么。
   const body = `<div style="margin:0 0 4px;">
 <div style="font-size:15px;line-height:1.7;color:${TEXT};">你好 <b>${htmlEscape(input.recipientName)}</b>，<b>${htmlEscape(input.replierName)}</b> 回复了你的评论</div>
-<div style="font-size:13px;line-height:1.7;color:${MUTED};margin-top:4px;">文章：《${htmlEscape(input.postTitle)}》</div>
+<div style="font-size:13px;line-height:1.7;color:${MUTED};margin-top:4px;">${htmlEscape(input.sourceLabel || '文章')}：《${htmlEscape(input.postTitle)}》</div>
 </div>
 ${label('你说的是：', input.originalAt)}
 ${quote(input.originalContent, '#c8d3e0', '', MUTED)}

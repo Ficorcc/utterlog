@@ -201,8 +201,14 @@ export const tagsApi = {
 // Comments API
 // 说说评论（独立表，与文章评论分离）：博主凭邮箱免登录识别
 export const momentCommentsApi = {
-  list: (params?: { page?: number; per_page?: number; search?: string }) =>
+  list: (params?: { page?: number; per_page?: number; search?: string; status?: string }) =>
     api.get('/moment-comments', { params }),
+  // 改内容 / 昵称 / 邮箱 / 网址 / 状态
+  update: (id: number, data: any) => api.put(`/moment-comments/${id}`, data),
+  // 通过（置为 approved，前台立刻可见并计入评论数）
+  approve: (id: number) => api.patch(`/moment-comments/${id}`),
+  // 博主回复：新增一条 is_admin 的评论
+  reply: (id: number, content: string) => api.post(`/moment-comments/${id}/reply`, { content }),
   delete: (id: number) => api.delete(`/moment-comments/${id}`),
 };
 
