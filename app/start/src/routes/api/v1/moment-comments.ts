@@ -9,6 +9,8 @@ export const Route = createFileRoute('/api/v1/moment-comments')({ server: { hand
       page: Math.max(1, Number(q.get('page') || 1) || 1),
       perPage: Math.min(100, Math.max(1, Number(q.get('per_page') || 20) || 20)),
       search: q.get('search') || '',
+      // 状态筛选：pending / approved / spam / trash，不传 = 全部
+      status: q.get('status') || '',
     }));
   }),
 } } });
