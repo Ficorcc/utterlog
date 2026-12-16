@@ -43,6 +43,7 @@ mock.module('../src/backend/db/helpers', () => ({
 mock.module('../src/backend/db/options', () => ({
   optionValue: async (name: string, fallback = '') => (name === 'site_url' ? 'https://example.com' : fallback),
   saveOption: async () => {},
+  invalidateOptionCache: () => {},
   readOptionMap: async () => ({}),
 }));
 

@@ -27,6 +27,7 @@ let aiCalls = 0;
 mock.module('../src/backend/db/options', () => ({
   optionValue: async (name: string, fallback = '') => options[name] ?? fallback,
   saveOption: async () => {},
+  invalidateOptionCache: () => {},
   readOptionMap: async () => ({}),
 }));
 
@@ -56,15 +57,52 @@ mock.module('../src/backend/db/helpers', () => ({
 mock.module('../src/backend/services/comment-captcha', () => ({
   verifyCommentCaptcha: async () => true,
   commentCaptchaMode: async () => 'off',
+  // ── 下面这些是「被 mock 的模块」的真实导出里本 mock 漏掉的：
+  // 少一个导出，被测代码链路上任何模块 import 它就是整文件 SyntaxError。
+  commentCaptchaDifficulty: 'easy',
+  commentCaptchaSvgDataUrl: () => 'data:image/svg+xml;base64,',
+  createCommentCaptchaChallenge: async () => ({ id: 1, token: 'x' }),
+  createCommentImageCaptcha: async () => ({ id: 1, token: 'x' }),
+  randomCommentCaptchaCode: () => '123456',
 }));
 mock.module('../src/backend/services/notifications', () => ({
   createNotification: async () => {},
+  // ── 下面这些是「被 mock 的模块」的真实导出里本 mock 漏掉的：
+  // 少一个导出，被测代码链路上任何模块 import 它就是整文件 SyntaxError。
+  NotificationServiceError: class NotificationServiceError extends Error {},
+  deleteNotification: async () => {},
+  listNotifications: async () => [],
+  markAllNotificationsRead: async () => {},
+  markNotificationRead: async () => {},
+  notificationEventStream: () => null,
+  notificationStreamUser: () => null,
+  notificationTokenStillValid: async () => true,
+  unreadNotificationCount: async () => 0,
 }));
 mock.module('../src/backend/telegram', () => ({
   sendCommentModerationTelegram: async () => {},
+  // ── 下面这些是「被 mock 的模块」的真实导出里本 mock 漏掉的：
+  // 少一个导出，被测代码链路上任何模块 import 它就是整文件 SyntaxError。
+  sendDailyReportTelegram: async () => {},
+  sendPostPublishedTelegram: async () => {},
+  startTelegramDailyReport: async () => {},
 }));
 mock.module('../src/backend/wechat', () => ({
   sendCommentModerationWechat: async () => {},
+  // ── 下面这些是「被 mock 的模块」的真实导出里本 mock 漏掉的：
+  // 少一个导出，被测代码链路上任何模块 import 它就是整文件 SyntaxError。
+  buildDailyReport: () => '',
+  optionEnabled: async () => false,
+  sendDailyReportWechat: async () => {},
+  sendPostPublishedWechat: async () => {},
+  sendWechatImage: async () => {},
+  sendWechatText: async () => {},
+  sendWechatToOwner: async () => {},
+  splitWechatText: (text: string) => [text],
+  startWechatDailyReport: async () => {},
+  wechatGatewayConfig: () => null,
+  wechatGatewayHealth: async () => null,
+  wechatGatewayRequest: async () => null,
 }));
 mock.module('../src/backend/email', () => ({
   sendConfiguredEmail: async () => {},

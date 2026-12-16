@@ -6,12 +6,17 @@ const options = new Map<string, string>();
 mock.module('../src/backend/db/options', () => ({
   optionValue: async (name: string, fallback = '') => options.get(name) ?? fallback,
   saveOption: async (name: string, value: string) => { options.set(name, value); },
+  invalidateOptionCache: () => {},
 }));
 mock.module('../src/backend/db/helpers', () => ({
   nowUnix: () => Math.floor(Date.now() / 1000),
   one: async () => null,
   many: async () => [],
   exec: async () => ({ count: 0 }),
+  // ── 下面这些是「被 mock 的模块」的真实导出里本 mock 漏掉的：
+  // 少一个导出，被测代码链路上任何模块 import 它就是整文件 SyntaxError。
+  intParam: (value: string | undefined, fallback = 0) => Number(value ?? fallback) || fallback,
+  pageParams: () => ({ page: 1, perPage: 20 }),
 }));
 
 let mod: typeof import('../src/backend/email/comment-moderation');

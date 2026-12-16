@@ -6,6 +6,7 @@ const options = new Map<string, string>([['github_access_token', 'saved-token']]
 mock.module('../src/backend/db/options', () => ({
   optionValue: async (name: string, fallback = '') => options.get(name) ?? fallback,
   saveOption: async () => {},
+  invalidateOptionCache: () => {},
 }));
 
 let mod: typeof import('../src/backend/services/credential-test');

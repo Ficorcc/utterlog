@@ -91,6 +91,7 @@ mock.module('../src/backend/db/options', () => ({
     return fallback;
   },
   saveOption: async () => {},
+  invalidateOptionCache: () => {},
   readOptionMap: async () => ({}),
 }));
 
@@ -105,24 +106,62 @@ mock.module('../src/backend/email/templates', () => ({
   emailSite: async () => ({ name: 'Utterlog', url: 'https://example.com' }),
   newCommentEmail: () => '<html></html>',
   commentReplyEmail: () => '<html></html>',
+  // services/options.ts 会 import noticeEmail —— mock 少一个导出，
+  // 那个模块一被加载就是 SyntaxError（整个测试文件直接挂掉）。
+  noticeEmail: () => '<html></html>',
+  // ── 下面这些是「被 mock 的模块」的真实导出里本 mock 漏掉的：
+  // 少一个导出，被测代码链路上任何模块 import 它就是整文件 SyntaxError。
+  htmlEscape: (value: unknown) => String(value ?? ''),
+  formatEmailTime: () => '',
+  absoluteUrlForTest: (path: string) => path,
+  verifyCodeEmail: () => '<html></html>',
+  passwordResetEmail: () => '<html></html>',
 }));
 
 mock.module('../src/backend/email/comment-reply-unsubscribe', () => ({
   isCommentReplyOptedOut: async () => false,
   commentReplyUnsubscribeUrl: async () => 'https://example.com/unsub?token=x',
   addCommentReplyOptout: async () => {},
+  // ── 下面这些是「被 mock 的模块」的真实导出里本 mock 漏掉的：
+  // 少一个导出，被测代码链路上任何模块 import 它就是整文件 SyntaxError。
+  verifyCommentReplyUnsubscribe: async () => false,
 }));
 
 mock.module('../src/backend/email/comment-moderation', () => ({
   commentModerationUrl: async () => 'https://example.com/moderate?token=x',
+  // ── 下面这些是「被 mock 的模块」的真实导出里本 mock 漏掉的：
+  // 少一个导出，被测代码链路上任何模块 import 它就是整文件 SyntaxError。
+  MODERATION_ACTIONS: [] as string[],
+  MODERATION_TTL_SECONDS: 0,
+  isModerationAction: (value: unknown) => false,
+  verifyCommentModeration: async () => false,
 }));
 
 mock.module('../src/backend/services/comment-captcha', () => ({
   verifyCommentCaptcha: async () => true,
+  // ── 下面这些是「被 mock 的模块」的真实导出里本 mock 漏掉的：
+  // 少一个导出，被测代码链路上任何模块 import 它就是整文件 SyntaxError。
+  commentCaptchaMode: 'off',
+  commentCaptchaDifficulty: 'easy',
+  commentCaptchaSvgDataUrl: () => 'data:image/svg+xml;base64,',
+  createCommentCaptchaChallenge: async () => ({ id: 1, token: 'x' }),
+  createCommentImageCaptcha: async () => ({ id: 1, token: 'x' }),
+  randomCommentCaptchaCode: () => '123456',
 }));
 
 mock.module('../src/backend/services/notifications', () => ({
   createNotification: async () => {},
+  // ── 下面这些是「被 mock 的模块」的真实导出里本 mock 漏掉的：
+  // 少一个导出，被测代码链路上任何模块 import 它就是整文件 SyntaxError。
+  NotificationServiceError: class NotificationServiceError extends Error {},
+  deleteNotification: async () => {},
+  listNotifications: async () => [],
+  markAllNotificationsRead: async () => {},
+  markNotificationRead: async () => {},
+  notificationEventStream: () => null,
+  notificationStreamUser: () => null,
+  notificationTokenStillValid: async () => true,
+  unreadNotificationCount: async () => 0,
 }));
 
 mock.module('../src/backend/ai/comments', () => ({
@@ -130,19 +169,47 @@ mock.module('../src/backend/ai/comments', () => ({
   aiAuditFailAction: async () => 'pending',
   enqueueAiCommentReply: async () => {},
   logAuditDecision: async () => {},
+  // ── 下面这些是「被 mock 的模块」的真实导出里本 mock 漏掉的：
+  // 少一个导出，被测代码链路上任何模块 import 它就是整文件 SyntaxError。
+  startAiQueueRecovery: async () => {},
 }));
 
 mock.module('../src/backend/telegram', () => ({
   sendCommentModerationTelegram: async () => {},
+  // ── 下面这些是「被 mock 的模块」的真实导出里本 mock 漏掉的：
+  // 少一个导出，被测代码链路上任何模块 import 它就是整文件 SyntaxError。
+  sendDailyReportTelegram: async () => {},
+  sendPostPublishedTelegram: async () => {},
+  startTelegramDailyReport: async () => {},
 }));
 
 mock.module('../src/backend/wechat', () => ({
   sendCommentModerationWechat: async () => {},
+  // ── 下面这些是「被 mock 的模块」的真实导出里本 mock 漏掉的：
+  // 少一个导出，被测代码链路上任何模块 import 它就是整文件 SyntaxError。
+  buildDailyReport: () => '',
+  optionEnabled: async () => false,
+  sendDailyReportWechat: async () => {},
+  sendPostPublishedWechat: async () => {},
+  sendWechatImage: async () => {},
+  sendWechatText: async () => {},
+  sendWechatToOwner: async () => {},
+  splitWechatText: (text: string) => [text],
+  startWechatDailyReport: async () => {},
+  wechatGatewayConfig: () => null,
+  wechatGatewayHealth: async () => null,
+  wechatGatewayRequest: async () => null,
 }));
 
 mock.module('../src/backend/geoip', () => ({
   lookupGeoIp: async () => null,
   lookupGeoIpCached: async () => null,
+  // ── 下面这些是「被 mock 的模块」的真实导出里本 mock 漏掉的：
+  // 少一个导出，被测代码链路上任何模块 import 它就是整文件 SyntaxError。
+  lookupCurrentGeoIp: async () => null,
+  normalizeGeoProvider: (value: unknown) => value,
+  publicIpForGeo: async () => '203.0.113.5',
+  resetGeoIpCache: () => {},
 }));
 
 let publicWrite: typeof import('../src/backend/services/public-write');

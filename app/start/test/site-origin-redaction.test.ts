@@ -80,6 +80,10 @@ mock.module('../src/backend/db/helpers', () => ({
   },
   exec: async () => ({ count: 0 }),
   nowUnix: () => 1_700_000_000,
+  // ── 下面这些是「被 mock 的模块」的真实导出里本 mock 漏掉的：
+  // 少一个导出，被测代码链路上任何模块 import 它就是整文件 SyntaxError。
+  intParam: (value: string | undefined, fallback = 0) => Number(value ?? fallback) || fallback,
+  pageParams: () => ({ page: 1, perPage: 20 }),
 }));
 
 let metas: typeof import('../src/backend/services/metas');

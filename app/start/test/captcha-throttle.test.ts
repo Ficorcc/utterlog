@@ -15,6 +15,7 @@ let captchaMode = 'pow';
 mock.module('../src/backend/db/options', () => ({
   optionValue: async (name: string, fallback = '') => (name === 'comment_captcha_mode' ? captchaMode : fallback),
   saveOption: async () => {},
+  invalidateOptionCache: () => {},
   readOptionMap: async () => ({}),
 }));
 
