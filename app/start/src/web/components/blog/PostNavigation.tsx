@@ -8,20 +8,6 @@ import { useThemeContext } from '@/lib/theme-context';
 import { formatDateInTimeZone } from '@/lib/timezone';
 import { postDateInput } from '@/lib/post-date';
 
-// 把任意字符串（友链 RSS link）哈希成 32-bit 无符号整数，用作 randomCoverUrl
-// 的 seed。直接用整段 URL 当 r= 参数会被 img.et 截断或归一化，导致几张卡
-// 命中同一张图。hash 后是稳定的整数 seed —— 同一 link 每次都拿同一张图
-// （刷新不闪），不同 link 4 张卡 4 张图。
-// 注意：img.et 的 r 参数可能内部 mod 一个限值（图池大小），seed 太小或
-// 太接近会 collide。这里用 djb2 + 大素数偏移，让相邻 idx 的 seed 也散得开。
-function hashFeedSeed(s: string): number {
-  let h = 5381;
-  for (let i = 0; i < s.length; i++) {
-    h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
-  }
-  return h;
-}
-
 function LazyCardImage({ src, alt }: { src: string; alt: string }) {
   const [loaded, setLoaded] = useState(false);
   const [inView, setInView] = useState(false);
@@ -106,14 +92,6 @@ interface NavPost {
   categories?: { id: number; name: string; slug: string; icon?: string }[];
 }
 
-interface FeedItem {
-  title: string;
-  link: string;
-  site_name: string;
-  site_url: string;
-  pub_date: number;
-}
-
 interface NavigationData {
   prev: NavPost | null;
   next: NavPost | null;
@@ -121,7 +99,6 @@ interface NavigationData {
   random: NavPost[];
   popular: NavPost[];
   category: NavPost[];
-  feeds: FeedItem[];
 }
 
 const API_BASE = '/api/v1';
@@ -132,9 +109,9 @@ export default function PostNavigation({ postId, coverUrl, pageSize }: { postId:
   const [activeTab, setActiveTab] = useState('related');
   const [refreshing, setRefreshing] = useState(false);
   const [pageIndex, setPageIndex] = useState(0);
-  // 默认 5（Azure / Chred / Flux 旧行为不变），主题可通过 prop 覆盖。
-  // Utterlog 主题用 6 配合 3×2 网格布局。
-  const PAGE_SIZE = pageSize ?? 5;
+  // 默认 3 张卡（山映 / 蔚蓝两个主题一致），主题可通过 prop 覆盖。
+  // 网格是 3 列，3 张卡正好一行。
+  const PAGE_SIZE = pageSize ?? 3;
   // 边界态（已是最早 / 已是最新）封面 fallback：
   // 1. 调用方传了 coverUrl —— 用真实封面（最理想）
   // 2. 没传 —— 用 randomCoverUrl(postId) 拿基于 postId 的稳定随机封面
@@ -164,9 +141,7 @@ export default function PostNavigation({ postId, coverUrl, pageSize }: { postId:
   // instead of inline during render avoids the "Cannot update during
   // render" warning and the extra synchronous re-render.
   useEffect(() => {
-    const items = activeTab === 'feeds'
-      ? (data?.feeds || [])
-      : (data?.[activeTab as keyof NavigationData] as NavPost[] | undefined) || [];
+    const items = (data?.[activeTab as keyof NavigationData] as NavPost[] | undefined) || [];
     if (pageIndex > 0 && pageIndex * PAGE_SIZE >= items.length) {
       setPageIndex(0);
     }
@@ -174,13 +149,6 @@ export default function PostNavigation({ postId, coverUrl, pageSize }: { postId:
 
   const handleRefresh = () => {
     setRefreshing(true);
-    if (activeTab === 'feeds') {
-      // feeds 后端是 ORDER BY RANDOM() LIMIT 5，整组就 5 条，重新调
-      // navigation 接口拿新的随机集合，比单纯翻页更符合「换一批」语义。
-      fetchData();
-      setTimeout(() => setRefreshing(false), 300);
-      return;
-    }
     const allItems = (tabs.find(t => t.key === activeTab)?.items || []);
     const totalPages = Math.ceil(allItems.length / PAGE_SIZE);
     setPageIndex(prev => (prev + 1) % Math.max(totalPages, 1));
@@ -189,19 +157,14 @@ export default function PostNavigation({ postId, coverUrl, pageSize }: { postId:
 
   if (!data) return null;
 
-  const feeds = data.feeds || [];
-
-  // feeds 是 FeedItem[]，类型与其它 tab 的 NavPost[] 不同，items
-  // 留空数组占位但加 `count` 字段供 disabled / 显示判断时使用 —— 真
-  // 实数据走 feeds 变量，渲染时单独分支。
+  // 只留四组文章标签页。原先还有「友链更新」「最新更新」「网络热门」
+  // 三个：前一个走 RSS 聚合，后两个是「Utterlog Network 数据即将开放」
+  // 的空壳（count 恒为 0，点了只有一句占位文案）。按站主要求全部去掉。
   const tabs = [
     { key: 'related', label: '相关文章', items: data.related || [], count: (data.related || []).length },
     { key: 'random', label: '随机文章', items: data.random || [], count: (data.random || []).length },
     { key: 'popular', label: '热门文章', items: data.popular || [], count: (data.popular || []).length },
     { key: 'category', label: '分类文章', items: data.category || [], count: (data.category || []).length },
-    { key: 'feeds', label: '友链更新', items: [] as NavPost[], count: feeds.length },
-    { key: 'network_latest', label: '最新更新', items: [] as NavPost[], count: 0 },
-    { key: 'network_hot', label: '网络热门', items: [] as NavPost[], count: 0 },
   ];
 
   const allActiveItems = tabs.find(t => t.key === activeTab)?.items || [];
@@ -278,47 +241,8 @@ export default function PostNavigation({ postId, coverUrl, pageSize }: { postId:
             </button>
           </div>
           <div className="post-related-grid">
-            {/* 友链更新 — 复用 16:10 卡片槽位，左上站名 / 右上时间 / 底部
-                hover 标题的清晰布局。RSS 拉不到友链文章特色图，所以用
-                randomCoverUrl(link) 拿稳定的 img.et 随机封面（每个 link
-                对应同一张图，刷新不闪），右上加 RSS 角标做"友链"标识。
-                feeds 也按 PAGE_SIZE 切片，Nebula pageSize={4} → 显示 4 卡。 */}
-            {activeTab === 'feeds' && feeds.length > 0 && feeds.slice(pageIndex * PAGE_SIZE, pageIndex * PAGE_SIZE + PAGE_SIZE).map((item, idx) => {
-              const mon = formatDateInTimeZone(item.pub_date || 0, 'zh-CN', { month: 'short', day: 'numeric' }, timeZone);
-              // hash(link) → 32-bit 整数 seed，再叠加大素数 × idx 让 4 张卡
-              // 的 seed 散得更开（避免 img.et 内部 mod 图池大小后 collide）。
-              // 同一 link 每次仍拿到同一张图（刷新不闪）。link 缺失时退化。
-              const rawSeed = item.link || `feed-${pageIndex}-${idx}`;
-              const seed = (hashFeedSeed(rawSeed) + idx * 999983) >>> 0;
-              const fallbackCover = randomCoverUrl(seed, options);
-              return (
-                <a key={`${pageIndex}-${idx}`} href={item.link} target="_blank" rel="noopener noreferrer" className="post-related-card cover-zoom">
-                  <div className="post-related-card-cover">
-                    <LazyCardImage src={fallbackCover} alt={item.site_name} />
-                    {/* 左上：站点名 */}
-                    <span className="post-related-card-cat" title={item.site_name}>
-                      <i className="fa-light fa-rss" /> {item.site_name}
-                    </span>
-                    {/* 右上：时间 */}
-                    <span className="post-related-card-date">{mon}</span>
-                    {/* 底部 hover overlay：标题 */}
-                    <div className="post-related-card-overlay">
-                      <div className="post-related-card-bottom">
-                        <span className="post-related-card-title">{item.title}</span>
-                        <span className="post-related-card-stats">
-                          <i className="fa-light fa-arrow-up-right-from-square" /> 阅读原文
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </a>
-              );
-            })}
-            {activeTab === 'feeds' && feeds.length === 0 && (
-              <div className="post-related-empty">暂无友链订阅数据</div>
-            )}
             {/* 普通文章卡片 */}
-            {activeTab !== 'feeds' && activeItems.map(post => {
+            {activeItems.map(post => {
               const cat = post.categories?.[0];
               const coverSrc = post.cover_url || randomCoverUrl(post.id, options);
               const mon = formatDateInTimeZone(postDateInput(post), 'zh-CN', { month: 'short', day: 'numeric' }, timeZone);
@@ -345,12 +269,8 @@ export default function PostNavigation({ postId, coverUrl, pageSize }: { postId:
                 </PostLink>
               );
             })}
-            {activeTab !== 'feeds' && activeItems.length === 0 && (
-              <div className="post-related-empty">
-                {activeTab.startsWith('network_') ? (
-                  <><i className="fa-light fa-globe" style={{ marginRight: '6px' }} />Utterlog Network 数据即将开放</>
-                ) : '暂无文章'}
-              </div>
+            {activeItems.length === 0 && (
+              <div className="post-related-empty">暂无文章</div>
             )}
           </div>
         </div>

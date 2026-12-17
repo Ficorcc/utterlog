@@ -342,7 +342,7 @@ export default function PostPage({ post, options }: { post: any; options?: Recor
             <h2>再读一篇</h2>
           </div>
         </header>
-        <PostNavigation postId={post?.id} coverUrl={cover} pageSize={6} />
+        <PostNavigation postId={post?.id} coverUrl={cover} pageSize={3} />
       </section>
 
       <OnThisDay postId={post?.id} />
