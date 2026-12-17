@@ -915,11 +915,149 @@ export async function getPostNavigation(postId: number) {
         limit 1`, [postId],
     ).catch(() => null),
   ]);
+  const [related, random, popular, category, feeds] = await Promise.all([
+    navRelatedPosts(postId),
+    navPostList(postId, 'order by random()'),
+    navPostList(postId, 'order by p.view_count desc, p.id desc'),
+    navCategoryPosts(postId),
+    navFeedItems(),
+  ]);
   const timeZone = await siteTimeZone();
   return {
     prev: prev ? sanitizePostForResponse(prev, false, timeZone) : null,
     next: next ? sanitizePostForResponse(next, false, timeZone) : null,
+    related,
+    random,
+    popular,
+    category,
+    feeds,
   };
+}
+
+/** 导航卡片用的文章列：够画卡片、拼链接就行，不带正文这些重字段。 */
+const NAV_POST_COLUMNS = `p.id, p.display_id, p.title, p.slug, p.cover_url,
+  p.created_at, p.published_at, p.view_count, p.comment_count`;
+
+/** 一组标签页一次给多少篇。页面上按 5~6 篇一页切，翻页是前端的事。 */
+const NAV_LIST_LIMIT = 12;
+/** 友链更新给几条：这一组每次刷新都会重新随机（见 navFeedItems 的注释）。 */
+const NAV_FEEDS_LIMIT = 5;
+
+/** 随机 / 热门这类与当前文章无关的清单（当前文章自己不在里面）。 */
+async function navPostList(postId: number, orderSql: string) {
+  const rows = await many<Record<string, unknown>>(
+    `select ${NAV_POST_COLUMNS} from ${table('posts')} p
+      where p.status = 'publish' and p.type = 'post' and p.id <> $1
+      ${orderSql} limit ${NAV_LIST_LIMIT}`,
+    [postId],
+  ).catch(() => []);
+  return attachPostRelations(rows, false, true);
+}
+
+/**
+ * 相关文章：跟当前文章同分类或同标签的，按「共享关系越多越靠前」排。
+ *
+ * 只按发布时间排的话，每篇文章看到的都是最近的几篇 —— 那是「最新文章」
+ * 而不是「相关文章」；按共享关系数排才是真的相关。
+ */
+async function navRelatedPosts(postId: number) {
+  const rows = await many<Record<string, unknown>>(
+    `select ${NAV_POST_COLUMNS}, count(*) as shared
+       from ${table('posts')} p
+       join ${table('relationships')} r on r.post_id = p.id
+       join ${table('metas')} m on m.id = r.meta_id
+      where p.status = 'publish' and p.type = 'post' and p.id <> $1
+        and m.type in ('category', 'tag')
+        and m.id in (select r2.meta_id from ${table('relationships')} r2 where r2.post_id = $1)
+      group by p.id
+      order by shared desc, coalesce(p.published_at, to_timestamp(p.created_at)::timestamp) desc, p.id desc
+      limit ${NAV_LIST_LIMIT}`,
+    [postId],
+  ).catch(() => []);
+  return attachPostRelations(rows, false, true);
+}
+
+/** 分类文章：与当前文章同分类的那些（当前文章自己不在里面）。 */
+async function navCategoryPosts(postId: number) {
+  const rows = await many<Record<string, unknown>>(
+    `select ${NAV_POST_COLUMNS}
+       from ${table('posts')} p
+       join ${table('relationships')} r on r.post_id = p.id
+       join ${table('metas')} m on m.id = r.meta_id
+      where p.status = 'publish' and p.type = 'post' and p.id <> $1 and m.type = 'category'
+        and m.id in (select r2.meta_id from ${table('relationships')} r2 where r2.post_id = $1)
+      group by p.id
+      order by coalesce(p.published_at, to_timestamp(p.created_at)::timestamp) desc, p.id desc
+      limit ${NAV_LIST_LIMIT}`,
+    [postId],
+  ).catch(() => []);
+  return attachPostRelations(rows, false, true);
+}
+
+/**
+ * 友链更新：订阅源里最近更新的那几篇。
+ *
+ * 两个来源都算：站内的 RSS 订阅（ul_feed_items）和外部聚合源
+ * （ul_feed_external_items）。同一篇文章两个源都收的话，按链接去重留一条。
+ *
+ * 这一组每次请求都重新随机取（limit 取最新的几条之后随机打散），所以点
+ * 「换一批」能换到不一样的 —— 前端对这一组是重新调接口，不是翻页。
+ */
+async function navFeedItems() {
+  const [rss, external] = await Promise.all([
+    many<Record<string, unknown>>(
+      `select fi.title, fi.link, rs.site_name, rs.site_url, fi.pub_date
+         from ${table('feed_items')} fi
+         join ${table('rss_subscriptions')} rs on fi.subscription_id = rs.id
+        where fi.pub_date is not null
+        order by fi.pub_date desc nulls last, fi.id desc
+        limit ${NAV_LIST_LIMIT}`,
+    ).catch(() => []),
+    many<Record<string, unknown>>(
+      `select fei.title, fei.link, coalesce(nullif(fei.site_name, ''), fes.name) as site_name,
+              '' as site_url, fei.pub_date
+         from ${table('feed_external_items')} fei
+         join ${table('feed_external_sources')} fes on fei.source_id = fes.id
+        where fes.enabled = true and fei.pub_date is not null
+        order by fei.pub_date desc nulls last, fei.id desc
+        limit ${NAV_LIST_LIMIT}`,
+    ).catch(() => []),
+  ]);
+  const seen = new Set<string>();
+  const merged = [...rss, ...external]
+    .filter((row) => {
+      const key = feedLinkKey(row.link);
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => Number(b.pub_date || 0) - Number(a.pub_date || 0));
+  // 打散一下：同一篇文章别总排在最前面（订阅源的更新频率差很多，
+  // 不打散的话「换一批」看着像没换）。
+  const picked = merged.slice(0, NAV_LIST_LIMIT);
+  for (let i = picked.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [picked[i], picked[j]] = [picked[j], picked[i]];
+  }
+  return picked.slice(0, NAV_FEEDS_LIMIT).map((row) => ({
+    title: String(row.title || ''),
+    link: String(row.link || ''),
+    site_name: String(row.site_name || ''),
+    site_url: String(row.site_url || ''),
+    pub_date: Number(row.pub_date || 0),
+  }));
+}
+
+/** 链接去重用的键：去掉查询串和末尾斜杠，同一篇文章的多个地址算一条。 */
+function feedLinkKey(link: unknown) {
+  const raw = String(link || '').trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw);
+    return `${url.host}${url.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return raw.replace(/\/+$/, '');
+  }
 }
 
 export async function resolvePublicPostPath(pathname: string, reader: ReadVisitor | null = null, signal?: AbortSignal) {
