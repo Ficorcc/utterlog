@@ -15,8 +15,11 @@ import { buildPermalink } from '../../shared/permalink';
  * 少给 display_id，链接就会退回用主键，断言立刻失败。
  */
 
-/** 当前文章：数据库主键 71、对外编号 70（两者不相等）。 */
-const CURRENT = { id: 71, published_at: '2026-12-13T16:44:00', created_at: 1_797_151_563 };
+/**
+ * 当前文章：数据库主键 71、对外编号 70（两者不相等）。
+ * 邻居挑选本身由集成测试验（post-navigation-neighbours.integration.test.ts），
+ * 这里只盯「接口交回来的字段够不够拼链接」。
+ */
 /** 上一篇：数据库主键 70、对外编号 69。 */
 const PREV = { id: 70, display_id: 69, title: '室性早搏', slug: '室性早搏', cover_url: null, published_at: '2026-12-09T11:46:00' };
 /** 下一篇：数据库主键 72、对外编号 71。 */
@@ -28,12 +31,13 @@ mock.module('../src/backend/db/helpers', () => ({
   // 少查一列这件事根本测不出来。
   one: async (sql: string) => {
     const normalized = sql.replace(/\s+/g, ' ').trim();
-    if (normalized.includes('select id, published_at, created_at')) return CURRENT;
-    const selected = normalized.match(/select (.+?) from ul_posts/i);
-    if (!selected) return null;
+    // 上一篇的查询倒序，下一篇正序
     const source = normalized.includes('desc') ? PREV : NEXT;
+    const selected = normalized.match(/select (.+?) from ul_posts p, cur/is);
+    if (!selected) return null;
     const row: Record<string, unknown> = {};
-    for (const column of selected[1].split(',').map((part) => part.trim())) {
+    for (const part of selected[1].split(',')) {
+      const column = part.trim().replace(/^p\./, '');
       if (column in source) row[column] = source[column];
     }
     return row;

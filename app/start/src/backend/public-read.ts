@@ -872,26 +872,47 @@ export async function getOnThisDayPosts(postId: number, limit = 4) {
 }
 
 export async function getPostNavigation(postId: number) {
-  const current = await one<Record<string, unknown>>(
-    `select id, published_at, created_at from ${table('posts')} where id = $1 and status = 'publish'`, [postId],
-  ).catch(() => null);
-  if (!current) return { prev: null, next: null };
-  const pivot = current.published_at || new Date(Number(current.created_at || 0) * 1000);
-  // display_id 必须查出来：前端拿这个对象拼永久链接（buildPermalink 的
+  // 邻居怎么挑：按 (发布时间, 主键) 排，取紧挨着当前文章的前一篇与后一篇。
+  //
+  // **基准时间必须在库里比，不能取出来再传回去。**
+  //
+  // published_at 是 timestamp without time zone（站点墙上时间）。postgres.js
+  // 读它时会当成一个时刻（进程时区，线上是 Asia/Shanghai），再当参数传回
+  // PostgreSQL 时又按会话时区（线上是 Etc/UTC）折算 —— 一来一回少了 8 小时。
+  // 基准于是比真实发布时间早了 8 小时，跟它同一分钟内发布的上一篇被当成
+  // 「更晚」而排除掉：上一篇直接跨过一篇，下一篇反而跳回那一篇。
+  // 线上实测：70 篇文章里有 3 篇的上下篇各差一位，点进去是邻居的邻居。
+  //
+  // 所以整个比较放在一条 SQL 里做：CTE 里取当前文章的基准时间，两侧都用
+  // 同一个表达式排序和比较，主键作第二排序位（同一时刻发布的两篇不互相吞掉）。
+  //
+  // display_id 也必须查出来：前端拿这个对象拼永久链接（buildPermalink 的
   // %display_id% token），少了它就退回用数据库主键 —— 主键跟编号不是一回事
   // （草稿占负数号、留言板占 0、迁移时重排过），拼出来的链接会指向别的文章。
   // 本站永久链接是 /archives/%display_id%，70 篇文章里只有 34 篇的主键刚好
   // 等于编号，其余的都会跳错。
+  const pivotCte = `with cur as (
+      select id, coalesce(published_at, to_timestamp(created_at)::timestamp) as pivot
+        from ${table('posts')} where id = $1 and status = 'publish' and type = 'post'
+    )`;
   const [prev, next] = await Promise.all([
     one<Record<string, unknown>>(
-      `select id, display_id, title, slug, cover_url, published_at from ${table('posts')}
-       where status = 'publish' and type = 'post' and id <> $1 and coalesce(published_at, to_timestamp(created_at)::timestamp) < $2
-       order by coalesce(published_at, to_timestamp(created_at)::timestamp) desc, id desc limit 1`, [postId, pivot],
+      `${pivotCte}
+       select p.id, p.display_id, p.title, p.slug, p.cover_url, p.published_at
+         from ${table('posts')} p, cur
+        where p.status = 'publish' and p.type = 'post' and p.id <> cur.id
+          and (coalesce(p.published_at, to_timestamp(p.created_at)::timestamp), p.id) < (cur.pivot, cur.id)
+        order by coalesce(p.published_at, to_timestamp(p.created_at)::timestamp) desc, p.id desc
+        limit 1`, [postId],
     ).catch(() => null),
     one<Record<string, unknown>>(
-      `select id, display_id, title, slug, cover_url, published_at from ${table('posts')}
-       where status = 'publish' and type = 'post' and id <> $1 and coalesce(published_at, to_timestamp(created_at)::timestamp) > $2
-       order by coalesce(published_at, to_timestamp(created_at)::timestamp) asc, id asc limit 1`, [postId, pivot],
+      `${pivotCte}
+       select p.id, p.display_id, p.title, p.slug, p.cover_url, p.published_at
+         from ${table('posts')} p, cur
+        where p.status = 'publish' and p.type = 'post' and p.id <> cur.id
+          and (coalesce(p.published_at, to_timestamp(p.created_at)::timestamp), p.id) > (cur.pivot, cur.id)
+        order by coalesce(p.published_at, to_timestamp(p.created_at)::timestamp) asc, p.id asc
+        limit 1`, [postId],
     ).catch(() => null),
   ]);
   const timeZone = await siteTimeZone();
