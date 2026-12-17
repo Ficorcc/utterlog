@@ -506,8 +506,8 @@ export function PublicPage({ data }: { data: PublicPageData }) {
           const Component = ctx ? getThemeComponents(ctx.theme.name).GuestbookPage : undefined;
           if (Component) return <Component postId={data.postId} commentCount={data.commentCount} commentAuthors={data.commentAuthors} lastCommentAt={data.lastCommentAt} />;
           return <div style={{ maxWidth: 960, margin: '0 auto', padding: 32 }}>
-            <PageTitle title="留言板" icon="fa-regular fa-message-lines" />
-            <DefaultGuestbookComments postId={data.postId} title="留言板" formPlacement="bottom" />
+            <PageTitle title="留言" icon="fa-regular fa-message-lines" />
+            <DefaultGuestbookComments postId={data.postId} title="留言" noun="留言" formPlacement="bottom" />
           </div>;
         }
         if (data.kind === 'coding') {

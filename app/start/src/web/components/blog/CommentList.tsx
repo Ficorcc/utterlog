@@ -626,9 +626,14 @@ export interface CommentListProps {
   revealOnScroll?: boolean;
   /** 楼层号写法 —— '3 楼' 或 '#3' */
   floorStyle?: 'floor' | 'hash';
+  /**
+   * 这些留言叫什么 —— 文章评论区叫「评论」，留言板叫「留言」。
+   * 影响头部计数（「N 条评论 / N 条留言」）、空态提示与表单里的文案。
+   */
+  noun?: string;
 }
 
-export default function CommentList({ postId, title, onCommentCountChange, formPlacement = 'top', avatarShape = 'circle', revealOnScroll = false, floorStyle = 'floor' }: CommentListProps) {
+export default function CommentList({ postId, title, onCommentCountChange, formPlacement = 'top', avatarShape = 'circle', revealOnScroll = false, floorStyle = 'floor', noun = '评论' }: CommentListProps) {
   const { options, theme } = useThemeContext();
   const [comments, setComments] = useState<Comment[]>([]);
   const [loading, setLoading] = useState(false);
@@ -750,7 +755,7 @@ export default function CommentList({ postId, title, onCommentCountChange, formP
             <LoadingSpinner size={16} color="currentColor" />
           ) : (
             theme.name === 'ShanYing' ? (
-              <span className="comment-list-total"><i className="fa-regular fa-comment" /> {total} 条评论</span>
+              <span className="comment-list-total"><i className="fa-regular fa-comment" /> {total} 条{noun}</span>
             ) : <>
               <span style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
                 <i className="fa-regular fa-comments" style={{ fontSize: '14px', color: 'var(--color-primary, #0052D9)' }} />
@@ -758,7 +763,7 @@ export default function CommentList({ postId, title, onCommentCountChange, formP
               </span>
               <span style={{ color: '#ddd' }}>|</span>
               <span><i className="fa-regular fa-users" style={{ marginRight: '4px', fontSize: '12px' }} />{topLevelCount} 人参与</span>
-              <span><i className="fa-regular fa-message-lines" style={{ marginRight: '4px', fontSize: '12px' }} />{total} 条评论</span>
+              <span><i className="fa-regular fa-message-lines" style={{ marginRight: '4px', fontSize: '12px' }} />{total} 条{noun}</span>
             </>
           )}
         </div>
@@ -773,7 +778,7 @@ export default function CommentList({ postId, title, onCommentCountChange, formP
         )}
       </div>
 
-      {formPlacement === 'top' && <CommentForm postId={postId} onSuccess={handleCommentSuccess} />}
+      {formPlacement === 'top' && <CommentForm postId={postId} onSuccess={handleCommentSuccess} noun={noun} />}
 
       {!loading && tree.length > 0 && (
         <div ref={listRevealRef} style={{ position: 'relative' }}>
@@ -792,14 +797,14 @@ export default function CommentList({ postId, title, onCommentCountChange, formP
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '36px 0 28px', marginBottom: '16px' }}>
           <i className="fa-solid fa-couch" style={{ fontSize: '48px', color: '#ddd' }} />
           <p style={{ fontSize: '13px', color: '#bbb', marginTop: '10px' }}>
-            沙发还空着，来发表第一条评论吧
+            沙发还空着，来发表第一条{noun}吧
           </p>
         </div>
       )}
 
       {!loading && <CommentPagination page={paged.page} totalPages={paged.totalPages} onPageChange={handlePageChange} />}
 
-      {formPlacement === 'bottom' && <CommentForm postId={postId} onSuccess={handleCommentSuccess} />}
+      {formPlacement === 'bottom' && <CommentForm postId={postId} onSuccess={handleCommentSuccess} noun={noun} />}
     </div>
   );
 }

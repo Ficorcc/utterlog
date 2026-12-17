@@ -42,9 +42,15 @@ interface CommentFormProps {
   onSuccess?: (commentId?: number) => void;
   onCancel?: () => void;
   compact?: boolean;
+  /**
+   * 这条表单里用户写下的东西叫什么 —— 文章评论区叫「评论」，留言板叫「留言」。
+   * 表单标题（发表评论 / 发表留言）、输入框占位、提交按钮（提交评论 / 提交留言）
+   * 三处文案都跟着它走。
+   */
+  noun?: string;
 }
 
-export default function CommentForm({ postId, parentId, onSuccess, onCancel, compact }: CommentFormProps) {
+export default function CommentForm({ postId, parentId, onSuccess, onCancel, compact, noun = '评论' }: CommentFormProps) {
   const { user, accessToken, logout } = useAuthStore();
   const { timeZone } = useThemeContext();
   const isAdmin = !!accessToken && !!user;
@@ -345,7 +351,7 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
           ) : (
             <i className="fa-regular fa-comment-dots" style={{ fontSize: '20px', color: 'var(--color-primary, #0052D9)' }} />
           )}
-          <span style={{ fontSize: '14px', fontWeight: 600 }}>发表评论</span>
+          <span style={{ fontSize: '14px', fontWeight: 600 }}>发表{noun}</span>
         </div>
 
         {/* Right side: user state */}
@@ -413,7 +419,7 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
             ref={textareaRef}
             value={content}
             onChange={e => setContent(e.target.value)}
-            placeholder="评论"
+            placeholder={noun}
             className="comment-textarea"
             style={{
               flex: 1, border: 'none', outline: 'none', resize: 'vertical',
@@ -490,7 +496,7 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
         style={{ padding: '8px 20px', fontSize: '13px', fontWeight: 600, border: 'none', background: 'var(--color-primary)', color: 'var(--color-primary-text, #fff)', cursor: submitting ? 'wait' : 'pointer', opacity: submitting ? 0.6 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: '80px' }}>
         {submitting ? (
           <LoadingSpinner size={14} color="currentColor" />
-        ) : '提交评论'}
+        ) : `提交${noun}`}
       </button>
     </div>
     </form>

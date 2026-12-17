@@ -12,7 +12,7 @@ const pageTitles: Record<string, string> = {
   tags: '标签',
   footprints: '足迹',
   moments: '说说',
-  guestbook: '留言板',
+  guestbook: '留言',
   about: '关于',
   friends: '朋友圈',
   coding: 'Coding',

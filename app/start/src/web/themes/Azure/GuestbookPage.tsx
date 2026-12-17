@@ -8,7 +8,7 @@ export default function GuestbookPage({ postId, commentCount }: { postId: number
   const [count, setCount] = useState(commentCount);
   return (
     <div className="azure-guestbook" id="guestbook">
-      <PageTitle title="留言板" icon="fa-regular fa-message-lines" subtitle="欢迎留下你的想法" meta={<><strong>{count}</strong> 条留言</>} />
+      <PageTitle title="留言" icon="fa-regular fa-message-lines" subtitle="欢迎留下你的想法" meta={<><strong>{count}</strong> 条留言</>} />
       <div className="azure-guestbook-body">
         <header className="azure-guestbook-intro">
           <span className="azure-guestbook-intro-icon" aria-hidden="true"><i className="fa-regular fa-pen-to-square" /></span>
@@ -18,7 +18,7 @@ export default function GuestbookPage({ postId, commentCount }: { postId: number
           </div>
         </header>
         <section className="azure-guestbook-comments" aria-label="留言与回复">
-          <CommentList postId={postId} title="留言板" onCommentCountChange={setCount} formPlacement="bottom" />
+          <CommentList postId={postId} title="留言" noun="留言" onCommentCountChange={setCount} formPlacement="bottom" />
         </section>
       </div>
     </div>
