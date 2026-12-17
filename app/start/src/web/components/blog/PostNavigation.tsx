@@ -94,6 +94,8 @@ function FadeCover({ src }: { src: string }) {
 
 interface NavPost {
   id: number;
+  /** 对外编号（永久链接用）。数据库主键跟它不是一回事，缺了就拼错链接。 */
+  display_id?: number;
   title: string;
   slug: string;
   cover_url?: string;

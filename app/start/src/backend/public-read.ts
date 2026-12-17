@@ -877,14 +877,19 @@ export async function getPostNavigation(postId: number) {
   ).catch(() => null);
   if (!current) return { prev: null, next: null };
   const pivot = current.published_at || new Date(Number(current.created_at || 0) * 1000);
+  // display_id 必须查出来：前端拿这个对象拼永久链接（buildPermalink 的
+  // %display_id% token），少了它就退回用数据库主键 —— 主键跟编号不是一回事
+  // （草稿占负数号、留言板占 0、迁移时重排过），拼出来的链接会指向别的文章。
+  // 本站永久链接是 /archives/%display_id%，70 篇文章里只有 34 篇的主键刚好
+  // 等于编号，其余的都会跳错。
   const [prev, next] = await Promise.all([
     one<Record<string, unknown>>(
-      `select id, title, slug, cover_url, published_at from ${table('posts')}
+      `select id, display_id, title, slug, cover_url, published_at from ${table('posts')}
        where status = 'publish' and type = 'post' and id <> $1 and coalesce(published_at, to_timestamp(created_at)::timestamp) < $2
        order by coalesce(published_at, to_timestamp(created_at)::timestamp) desc, id desc limit 1`, [postId, pivot],
     ).catch(() => null),
     one<Record<string, unknown>>(
-      `select id, title, slug, cover_url, published_at from ${table('posts')}
+      `select id, display_id, title, slug, cover_url, published_at from ${table('posts')}
        where status = 'publish' and type = 'post' and id <> $1 and coalesce(published_at, to_timestamp(created_at)::timestamp) > $2
        order by coalesce(published_at, to_timestamp(created_at)::timestamp) asc, id asc limit 1`, [postId, pivot],
     ).catch(() => null),

@@ -10,6 +10,8 @@ type LinkPropsNoHref = Omit<ComponentProps<typeof Link>, 'href' | 'children'>;
 interface PostLinkProps extends LinkPropsNoHref {
   post: {
     id?: number;
+    /** 对外编号（永久链接用）。缺了它就退回用主键，链接会指向别的文章。 */
+    display_id?: number;
     slug?: string;
     title?: string;
     published_at?: string | number | null;
