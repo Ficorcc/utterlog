@@ -54,6 +54,22 @@ export function sceneImageAvifSmallUrl(scene: ShanYingScene | string) {
   return `/themes/ShanYing/scenes/${safe}-1280.avif`;
 }
 
+/**
+ * 720px 宽的移动端版本（AVIF / WebP）。
+ * PageSpeed 移动端（412px × DPR 1.75 ≈ 721px）此前只能选 1280w 档，
+ * LCP 图 day-1280.avif 达 90,890 字节；720w 档只有 34,575 字节（-62%），
+ * 且高 DPI 手机仍然清晰。桌面端继续由 1280w / 1774w 承担，观感不变。
+ */
+export function sceneImageAvifMobileUrl(scene: ShanYingScene | string) {
+  const safe = (SHANYING_SCENES as readonly string[]).includes(scene) ? scene : 'day';
+  return `/themes/ShanYing/scenes/${safe}-720.avif`;
+}
+
+export function sceneImageMobileUrl(scene: ShanYingScene | string) {
+  const safe = (SHANYING_SCENES as readonly string[]).includes(scene) ? scene : 'day';
+  return `/themes/ShanYing/scenes/${safe}-720.webp`;
+}
+
 /** 按访客本地时间选场景，和原主题 `hour<6 || hour>=18` 的判定保持一致。 */
 export function sceneByHour(hour: number): ShanYingScene {
   if (hour < 5) return 'night';

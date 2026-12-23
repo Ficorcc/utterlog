@@ -37,7 +37,7 @@ import {
   ShanYingRecentHeatmap,
   useReveal,
 } from './shanying-shared';
-import { resolveScene, sceneImageUrl, sceneImageSmallUrl, sceneImageAvifUrl, sceneImageAvifSmallUrl } from './shanying-scene';
+import { resolveScene, sceneImageUrl, sceneImageSmallUrl, sceneImageAvifUrl, sceneImageAvifSmallUrl, sceneImageAvifMobileUrl, sceneImageMobileUrl } from './shanying-scene';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -258,8 +258,8 @@ export default function HomePage({
       <section className="sy-hero" data-scene={scene} aria-labelledby="sy-hero-title">
         <div className="sy-hero-scene" aria-hidden="true">
           <picture>
-            <source type="image/avif" srcSet={`${sceneImageAvifSmallUrl(scene)} 1280w, ${sceneImageAvifUrl(scene)} 1774w`} sizes="(min-width: 1048px) 1000px, calc(100vw - 48px)" />
-            <img src={sceneImageUrl(scene)} srcSet={`${sceneImageSmallUrl(scene)} 1280w, ${sceneImageUrl(scene)} 1774w`} sizes="(min-width: 1048px) 1000px, calc(100vw - 48px)" width={1774} height={887} alt="" loading="eager" fetchPriority="high" decoding="async" />
+            <source type="image/avif" srcSet={`${sceneImageAvifMobileUrl(scene)} 720w, ${sceneImageAvifSmallUrl(scene)} 1280w, ${sceneImageAvifUrl(scene)} 1774w`} sizes="(min-width: 1048px) 1000px, calc(100vw - 48px)" />
+            <img src={sceneImageUrl(scene)} srcSet={`${sceneImageMobileUrl(scene)} 720w, ${sceneImageSmallUrl(scene)} 1280w, ${sceneImageUrl(scene)} 1774w`} sizes="(min-width: 1048px) 1000px, calc(100vw - 48px)" width={1774} height={887} alt="" loading="eager" fetchPriority="high" decoding="async" />
           </picture>
           <span className="sy-hero-veil" />
         </div>
@@ -400,8 +400,8 @@ export default function HomePage({
           <button type="button" data-active={activeCategory === 'all' ? '1' : undefined} aria-pressed={activeCategory === 'all'} onClick={() => selectCategory('all')}>
             <span className="sy-hub-tab-image" aria-hidden="true">
               <picture>
-                <source type="image/avif" srcSet={sceneImageAvifSmallUrl(scene)} />
-                <img src={sceneImageSmallUrl(scene)} alt="" loading="lazy" decoding="async" />
+                <source type="image/avif" srcSet={sceneImageAvifMobileUrl(scene)} />
+                <img src={sceneImageMobileUrl(scene)} width={720} height={360} alt="" loading="lazy" decoding="async" />
               </picture>
             </span>
             <span className="sy-hub-tab-label">
@@ -417,7 +417,7 @@ export default function HomePage({
             >
               <span className="sy-hub-tab-image" aria-hidden="true">
                 {category.cover_url
-                  ? <img src={category.cover_url} alt="" loading="lazy" decoding="async" />
+                  ? <img src={category.cover_url} width={720} height={360} alt="" loading="lazy" decoding="async" />
                   : <i className={category.icon && /^fa[a-z-]*\s/.test(category.icon) ? category.icon : 'fa-regular fa-folder'} />}
               </span>
               <span className="sy-hub-tab-label">{category.name}</span>

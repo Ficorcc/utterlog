@@ -5,26 +5,21 @@ import { runtimePaths } from '@backend/paths';
 import { resolveThemeAssetPath } from '@backend/theme-assets';
 import { fileResponse, safeJoin } from '@backend/static/response';
 
-// 主题资源走这个路由动态返回（为了同时覆盖运行时上传的 content/themes），
-// 所以拿不到 Caddy `file_server` 那套缓存头 —— 浏览器每次访问都要重新下载
-// styles.css 与场景图（首页 Hero 的 LCP 图就在其中）。这里按资源类型补齐：
-//   · 带 ?v= 的（document.ts 会拼主题版本号）是内容寻址 URL，可常年 immutable
-//   · 图片文件名固定，用 1 天 + 7 天 stale-while-revalidate，换图一天内生效
-//   · 其余（json / woff2 等）7 天 + 30 天 SWR
-const IMAGE_EXTENSIONS = new Set(['.webp', '.png', '.jpg', '.jpeg', '.gif', '.avif', '.svg', '.ico']);
-
-function themeCacheControl(request: Request, filename: string) {
+// 主题资源走这个路由动态返回（为了同时覆盖运行时上传的 content/themes）。
+// 缓存头分工（避免与 Caddy 重复下发两条冲突的 Cache-Control）：
+//   · 带 ?v= 的（document.ts 会拼主题版本号）是内容寻址 URL，由这里发 1 年 immutable；
+//     Caddy 的 @static_themes 已排除带 v= 的请求，不再叠加第二条头。
+//   · 其余资源由 Caddy 的 @static_themes 统一发 7 天 + 1 天 SWR，
+//     这里不重复设置（PageSpeed 实测此前图片TTL被双头压成 1 天，白耗 36KB）。
+function themeCacheControl(request: Request) {
   try {
     if (new URL(request.url).searchParams.has('v')) {
       return 'public, max-age=31536000, immutable';
     }
   } catch {
-    // 畸形 URL 退回保守分支
+    // 畸形 URL 交给反代兜底
   }
-  const ext = (filename.toLowerCase().match(/\.[a-z0-9]+$/) || [''])[0];
-  return IMAGE_EXTENSIONS.has(ext)
-    ? 'public, max-age=86400, stale-while-revalidate=604800'
-    : 'public, max-age=604800, stale-while-revalidate=2592000';
+  return null;
 }
 
 async function themeResponse(request: Request, splat: string) {
@@ -43,7 +38,8 @@ async function themeResponse(request: Request, splat: string) {
   if (!response) return new Response('Not Found', { status: 404 });
 
   const headers = new Headers(response.headers);
-  headers.set('cache-control', themeCacheControl(request, filename));
+  const cacheControl = themeCacheControl(request);
+  if (cacheControl) headers.set('cache-control', cacheControl);
   if (request.method === 'HEAD') return new Response(null, { status: response.status, headers });
   return new Response(response.body, { status: response.status, headers });
 }

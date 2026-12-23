@@ -83,9 +83,14 @@ describe('TanStack Start document assets', () => {
       expect(fonts.some((link) => link.href.includes(family))).toBe(true);
     }
     const hrefs = links.map((link) => link.href);
-    expect(hrefs.some((href) => href.endsWith('/libs/fontawesome/7.3.1-subset/fa-subset.css'))).toBe(true);
+    // FontAwesome 子集样式表已内联进 head.styles（pageSpeed 实测外链阻塞 1,240 ms）
+    expect(hrefs.some((href) => href.endsWith('/libs/fontawesome/7.3.1-subset/fa-subset.css'))).toBe(false);
     expect(hrefs.some((href) => href.endsWith('/fonts/alimama-fangyuanti.css'))).toBe(true);
     expect(hrefs.some((href) => href.endsWith('/fonts/noto-sans-sc.css'))).toBe(true);
+    // 中文字体样式表非阻塞加载：media="print" + data-async-font，加载后切回 all
+    const asyncFonts = links.filter((link) => link['data-async-font']);
+    expect(asyncFonts).toHaveLength(2);
+    expect(asyncFonts.every((link) => link.media === 'print')).toBe(true);
     // 山映用系统 UI 字体，这四份拉丁字体样式表在这里是死重量
     expect(hrefs.some((href) => href.endsWith('/fonts/luo.css'))).toBe(false);
   });

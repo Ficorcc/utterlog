@@ -17,6 +17,15 @@ import { DefaultNotFoundPage } from '@/components/blog/defaults';
 import { StartThemeShell } from '../components/StartThemeShell';
 import { loadStartDocument } from '../server/document';
 import { startDocumentLinks } from '../lib/document';
+import { FA_SUBSET_CSS } from '../lib/fa-subset-inline';
+
+/**
+ * 把 media="print" 的中文字体样式表在加载完成后切回 media="all"。
+ * 不能用 onload= 内联事件属性 —— 全站 CSP 的 script-src-attr 'none' 会拦下它；
+ * 内联 <script> 本身受 script-src 'unsafe-inline' 允许。
+ * print 媒体让样式表非阻塞下载，切回 all 后字体按 font-display:swap 生效。
+ */
+const ASYNC_FONT_SCRIPT = `(function(){function a(e){var l=e.target;if(l&&l.getAttribute&&l.getAttribute('data-async-font'))l.media='all';}var ls=document.querySelectorAll('link[data-async-font]');for(var i=0;i<ls.length;i++){var l=ls[i];if(l.sheet)l.media='all';else l.addEventListener('load',a,{once:true});}})();`;
 import ContextMenu from '@/themes/ShanYing/ContextMenu';
 
 export const Route = createRootRoute({
@@ -42,6 +51,9 @@ export const Route = createRootRoute({
       { name: 'amber-verification', content: 'amber-verify-ficor-c2ac5d' },
     ],
     links: startDocumentLinks(loaderData),
+    // FontAwesome 子集样式表内联进 <head>：跨域名外链实测阻塞首屏 1,240 ms，
+    // 而图标字体 font-display:block 不能异步加载，内联是零闪烁的消除方式。
+    styles: [{ children: FA_SUBSET_CSS }],
     // LiteZoom —— 正文图片灯箱（缩放 / 平移 / 缩略图条）。单文件零依赖 ~20KB。
     // defer：不阻塞解析，且保证在 DOMContentLoaded 前执行完。绑定与 SPA 导航后
     // 的 refresh 见 web/lib/litezoom.ts。
@@ -53,7 +65,10 @@ export const Route = createRootRoute({
     // 别跟**与 head 平级**的那个路由级 `scripts?: () => ...` 选项搞混：那个映射到
     // match.scripts，由 <Scripts /> 渲染在 <body> 末尾。我一度以为这里用错了键、
     // 改成 `headScripts:` —— 那不是合法键，整段被静默丢弃，脚本从 HTML 里消失。
-    scripts: [{ src: 'https://litezoom.dev/litezoom.min.js', defer: true }],
+    scripts: [
+      { src: 'https://litezoom.dev/litezoom.min.js', defer: true },
+      { children: ASYNC_FONT_SCRIPT },
+    ],
   }),
   component: RootComponent,
   notFoundComponent: StartNotFound,

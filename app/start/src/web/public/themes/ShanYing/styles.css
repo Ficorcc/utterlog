@@ -1,4 +1,15 @@
-@import url('https://static.bluecdn.com/fonts/lxgw-wenkai.css');
+/* 霞鹜文楷（LXGW WenKai Light）站点子集：原完整包由 cn-font-split 拆成 90 个
+   @font-face，首页 8 个标题字却命中 6 个分片共 2,068,647 字节（Slow 4G 下与
+   LCP 图抢带宽）。这里只保留本站 71 篇文章标题/摘要/分类/标签与站点副标题实际
+   用到的 1640 个字符（0 缺字），单文件 424,120 字节，字形与字重声明一致。
+   字符集变化时重新生成同名子集并升主题版本号即可。 */
+@font-face {
+  font-family: 'LXGW WenKai';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('https://img.ficor.net/fonts/lxgw-wenkai-subset/lxgw-wenkai-1640.woff2') format('woff2');
+}
 /* 关于页样式（themes/_base/about-content.css）。
    上游 v3.0.0 把这份「页面级」样式从 globals.css 挪进了 themes/_base/blog-components.css，
    而那个 base kit 是各主题 opt-in 引的（只有 Azure 引）—— 本站自研的

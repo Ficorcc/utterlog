@@ -7,6 +7,9 @@ export type DocumentLink = {
   /** rel="preload" requires the resource type for browsers to fetch early. */
   as?: string;
   type?: string;
+  /** media="print" + data-async-font 让中文字体样式表下载但不阻塞首屏渲染。 */
+  media?: string;
+  'data-async-font'?: string;
 };
 
 export function startDocumentLinks(ctx: ThemeContextData | null | undefined): DocumentLink[] {
@@ -43,12 +46,16 @@ export function startDocumentLinks(ctx: ThemeContextData | null | undefined): Do
       href: 'https://img.ficor.net/libs/fontawesome/7.3.1-subset/fa-subset-fa-brands-400.woff2' },
     { rel: 'preload', as: 'font', type: 'font/woff2', crossOrigin: 'anonymous',
       href: 'https://img.ficor.net/libs/fontawesome/7.3.1-subset/fa-subset-fa-light-300.woff2' },
-    // 字体样式表用的是子集版：只保留本站真正会用到的图标规则，其余字节
-    // 与官方整包一致（@font-face / @supports / @media 原样保留）。
-    { rel: 'stylesheet', href: 'https://img.ficor.net/libs/fontawesome/7.3.1-subset/fa-subset.css' },
-    // 中文正文字体与标题字体，两份都是实打实的 @font-face 源，保留。
-    { rel: 'stylesheet', href: 'https://img.ficor.net/fonts/noto-sans-sc.css' },
-    { rel: 'stylesheet', href: 'https://img.ficor.net/fonts/alimama-fangyuanti.css' },
+    // FontAwesome 子集样式表内联在 __root.tsx 的 head.styles 里（FA_SUBSET_CSS）：
+    // 图标字体是 font-display:block，不能异步化，而外链这份 7.5KB(br) 的 CSS
+    // 在 PageSpeed 移动端实测阻塞首屏 1,240 ms。内联后零额外请求，图标不闪。
+    //
+    // 中文正文字体与标题字体都是 font-display:swap，用 media="print" 让浏览器
+    // 非阻塞地预取样式表，加载完成后由 head 脚本切回 media="all" 应用字形。
+    // PageSpeed 实测这两份共阻塞 1,050 ms（900 + 150），异步化后文本先用系统
+    // 字体立即绘制，字体到位再 swap，最终字形与外观完全一致。
+    { rel: 'stylesheet', href: 'https://img.ficor.net/fonts/noto-sans-sc.css', media: 'print', 'data-async-font': '1' },
+    { rel: 'stylesheet', href: 'https://img.ficor.net/fonts/alimama-fangyuanti.css', media: 'print', 'data-async-font': '1' },
     ...(ctx ? [{ rel: 'stylesheet', href: `/themes/${ctx.theme.name}/styles.css?v=${ctx.theme.manifest?.version || '0'}` }] : []),
   ];
   return links;
