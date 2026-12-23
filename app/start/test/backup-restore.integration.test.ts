@@ -34,7 +34,9 @@ integration('database bootstrap and backup restore', () => {
     expect(await readFile(upload, 'utf8')).toBe('live post');
     expect(await readFile(contentFile, 'utf8')).toBe('live post');
     expect(await readFile(untouched, 'utf8')).toBe('untouched');
-    expect(await readdir(uploads)).toEqual(['image.txt', 'untouched.txt']);
+    // readdir 返回顺序取决于文件系统的目录项顺序，CI runner 上不保证稳定；
+    // 只断言恢复后恰好是这两个文件，不依赖它们的排列顺序。
+    expect((await readdir(uploads)).sort()).toEqual(['image.txt', 'untouched.txt']);
     expect(await readdir(content)).toEqual(['theme.txt']);
     expect((await readdir(backups)).every((name) => name.endsWith('.zip'))).toBe(true);
   }
