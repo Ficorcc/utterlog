@@ -18,12 +18,18 @@ import { verifyCommentCaptcha } from './comment-captcha';
 /**
  * 「老访客自动放行」：这个邮箱以前有已通过的评论，而且这次的来路对得上。
  *
- * 两条路都算「对得上」：
+ * 三条路都算「对得上」：
  *
  *   1. 邮箱 + 服务端看到的 IP 都一样（老规矩）；
  *   2. 邮箱一样 + 访客标识的签名一样 —— 还是那个浏览器来的就算老访客。
  *      换 IP 的场景很常见（移动网络换基站、宽带重拨、换个网络环境回来），
  *      只认 IP 的话这些老读者每次回来都要重新排进待审。
+ *   3. 邮箱历史上有已通过的评论（默认 1 条，可用 comment_trust_approved_min 调整，
+ *      设为 0 关闭）—— 「审核通过」这件事本身就沉淀为邮箱信任，不再要求
+ *      IP 或浏览器能对上。后台「信任历史访客」的文案承诺的正是这一条：
+ *      「评论者邮箱或浏览器指纹之前有过通过的评论，自动通过审核」。
+ *      原来只实现了「邮箱 + 同 IP / 同浏览器」，读者换网络又换浏览器（或清了
+ *      localStorage）就失效；而反垃圾关键词/频率检查在免审之前跑，不会被绕过。
  *
  * 第 2 条比的是**签名**不是访客标识明文：访客标识是客户端自报的随机串，
  * 直接拿来当证据不成立（谁报对了都能冒充），但拿它跟库里那条已通过评论的
@@ -31,25 +37,38 @@ import { verifyCommentCaptcha } from './comment-captcha';
  * 明文比对在 SQL 里做不了（库里存的是明文），所以这条路是取回候选行、
  * 在服务端逐个比签名。
  *
- * 两条路都要求**邮箱同时对上**：只知道访客标识、邮箱随便填是不够的。
+ * 三条路都要求**邮箱同时对上**（统一忽略大小写，命中 idx_comments_author_email）：
+ * 只知道访客标识、邮箱随便填是不够的。
  */
 async function returningVisitorApproved(email: string, ip: string, visitorId: string) {
   if (!email) return false;
+  const key = email.toLowerCase();
   if (ip) {
     const sameIp = await one<{ count: string }>(
       `select count(*)::text as count from ${table('comments')}
-       where status = 'approved' and author_email = $1 and author_ip = $2`,
-      [email, ip],
+       where status = 'approved' and lower(author_email) = lower($1) and author_ip = $2`,
+      [key, ip],
     ).catch(() => null);
     if (Number(sameIp?.count || 0) > 0) return true;
   }
-  if (!visitorId) return false;
-  const rows = await many<{ visitor_id: string }>(
-    `select distinct coalesce(visitor_id,'') as visitor_id from ${table('comments')}
-     where status = 'approved' and author_email = $1 and coalesce(visitor_id,'') != ''`,
-    [email],
-  ).catch(() => []);
-  return rows.some((row) => sameVisitor(String(row.visitor_id || ''), visitorId));
+  if (visitorId) {
+    const rows = await many<{ visitor_id: string }>(
+      `select distinct coalesce(visitor_id,'') as visitor_id from ${table('comments')}
+       where status = 'approved' and lower(author_email) = lower($1) and coalesce(visitor_id,'') != ''`,
+      [key],
+    ).catch(() => []);
+    if (rows.some((row) => sameVisitor(String(row.visitor_id || ''), visitorId))) return true;
+  }
+  const minApproved = Number.parseInt(String(await optionValue('comment_trust_approved_min', '1')), 10);
+  if (Number.isFinite(minApproved) && minApproved > 0) {
+    const approved = await one<{ count: string }>(
+      `select count(*)::text as count from ${table('comments')}
+       where status = 'approved' and lower(author_email) = lower($1)`,
+      [key],
+    ).catch(() => null);
+    if (Number(approved?.count || 0) >= minApproved) return true;
+  }
+  return false;
 }
 
 export type PublicCommentRequest = {
@@ -189,8 +208,9 @@ export async function createPublicComment(input: unknown, request: PublicComment
   // 打开、配好 provider、测试通过，线上一条都没审，后台还没有任何提示。
   //
   // 现在只要开了 ai_comment_audit_enabled 就跑，与「评论需要人工审核」解耦：
-  // 审核判不通过按 failAction 处理；判通过则继续走下面的人工审核开关（AI 说没问题
-  // 不等于站长不想再看一眼）；判不了（auditCommentContent 返回 null）就当没审过。
+  // 判不通过按 failAction 处理；判通过则视为已审核，即使开了人工审核也自动上墙
+  // （否则新访客的评论仍需逐条人工点通过，AI 审核等于白开）；判不了
+  // （auditCommentContent 返回 null）就当没审过，交回人工审核开关决定。
   const aiAudit = status === 'pending' && request.userId === 0
     ? await auditCommentContent(content).catch((err) => {
         console.warn('[ai-audit] 审核调用失败，按未审核处理:', err instanceof Error ? err.message : err);
@@ -198,16 +218,20 @@ export async function createPublicComment(input: unknown, request: PublicComment
       })
     : null;
   const auditRan = status === 'pending' && request.userId === 0;
+  let aiRejected = false;
   if (aiAudit && !aiAudit.passed) {
     const failAction = await aiAuditFailAction();
     // reject 落 spam，pending 留待人工，ignore 不动 —— 无论哪种都跳过下面的
     // 自动放行，否则刚判定的结果会被立刻覆盖掉
     if (failAction === 'reject') status = 'spam';
+    else if (failAction === 'pending') aiRejected = true;
   }
 
-  if (status === 'pending' && (await optionValue('comment_moderation', 'false')) !== 'true') {
-    // AI 判过不通过的（failAction=pending/ignore）不在这里放行，留给人工看
-    if (!(aiAudit && !aiAudit.passed)) status = 'approved';
+  if (status === 'pending' && !aiRejected) {
+    // AI 明确判通过（或没开 AI 审核）时按全局审核开关决定；
+    // AI 判不通过且 failAction=pending 的留待人工看。
+    const requireModeration = (await optionValue('comment_moderation', 'false')) === 'true';
+    if (!requireModeration || aiAudit?.passed) status = 'approved';
   }
   const geo = await resolveCommentGeo(request.ip);
   const now = nowUnix();

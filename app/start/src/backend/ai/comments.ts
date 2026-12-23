@@ -53,6 +53,22 @@ function renderTemplate(template: string, vars: Record<string, string>) {
   return out;
 }
 
+/**
+ * 后台「清空提示词即恢复默认」的约定在这里兑现。
+ *
+ * `optionValue(key, fallback)` 只在**行不存在**时回退，行存在但值为空串时
+ * 返回 ''。生产库里 `ai_comment_audit_prompt` 和 `ai_comment_reply_prompt`
+ * 就是空串（后台保存时 `s.xxx || ''` 写入的），于是发给模型的 user content
+ * 是空的 —— 审核日志 prompt_tokens 恒为 4、模型答非所问、92 条审核全部
+ * 「未判定」→ 所有评论转 pending。
+ *
+ * 与 routes/ai.ts 的 resolvedPrompt 保持一致：空串/纯空白都回退内置提示词。
+ */
+async function resolvedCommentPrompt(optionKey: string, fallback: string) {
+  const saved = (await optionValue(optionKey, '')).trim();
+  return saved || fallback;
+}
+
 function aiPurposeForAction(action: string) {
   if (action === 'comment-audit') return 'comment-audit';
   if (action === 'comment-reply') return 'comment-reply';
@@ -260,7 +276,7 @@ export async function logAuditDecision(
 
 export async function auditCommentContent(content: string): Promise<AiAuditResult | null> {
   if (!boolValue(await optionValue('ai_comment_audit_enabled', 'false'))) return null;
-  const prompt = renderTemplate(await optionValue('ai_comment_audit_prompt', commentAuditDefaultPrompt), { content });
+  const prompt = renderTemplate(await resolvedCommentPrompt('ai_comment_audit_prompt', commentAuditDefaultPrompt), { content });
   const raw = await callAiText([{ role: 'user', content: prompt }], 'comment-audit');
   const result = parseAuditResult(raw);
   if (!result) {
@@ -389,7 +405,7 @@ export async function enqueueAiCommentReply(input: {
     const delay = await replyDelayMs();
     if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
     const contextBlock = await buildReplyContext(input.postId, input.parentId);
-    const prompt = renderTemplate(await optionValue('ai_comment_reply_prompt', commentReplyDefaultPrompt), {
+    const prompt = renderTemplate(await resolvedCommentPrompt('ai_comment_reply_prompt', commentReplyDefaultPrompt), {
       content: input.content.slice(0, 2000),
       context_block: contextBlock,
     });

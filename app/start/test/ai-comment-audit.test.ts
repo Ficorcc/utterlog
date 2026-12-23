@@ -23,6 +23,10 @@ let aiShouldThrow: Error | null = null;
 let insertedStatus = '';
 /** 模型被调用的次数 —— 用它确认「审核到底跑没跑」。 */
 let aiCalls = 0;
+/** 最近一次发给模型的请求体 —— 用来确认空提示词确实回退了默认模板。 */
+let lastRequestBody = '';
+/** 该邮箱历史已通过评论数（模拟「老访客邮箱信任」）。 */
+let approvedEmailCount = '0';
 
 mock.module('../src/backend/db/options', () => ({
   optionValue: async (name: string, fallback = '') => options[name] ?? fallback,
@@ -37,7 +41,11 @@ mock.module('../src/backend/db/helpers', () => ({
       return aiShouldThrow ? null : { id: 1, endpoint: 'https://api.example.com/v1/chat', model: 'gpt', api_key: 'k', timeout: 30 };
     }
     if (sql.includes('from') && sql.includes('posts')) return { id: 31, title: 'T', slug: 's', allow_comment: true };
-    if (sql.includes('count(*)')) return { count: '0' };
+    if (sql.includes('count(*)')) {
+      // 邮箱历史 approved 计数（唯一一条同时含 lower(author_email) 且不含 author_ip 的 count 查询）
+      if (sql.includes('lower(author_email)') && !sql.includes('author_ip')) return { count: approvedEmailCount };
+      return { count: '0' };
+    }
     return null;
   },
   many: async (sql: string, params: unknown[] = []) => {
@@ -118,8 +126,9 @@ mock.module('../src/backend/geoip', () => ({
 
 // 只桩掉网络，审核判定逻辑本身要真跑
 const originalFetch = globalThis.fetch;
-globalThis.fetch = (async () => {
+globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
   aiCalls += 1;
+  lastRequestBody = String(init?.body || '');
   if (aiShouldThrow) throw aiShouldThrow;
   return new Response(JSON.stringify({ choices: [{ message: { content: aiRawResponse } }] }), { status: 200 });
 }) as typeof fetch;
@@ -133,6 +142,8 @@ beforeEach(() => {
   aiShouldThrow = null;
   insertedStatus = '';
   aiCalls = 0;
+  lastRequestBody = '';
+  approvedEmailCount = '0';
 });
 
 describe('模型输出的容错', () => {
@@ -276,6 +287,76 @@ describe('审核不再被全局审核开关短路', () => {
     options.ai_comment_audit_fail_action = 'pending';
     aiRawResponse = '{"passed": false, "confidence": 0.99, "reason": "疑似广告"}';
     expect(await submit('承接各类推广业务，价格优惠')).toBe('pending');
+  });
+});
+
+describe('空提示词回退默认模板', () => {
+  test('后台保存的空串不能把空 user content 发给模型', async () => {
+    options.ai_comment_audit_prompt = '';
+    aiRawResponse = '{"passed": true, "confidence": 0.95, "reason": "正常讨论"}';
+    const result = await auditCommentContent('这是一条真实评论');
+    expect(result?.passed).toBe(true);
+    const messages = JSON.parse(lastRequestBody).messages as { role: string; content: string }[];
+    expect(messages[0].content).toContain('你是 Utterlog 博客的评论审核员');
+    expect(messages[0].content).toContain('这是一条真实评论');
+  });
+
+  test('自定义提示词仍然生效', async () => {
+    options.ai_comment_audit_prompt = '自定义规则：{content}';
+    aiRawResponse = '{"passed": true, "confidence": 0.95}';
+    await auditCommentContent('测试文本');
+    const messages = JSON.parse(lastRequestBody).messages as { role: string; content: string }[];
+    expect(messages[0].content).toBe('自定义规则：测试文本');
+  });
+});
+
+describe('老访客邮箱信任与人工审核协同', () => {
+  async function submitWith(overrides: Record<string, unknown> = {}, ip = '203.0.113.9') {
+    insertedStatus = '';
+    await createPublicComment(
+      { post_id: 31, content: '这篇写得不错，讲得很清楚', author_name: '访客', author_email: 'guest@example.com', ...overrides },
+      { ip, userAgent: 'Mozilla/5.0', passportToken: '', userId: 0 },
+    );
+    return insertedStatus;
+  }
+
+  test('邮箱历史有通过评论时，换 IP + 换浏览器也自动放行且跳过 AI 审核', async () => {
+    options.ai_comment_audit_enabled = 'true';
+    options.comment_moderation = 'true';
+    approvedEmailCount = '1';
+    aiRawResponse = '{"passed": false, "confidence": 0.99, "reason": "垃圾广告"}';
+    expect(await submitWith({ visitor_id: 'another-browser-uuid' }, '198.51.100.7')).toBe('approved');
+    expect(aiCalls).toBe(0);
+  });
+
+  test('邮箱信任阈值可调，未达标时不放行', async () => {
+    options.comment_trust_approved_min = '2';
+    options.comment_moderation = 'true';
+    options.ai_comment_audit_enabled = 'false';
+    approvedEmailCount = '1';
+    expect(await submitWith({}, '198.51.100.7')).toBe('pending');
+  });
+
+  test('开启人工审核时，AI 明确判通过仍自动上墙', async () => {
+    options.comment_moderation = 'true';
+    options.ai_comment_audit_enabled = 'true';
+    aiRawResponse = '{"passed": true, "confidence": 0.95, "reason": "正常讨论"}';
+    expect(await submitWith()).toBe('approved');
+  });
+
+  test('开启人工审核时，AI 未判定仍留待人工', async () => {
+    options.comment_moderation = 'true';
+    options.ai_comment_audit_enabled = 'true';
+    aiRawResponse = '模型没按格式回答';
+    expect(await submitWith()).toBe('pending');
+  });
+
+  test('开启人工审核且 AI 判不通过（fail_action=pending）时留待人工', async () => {
+    options.comment_moderation = 'true';
+    options.ai_comment_audit_enabled = 'true';
+    options.ai_comment_audit_fail_action = 'pending';
+    aiRawResponse = '{"passed": false, "confidence": 0.99, "reason": "疑似广告"}';
+    expect(await submitWith()).toBe('pending');
   });
 });
 
