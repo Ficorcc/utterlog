@@ -3,10 +3,16 @@
 # 之前仓库里没有任何自动升级机制：6 条依赖通告（5 high + 1 moderate）躺在
 # 锁文件里没人发现，直到第四轮审计才手工 `bun audit fix` 清掉。
 # 每周检查一次，PR 走正常的 CI（类型检查 + 构建 + 测试），不直接推 main。
+#
+# 2026-12-24：package-ecosystem 从 npm 改为 bun。本项目由 Bun 管理，唯一锁文件
+# 是文本格式 bun.lock（lockfileVersion 1）；Dependabot 的 npm 更新器无法更新
+# bun.lock，因此 2026-12-23 的 parse5 高危通告 GHSA-wp8c-jm64-5g84 与
+# 2026-12-16 的 node-semver 通告都没有自动生成 PR，CI 的 `bun audit` 才反复红灯。
+# GitHub Dependabot 已原生支持 bun（>=1.1.39，文本 bun.lock，版本与安全更新）。
 version: 2
 
 updates:
-  - package-ecosystem: npm
+  - package-ecosystem: bun
     directory: /
     schedule:
       interval: weekly
