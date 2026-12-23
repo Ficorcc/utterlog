@@ -515,7 +515,10 @@ export default function HomePage({
 
               <aside className="sy-hub-preview" aria-hidden="true">
                 {heroPost ? (
-                  <PostLink post={heroPost} className="sy-hub-preview-inner">
+                  /* 预览卡是左侧列表当前项的视觉放大，重复入口不进 Tab 序；
+                     否则 aria-hidden 内含可聚焦 <a> 会同时违反 aria-hidden-focus
+                     与 agent-accessibility-tree。鼠标点击仍可正常跳转。 */
+                  <PostLink post={heroPost} className="sy-hub-preview-inner" tabIndex={-1}>
                     {heroCover
                       ? <img src={heroCover} alt="" loading="lazy" decoding="async" />
                       : <span className="sy-hub-preview-blank"><i className="fa-regular fa-image" /></span>}
