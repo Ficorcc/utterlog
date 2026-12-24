@@ -7,6 +7,8 @@
 
 ## 未发布
 
+- **消除 CI 日志的 DEP0169 / DEP0040 弃用警告**：`ci.yml` 里的 `actions/cache@v4` 在 `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true` 下由 Node 24 执行，其打包后的 `dist/restore/index.js` 仍含 `url.parse()` 与 `require("punycode")`；Node 24 起 DEP0169 属「应用（非 node_modules）弃用」，打包单文件不再位于 node_modules 路径下，因此每次缓存还原都会打印 `[DEP0169] url.parse()` 与 `[DEP0040] punycode`。升级到 `actions/cache@v6`（v6.1.0 的打包产物已移除 `url` / `punycode` 引用，输入参数完全兼容，原有缓存 key 可直接命中），CI run 51470916687 全部步骤通过、日志 0 条 `DeprecationWarning`。
+
 - **自动依赖更新改用 Bun 更新器，并补齐备份恢复测试的顺序断言**：核查最近一个月 12 封 `[Ficorcc/utterlog] Run failed: CI` 邮件后确认全部已有修复，但发现 `.github/dependabot.yml` 配的是 `package-ecosystem: npm` —— 本项目实际由 Bun 管理、唯一锁文件是文本 `bun.lock`，npm 更新器不会更新 `bun.lock`，所以 12-16 的 node-semver 与 12-23 的 parse5 高危通告都没有自动生成 PR，只能等 CI 的 `bun audit` 红灯。现改为 GitHub 原生支持的 `package-ecosystem: bun`（>=1.1.39，文本 bun.lock），安全与版本更新 PR 照常走 CI；同时给 `backup-restore.integration.test.ts` 的 `readdir(content)` 补 `.sort()`，消除同类目录项顺序隐患。
 
 - **修复 CI 红灯：依赖高危漏洞与备份恢复测试的顺序敏感断言**：12-23 起 `CI - main`（1e6fd91 / 85ad278 / 396abbf）连续失败，唯一失败步骤是 `bun audit` 报 `parse5@7.3.0` 高危漏洞 GHSA-wp8c-jm64-5g84（`>=7.0.0 <8.1.1`，低代理对错误配对导致拒绝服务），依赖链为 `utterlog-admin > rehype-raw > hast-util-raw > parse5` 与 `utterlog-start > rehype-prism-plus > rehype-parse > hast-util-from-html > parse5`；与代码改动无关，是新通告使旧锁文件失效。上游已在原主版本内发布兼容修复（`hast-util-raw@9.2.2` 依赖 `parse5 ^8.1.0`、`hast-util-from-html@2.1.0` 依赖 `parse5 ^8.0.0`），用 `bun update` 把这四个包（含 `parse5@8.1.1`、`entities@9.0.0`）升级到位，`bun.lock` 仅 4 行变更、无需 overrides 或改 `package.json`。随后 `bun audit` 绿了，但 CI 暴露出 `backup-restore.integration.test.ts` 里 `readdir(uploads)` 的断言依赖目录项返回顺序（CI runner 上不稳定），补 `.sort()` 后 GitHub Actions 全部 14 步通过（run 51453496216）。
