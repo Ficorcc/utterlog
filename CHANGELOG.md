@@ -7,6 +7,8 @@
 
 ## 未发布
 
+- **重梳建站天数计算：兑现后台「建站时间」配置，改按站点时区自然日计天**：后台「设置 → 常规 → 建站时间」`site_since`（本站已填 `2008-10-07`）此前没有任何代码读取，`archiveStatsPayload()` 的 `days` 只取最早已发布文章的 Unix 秒（本站 `2015-12-14 17:52 UTC`）做 `Math.ceil((now - firstAt) / 86400) + 1`，既忽略了站长配置，又混用 UTC 瞬时与站点自然日，还会在首篇文章发布当天从 1 跳到 2。新增 `services/site-age.ts` 统一口径：优先取合法的 `site_since`（`YYYY-MM-DD`），留空或非法再退回最早已发布文章在站点时区下的自然日，按自然日含首尾计天（建站当天 = 1 天），起点晚于今天返回 0；后台概览、关于页、归档页及各主题的「建站天数」和 `/api/v1/archive/stats` 共用此结果，本站由 4,029 天更正为 6,654 天（2026-12-25）。新增 7 条纯函数回归测试，覆盖时区跨日、闰年、夏令时、非法与未来日期。
+
 - **评论新增黑名单拦截，封禁「biotage过柱机」垃圾评论者**：站长反馈的垃圾评论用正常感想做正文、把 SEO 关键词塞在作者名里（`biotage过柱机` / `kelala@htomail.com` / `180.165.52.240`，历史还用过 `139.227.254.106`；生产库 id 3009、2845 两条已是 `trash`）。此前站点只有硬编码关键词 / 临时邮箱 / 频率反垃圾，没有按 IP、邮箱、作者名封禁的能力。现在 `services/public-comments.ts` 新增 `isBlacklisted`，内置上述四项，命中即 `spam` 且在 `isSpamComment` 最前面短路（AI 审核、老访客邮箱信任、频率查询均不再执行）；另支持 `comment_blacklist` 选项每行追加一条（IP、邮箱、`@域名` 或作者名关键词），日后封禁新来源无需改代码发版。新增 5 条回归测试，含大小写变体与正常访客不误杀。
 
 - **消除 CI 日志的 DEP0169 / DEP0040 弃用警告**：`ci.yml` 里的 `actions/cache@v4` 在 `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true` 下由 Node 24 执行，其打包后的 `dist/restore/index.js` 仍含 `url.parse()` 与 `require("punycode")`；Node 24 起 DEP0169 属「应用（非 node_modules）弃用」，打包单文件不再位于 node_modules 路径下，因此每次缓存还原都会打印 `[DEP0169] url.parse()` 与 `[DEP0040] punycode`。升级到 `actions/cache@v6`（v6.1.0 的打包产物已移除 `url` / `punycode` 引用，输入参数完全兼容，原有缓存 key 可直接命中），CI run 51470916687 全部步骤通过、日志 0 条 `DeprecationWarning`。

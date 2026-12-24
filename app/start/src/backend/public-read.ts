@@ -12,8 +12,9 @@ import {
   stripSiteOrigin,
   stripSiteOriginList,
 } from './public-post-fields';
-import { intParam, many, nowUnix, one } from './db/helpers';
+import { intParam, many, one } from './db/helpers';
 import { optionValue } from './db/options';
+import { siteAgeDays } from './services/site-age';
 import { parsePermalinkPath } from './services/permalink';
 import { readOptionMap, siteTimeZone } from './services/options';
 import { siteTotalViews } from './services/analytics';
@@ -433,7 +434,7 @@ export async function listMetasForAdmin(type: MetaType, includeEmpty = false) {
 }
 
 export async function archiveStatsPayload() {
-  const [posts, comments, words, firstPost, totalViews, heatmap, archives] = await Promise.all([
+  const [posts, comments, words, firstPost, totalViews, heatmap, archives, siteSince, timeZone] = await Promise.all([
     one<{ count: string }>(
       // 文章数只算 type='post' 的文章；留言板线程（type='guestbook'）单独计数，
       // 既不进文章数，也不占文章编号（它的 display_id 恒为 0）。
@@ -469,9 +470,13 @@ export async function archiveStatsPayload() {
        group by year, month
        order by year desc, month desc`,
     ).catch(() => []),
+    optionValue('site_since', ''),
+    siteTimeZone(),
   ]);
+  // 建站天数优先取后台「建站时间」，留空才退回最早已发布文章；
+  // 统一按站点时区自然日含首尾计天，详见 services/site-age.ts。
   const firstAt = Number(firstPost?.first_at || 0);
-  const days = firstAt > 0 ? Math.max(1, Math.ceil((nowUnix() - firstAt) / 86400) + 1) : 0;
+  const days = siteAgeDays({ since: siteSince, firstPostAt: firstAt, timeZone });
   return {
     post_count: Number(posts?.count || 0),
     comment_count: Number(comments?.count || 0),
