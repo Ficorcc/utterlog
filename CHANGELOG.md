@@ -7,6 +7,8 @@
 
 ## 未发布
 
+- **评论新增黑名单拦截，封禁「biotage过柱机」垃圾评论者**：站长反馈的垃圾评论用正常感想做正文、把 SEO 关键词塞在作者名里（`biotage过柱机` / `kelala@htomail.com` / `180.165.52.240`，历史还用过 `139.227.254.106`；生产库 id 3009、2845 两条已是 `trash`）。此前站点只有硬编码关键词 / 临时邮箱 / 频率反垃圾，没有按 IP、邮箱、作者名封禁的能力。现在 `services/public-comments.ts` 新增 `isBlacklisted`，内置上述四项，命中即 `spam` 且在 `isSpamComment` 最前面短路（AI 审核、老访客邮箱信任、频率查询均不再执行）；另支持 `comment_blacklist` 选项每行追加一条（IP、邮箱、`@域名` 或作者名关键词），日后封禁新来源无需改代码发版。新增 5 条回归测试，含大小写变体与正常访客不误杀。
+
 - **消除 CI 日志的 DEP0169 / DEP0040 弃用警告**：`ci.yml` 里的 `actions/cache@v4` 在 `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true` 下由 Node 24 执行，其打包后的 `dist/restore/index.js` 仍含 `url.parse()` 与 `require("punycode")`；Node 24 起 DEP0169 属「应用（非 node_modules）弃用」，打包单文件不再位于 node_modules 路径下，因此每次缓存还原都会打印 `[DEP0169] url.parse()` 与 `[DEP0040] punycode`。升级到 `actions/cache@v6`（v6.1.0 的打包产物已移除 `url` / `punycode` 引用，输入参数完全兼容，原有缓存 key 可直接命中），CI run 51470916687 全部步骤通过、日志 0 条 `DeprecationWarning`。
 
 - **自动依赖更新改用 Bun 更新器，并补齐备份恢复测试的顺序断言**：核查最近一个月 12 封 `[Ficorcc/utterlog] Run failed: CI` 邮件后确认全部已有修复，但发现 `.github/dependabot.yml` 配的是 `package-ecosystem: npm` —— 本项目实际由 Bun 管理、唯一锁文件是文本 `bun.lock`，npm 更新器不会更新 `bun.lock`，所以 12-16 的 node-semver 与 12-23 的 parse5 高危通告都没有自动生成 PR，只能等 CI 的 `bun audit` 红灯。现改为 GitHub 原生支持的 `package-ecosystem: bun`（>=1.1.39，文本 bun.lock），安全与版本更新 PR 照常走 CI；同时给 `backup-restore.integration.test.ts` 的 `readdir(content)` 补 `.sort()`，消除同类目录项顺序隐患。

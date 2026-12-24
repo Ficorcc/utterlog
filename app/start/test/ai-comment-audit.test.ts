@@ -360,6 +360,57 @@ describe('老访客邮箱信任与人工审核协同', () => {
   });
 });
 
+describe('评论黑名单', () => {
+  async function submitWith(overrides: Record<string, unknown> = {}, ip = '203.0.113.9') {
+    insertedStatus = '';
+    await createPublicComment(
+      {
+        post_id: 31,
+        content: '光落在纸页上，也落在这几行字里',
+        author_name: '正常访客',
+        author_email: 'guest@example.com',
+        ...overrides,
+      },
+      { ip, userAgent: 'Mozilla/5.0', passportToken: '', userId: 0 },
+    );
+    return insertedStatus;
+  }
+
+  test('命中黑名单 IP 直接 spam，短路 AI 审核且不被老访客信任放行', async () => {
+    options.comment_moderation = 'true';
+    options.comment_trust_returning = 'true';
+    approvedEmailCount = '5';
+    aiRawResponse = '{"passed": true, "confidence": 0.99}';
+    expect(await submitWith({}, '180.165.52.240')).toBe('spam');
+    expect(aiCalls).toBe(0);
+  });
+
+  test('命中黑名单邮箱（换 IP、换作者名）直接 spam', async () => {
+    expect(await submitWith({ author_email: 'kelala@htomail.com' }, '198.51.100.20')).toBe('spam');
+    expect(aiCalls).toBe(0);
+  });
+
+  test('命中黑名单作者名（大小写变体）直接 spam', async () => {
+    expect(await submitWith({ author_name: 'BIOTAGE过柱机官方' }, '198.51.100.21')).toBe('spam');
+    expect(aiCalls).toBe(0);
+  });
+
+  test('可通过 comment_blacklist 选项追加 IP、邮箱、@域名与作者名关键词', async () => {
+    options.comment_blacklist = ['198.51.100.23', 'spam@example.com', '@junkmail.test', '推广机器人'].join('\n');
+    expect(await submitWith({}, '198.51.100.23')).toBe('spam');
+    expect(await submitWith({ author_email: 'spam@example.com' })).toBe('spam');
+    expect(await submitWith({ author_email: 'a@junkmail.test' })).toBe('spam');
+    expect(await submitWith({ author_name: '推广机器人小助手' })).toBe('spam');
+    aiRawResponse = '{"passed": true, "confidence": 0.99}';
+    expect(await submitWith()).toBe('approved');
+  });
+
+  test('正常访客不受黑名单影响', async () => {
+    aiRawResponse = '{"passed": true, "confidence": 0.99}';
+    expect(await submitWith({ author_name: 'biotage 仪器爱好者' })).toBe('approved');
+  });
+});
+
 afterAll(() => {
   globalThis.fetch = originalFetch;
 });

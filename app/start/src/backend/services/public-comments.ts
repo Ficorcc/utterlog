@@ -110,7 +110,40 @@ const SPAM_WORDS_ZH = [
 ];
 const SPAM_EN_RE = new RegExp(`\\b(${SPAM_WORDS_EN.map((w) => w.replace(/ /g, '\\s+')).join('|')})\\b`, 'i');
 
-async function isSpamComment(content: string, email: string, ip: string) {
+/**
+ * 评论黑名单。命中即 spam，短路 AI 审核、老访客免审与频率查询。
+ *
+ * 内置名单是已确认的 SEO 引流机器人：作者名塞关键词、正文伪装成正常感想，
+ * 换 IP 和浏览器反复投稿。站长日后追加无需改代码发版 —— 在 `comment_blacklist`
+ * 选项里每行写一条，支持 IP、邮箱、`@域名` 或作者名关键词。
+ */
+const BLOCKED_IPS = new Set(['180.165.52.240', '139.227.254.106']);
+const BLOCKED_EMAILS = new Set(['kelala@htomail.com']);
+const BLOCKED_AUTHOR_PATTERNS = ['biotage过柱机'];
+
+async function isBlacklisted(authorName: string, email: string, ip: string) {
+  const norm = (value: string) => value.trim().toLowerCase();
+  const ipKey = norm(ip);
+  const emailKey = norm(email);
+  const authorKey = norm(authorName);
+  if (BLOCKED_IPS.has(ipKey)) return true;
+  if (BLOCKED_EMAILS.has(emailKey)) return true;
+  if (BLOCKED_AUTHOR_PATTERNS.some((word) => authorKey.includes(word))) return true;
+  const extra = String(await optionValue('comment_blacklist', ''))
+    .split(/[\r\n,;]+/)
+    .map(norm)
+    .filter(Boolean);
+  if (!extra.length) return false;
+  const domain = emailKey.split('@')[1] || '';
+  return extra.some((entry) => {
+    if (entry.startsWith('@')) return Boolean(domain) && entry.slice(1) === domain;
+    if (entry.includes('@')) return entry === emailKey;
+    return entry === ipKey || (Boolean(authorKey) && authorKey.includes(entry));
+  });
+}
+
+async function isSpamComment(content: string, authorName: string, email: string, ip: string) {
+  if (await isBlacklisted(authorName, email, ip)) return true;
   const lower = content.toLowerCase();
   if ((lower.match(/https?:\/\//g) || []).length > 2) return true;
   if (SPAM_EN_RE.test(content)) return true;
@@ -150,6 +183,7 @@ export async function createPublicComment(input: unknown, request: PublicComment
   if ((await optionValue('allow_comments', 'true')) === 'false') throw new PublicWriteError(400, 'BAD_REQUEST', '站点已关闭评论');
 
   const authorEmail = String(body.author_email || body.email || '').trim();
+  const authorName = String(body.author_name || body.author || body.name || '');
   // 客户端自报的访客标识：浏览器 localStorage 里的 UUID。
   //
   // 它**不是**身份凭证（谁报对了都能冒充），所以编辑权限另有服务端签发的
@@ -196,7 +230,7 @@ export async function createPublicComment(input: unknown, request: PublicComment
   if (status === 'pending' && !(await verifyCommentCaptcha(body))) {
     throw new PublicWriteError(400, 'CAPTCHA_INVALID', '验证码错误或已过期');
   }
-  if (status === 'pending' && await isSpamComment(content, authorEmail, request.ip)) status = 'spam';
+  if (status === 'pending' && await isSpamComment(content, authorName, authorEmail, request.ip)) status = 'spam';
   if (status === 'pending' && (await optionValue('comment_trust_returning', 'true')) !== 'false') {
     if (await returningVisitorApproved(authorEmail, request.ip, visitorId)) status = 'approved';
   }
