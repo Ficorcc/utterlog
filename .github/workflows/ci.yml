@@ -42,7 +42,7 @@ jobs:
       - name: Cache Bun dependencies
         # 缓存 bun 的全局下载缓存：bun install 每次都要重新下一遍包，
         # 锁文件不变时这些包也不会变。
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
