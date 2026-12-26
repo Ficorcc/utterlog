@@ -357,7 +357,17 @@ export default function VisitorMap({ period }: { period: string }) {
 
       let readyResolve!: () => void;
       const ready = new Promise<void>((resolve) => { readyResolve = resolve; });
-      map.on('complete', () => readyResolve());
+      let readyResolved = false;
+      let readyFallback = 0;
+      const markReady = () => {
+        if (readyResolved || destroyed) return;
+        readyResolved = true;
+        window.clearTimeout(readyFallback);
+        readyResolve();
+      };
+      map.on('complete', markReady);
+      map.on('maploaded', markReady);
+      readyFallback = window.setTimeout(markReady, 1200);
       render(clustersRef.current, onlineRef.current);
 
       const adapter: VisitorAdapter = {
@@ -366,6 +376,7 @@ export default function VisitorMap({ period }: { period: string }) {
         destroy: () => {
           if (destroyed) return;
           destroyed = true;
+          window.clearTimeout(readyFallback);
           for (const overlay of overlays) overlay.setMap(null);
           overlays = [];
           infoWindow.close();

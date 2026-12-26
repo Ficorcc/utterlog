@@ -412,7 +412,19 @@ export default function FootprintMap({
 
       let readyResolve!: () => void;
       const ready = new Promise<void>((resolve) => { readyResolve = resolve; });
-      map.on('complete', () => readyResolve());
+      let readyResolved = false;
+      let readyFallback = 0;
+      const markReady = () => {
+        if (readyResolved || destroyed) return;
+        readyResolved = true;
+        window.clearTimeout(readyFallback);
+        readyResolve();
+      };
+      // AMap 的 complete 在 DOM 渲染兜底或某些网络条件下可能不触发；
+      // maploaded / complete 任一到达即算就绪，并有 1.2s 兜底，避免竞速时被误判超时。
+      map.on('complete', markReady);
+      map.on('maploaded', markReady);
+      readyFallback = window.setTimeout(markReady, 1200);
 
       const markers = markerGroups.map((group) => group.marker);
       if (markers.length === 1) {
@@ -426,6 +438,7 @@ export default function FootprintMap({
         destroy: () => {
           if (destroyed) return;
           destroyed = true;
+          window.clearTimeout(readyFallback);
           window.removeEventListener('resize', syncActive);
           onActiveMarkerChangeRef.current?.(null);
           map.destroy();
