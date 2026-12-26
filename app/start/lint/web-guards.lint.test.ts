@@ -219,4 +219,11 @@ describe('山映足迹页容器不铺白底', () => {
     const css = sourceOf('web/themes/ShanYing/styles.css');
     expect(css).toMatch(/html\[data-theme='ShanYing'\] \.footprint-page\s*\{\s*background:\s*transparent;\s*\}/);
   });
+
+  test('地图图层浅色模式走 multiply 去白底，暗色模式不混合', () => {
+    const css = sourceOf('web/themes/ShanYing/styles.css');
+    expect(css).toMatch(/html\[data-theme='ShanYing'\] \.footprint-map \.amap-container\s*\{[^}]*background:\s*transparent;[^}]*background-image:\s*none;/);
+    expect(css).toMatch(/html\[data-theme='ShanYing'\]:not\(\[data-shanying-mode='dark'\]\) \.footprint-map-layer\s*\{\s*mix-blend-mode:\s*multiply;/);
+    expect(css).toMatch(/prefers-color-scheme: dark[\s\S]*mix-blend-mode:\s*normal;/);
+  });
 });

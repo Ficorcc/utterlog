@@ -4768,6 +4768,26 @@ html[data-theme='ShanYing'] .footprint-page {
   background: transparent;
 }
 
+/* 地图也不留白底：高德容器自带 #f1f1f1 与网格占位图，瓦片本身还是米白陆地，
+   整块地图在网格纸背景上像贴了一张白纸。浅色模式把地图图层设为 multiply ——
+   白/米白与纸色相乘后等于透出网格纸，边界线、海洋、标记照常保留；容器占位
+   背景一并透明。暗色模式（data-shanying-mode=dark 或系统深色）不混合，避免
+   与深色底相乘后地图发黑。Azure 仍走它自己的基线样式，不受影响。 */
+html[data-theme='ShanYing'] .footprint-map .amap-container {
+  background: transparent;
+  background-image: none;
+}
+
+html[data-theme='ShanYing']:not([data-shanying-mode='dark']) .footprint-map-layer {
+  mix-blend-mode: multiply;
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme='ShanYing']:not([data-shanying-mode='light']) .footprint-map-layer {
+    mix-blend-mode: normal;
+  }
+}
+
 html[data-theme='ShanYing'] .footprint-search {
   width: 260px;
   height: 38px;

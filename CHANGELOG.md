@@ -7,6 +7,8 @@
 
 ## 未发布
 
+- **足迹页地图也不再是白底**：站长反馈顶端透明后地图那一块仍是一整张白纸。CDP 实测 `.footprint-map` / `.footprint-map-layer` 本身透明，白底来自高德 `AMap.Map` 注入容器的 `#f1f1f1` + 网格占位图，以及瓦片自身的米白陆地；只把容器背景改透明（对照实验）地图仍是米白。现于 ShanYing 浅色模式下把 `.footprint-map-layer` 设为 `mix-blend-mode: multiply`，白/米白与网格纸相乘后透出纸色，而国界、海洋、定位点照常保留；高德容器占位背景一并置透明，暗色模式（`data-shanying-mode=dark` 或系统深色）不混合以免地图发黑，Azure 不受影响。山映主题版本升 1.3.86 并同步 public 样式及 .br/.gz；静态守卫增 1 条，全套 680 测试 + 109 守卫 + `bun run verify` 全绿。
+
 - **足迹页顶端区域改为透明背景**：站长截图指出「足迹」标题栏那一块仍是白底。CDP 实测 `.footprint-search` 与 `.blog-page-title` 本就透明，白色来自 `globals.css` / `_base` 基线给 `.footprint-page` 铺的 `--color-bg-card`（山映下纯白），把 `.sy-main` 的网格纸背景整块盖住，顶端因此像一张白卡片、与归档 / 说说 / 订阅的 bar 型标题栏不一致。现只在 ShanYing 主题下把 `.footprint-page` 背景设为 `transparent`，网格纸透出来；地图与时间线卡片自带底色不受影响，Azure 仍走自己的白底卡片。山映主题版本升 1.3.85 并同步 public 样式及 .br/.gz；`web-guards.lint.test.ts` 增 1 条静态守卫钉住这条覆盖规则，全套 680 测试 + 108 守卫 + `bun run verify` 全绿。
 
 - **足迹页顶端与其它页面统一**：标题栏右侧原本只有 `globals.css` 基线里那套 420px 方角、浅灰底、蓝色实心按钮的 `.footprint-search`，与 ShanYing 全站「bar 型页标题栏（accent 图标 + 品牌字 + 底部细线，右侧轻量统计/操作）」不是一套语言。现给 `<PageTitle>` 补 `meta`（「N 个足迹」，与说说 / 归档 / 订阅一致），并在 ShanYing 主题下按站内 `.sy-search-form` / `.sy-tag-search` 的规格重绘搜索框：圆角胶囊、`--sy-line` 细线、透明背景、accent 图标与文字按钮、聚焦光环；窄屏自适应，深色模式跟随主题变量。Azure 仍走自己的基线样式不受影响。山映主题版本升 1.3.84（初版 1.3.83 的 `--sy-soft` 浅灰底按站长要求改为透明）并重新同步 public 样式与预压缩变体；`footprint-locate.test.tsx` 增加顶端结构断言，全套 680 测试 + 107 守卫 + `bun run verify` 全绿。
