@@ -4088,6 +4088,14 @@ html[data-theme='ShanYing'] .blog-page-title-stat {
    补「N 个足迹」统计，与说说 / 归档 / 订阅的标题栏一致。
    Azure 仍走它自己的基线样式，不受影响。 */
 
+/* 足迹页容器：globals.css 与 _base/blog-components.css 给 .footprint-page 铺了
+   --color-bg-card（山映下即纯白），把 .sy-main 的网格纸背景整块盖住，顶端
+   标题栏因此像一张白卡片、和其它页面的 bar 型标题栏不一致。只在本主题下把
+   容器放透明，网格纸透出来；地图与时间线卡片自带底色，不受影响。 */
+html[data-theme='ShanYing'] .footprint-page {
+  background: transparent;
+}
+
 html[data-theme='ShanYing'] .footprint-search {
   width: 260px;
   height: 38px;

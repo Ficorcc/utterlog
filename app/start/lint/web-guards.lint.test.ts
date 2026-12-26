@@ -208,3 +208,15 @@ describe('图片的显式尺寸约定', () => {
     expect(footer).toContain('alt="" width={30} height={30}');
   });
 });
+
+describe('山映足迹页容器不铺白底', () => {
+  /**
+   * globals.css / _base 的 .footprint-page 基线是 --color-bg-card（山映下纯白），
+   * 会把 .sy-main 的网格纸背景整块盖住，顶端标题栏看着像一张白卡片。
+   * 只在本主题下把容器放透明；Azure 仍走它自己的白底卡片。
+   */
+  test('ShanYing 主题样式把 .footprint-page 背景设为 transparent', () => {
+    const css = sourceOf('web/themes/ShanYing/styles.css');
+    expect(css).toMatch(/html\[data-theme='ShanYing'\] \.footprint-page\s*\{\s*background:\s*transparent;\s*\}/);
+  });
+});
