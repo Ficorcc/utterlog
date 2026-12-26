@@ -7,7 +7,7 @@
 
 ## 未发布
 
-- **足迹页顶端与其它页面统一**：标题栏右侧原本只有 `globals.css` 基线里那套 420px 方角、浅灰底、蓝色实心按钮的 `.footprint-search`，与 ShanYing 全站「bar 型页标题栏（accent 图标 + 品牌字 + 底部细线，右侧轻量统计/操作）」不是一套语言。现给 `<PageTitle>` 补 `meta`（「N 个足迹」，与说说 / 归档 / 订阅一致），并在 ShanYing 主题下按站内 `.sy-search-form` / `.sy-tag-search` 的规格重绘搜索框：圆角胶囊、`--sy-line` 细线、`--sy-soft` 底色、accent 图标与文字按钮、聚焦光环；窄屏自适应，深色模式跟随主题变量。Azure 仍走自己的基线样式不受影响。山映主题版本升 1.3.83 并重新同步 public 样式与预压缩变体；`footprint-locate.test.tsx` 增加顶端结构断言，全套 680 测试 + 107 守卫 + `bun run verify` 全绿。
+- **足迹页顶端与其它页面统一**：标题栏右侧原本只有 `globals.css` 基线里那套 420px 方角、浅灰底、蓝色实心按钮的 `.footprint-search`，与 ShanYing 全站「bar 型页标题栏（accent 图标 + 品牌字 + 底部细线，右侧轻量统计/操作）」不是一套语言。现给 `<PageTitle>` 补 `meta`（「N 个足迹」，与说说 / 归档 / 订阅一致），并在 ShanYing 主题下按站内 `.sy-search-form` / `.sy-tag-search` 的规格重绘搜索框：圆角胶囊、`--sy-line` 细线、透明背景、accent 图标与文字按钮、聚焦光环；窄屏自适应，深色模式跟随主题变量。Azure 仍走自己的基线样式不受影响。山映主题版本升 1.3.84（初版 1.3.83 的 `--sy-soft` 浅灰底按站长要求改为透明）并重新同步 public 样式与预压缩变体；`footprint-locate.test.tsx` 增加顶端结构断言，全套 680 测试 + 107 守卫 + `bun run verify` 全绿。
 
 - **修复高德地图只显示坐标点、不显示底图瓦片**：站长反馈足迹页高德分支只有蓝色定位圆点、地图区域全灰。无头浏览器实测瓦片 `webrd0*.is.autonavi.com/appmaptile` 全部 200 且返回正常 256×256 PNG，但 `.amap-layers` 下只有 `.amap-markers`、没有任何瓦片图层；捕获到 `EvalError`（`https://webapi.amap.com/maps`）与 `N.Module.DomRender is not a constructor` —— 高德 JS API 2.0 的 DomRender 渲染器用 `eval` 动态构造，被 `script-src` 拦下后底图引擎没起来，Marker 是普通 DOM 所以照常显示。由于 `'unsafe-eval'` 是全站级关键字，不做全局放开：新增 `cspForPathname()`，只在 `/footprints`、`/admin` 及其子路径的 HTML 响应上给 `script-src` 追加 `'unsafe-eval'`，其余页面保持严格策略，并锁定 `script-src-attr 'none'` 等指令不受影响。新增回归测试；全套 680 测试 + 107 守卫全绿。
 

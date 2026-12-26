@@ -4755,8 +4755,10 @@ html[data-theme='ShanYing'] .blog-page-title-stat {
    右侧放统计 / 操作」的全站规格，但 .footprint-search 来自 globals.css 的基线样式
    （420px 方角、浅灰底、蓝色实心按钮），在 ShanYing 顶端显得是另一套控件。
    这里按站内 .sy-search-form / .sy-tag-search 的语言重绘：圆角胶囊、细线、
-   accent 图标与文字按钮；右侧另由 <PageTitle meta> 补「N 个足迹」统计，
-   与说说 / 归档 / 订阅的标题栏一致。Azure 仍走它自己的基线样式，不受影响。 */
+   accent 图标与文字按钮；背景保持透明（与其它页面标题栏右侧的统计一样，
+   不额外铺一层浅灰底），聚焦时才给 accent 光环；右侧另由 <PageTitle meta>
+   补「N 个足迹」统计，与说说 / 归档 / 订阅的标题栏一致。
+   Azure 仍走它自己的基线样式，不受影响。 */
 
 html[data-theme='ShanYing'] .footprint-search {
   width: 260px;
@@ -4765,7 +4767,7 @@ html[data-theme='ShanYing'] .footprint-search {
   padding: 0 6px 0 14px;
   border: 1px solid var(--sy-line);
   border-radius: 999px;
-  background: var(--sy-soft);
+  background: transparent;
   transition: border-color 0.25s, box-shadow 0.25s;
 }
 
