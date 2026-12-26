@@ -395,14 +395,32 @@ describe('评论黑名单', () => {
     expect(aiCalls).toBe(0);
   });
 
-  test('可通过 comment_blacklist 选项追加 IP、邮箱、@域名与作者名关键词', async () => {
-    options.comment_blacklist = ['198.51.100.23', 'spam@example.com', '@junkmail.test', '推广机器人'].join('\n');
+  test('可通过 comment_blacklist 选项追加 IP、邮箱、@域名、网站域名与作者名关键词', async () => {
+    options.comment_blacklist = ['198.51.100.23', 'spam@example.com', '@junkmail.test', '推广机器人', 'mcthumb.com'].join('\n');
     expect(await submitWith({}, '198.51.100.23')).toBe('spam');
     expect(await submitWith({ author_email: 'spam@example.com' })).toBe('spam');
     expect(await submitWith({ author_email: 'a@junkmail.test' })).toBe('spam');
     expect(await submitWith({ author_name: '推广机器人小助手' })).toBe('spam');
+    expect(await submitWith({ author_url: 'https://mcthumb.com/albums' })).toBe('spam');
+    expect(await submitWith({ author_url: 'https://www.mcthumb.com/' })).toBe('spam');
     aiRawResponse = '{"passed": true, "confidence": 0.99}';
     expect(await submitWith()).toBe('approved');
+  });
+
+  test('网站域名黑名单按主机名整段匹配，不误伤相似域名', async () => {
+    options.comment_blacklist = ['mcthumb.com'].join('\n');
+    aiRawResponse = '{"passed": true, "confidence": 0.99}';
+    expect(await submitWith({ author_url: 'https://notmcthumb.com/' })).toBe('approved');
+    expect(await submitWith({ author_url: 'https://mcthumb.com.evil.test/' })).toBe('approved');
+  });
+
+  test('Leo 四项（作者名 / 网站 / IP / 邮箱）任一命中即 spam', async () => {
+    options.comment_blacklist = ['Leo', 'mcthumb.com', '69.195.161.127', 'leohua100000@gmail.com'].join('\n');
+    aiRawResponse = '{"passed": true, "confidence": 0.99}';
+    expect(await submitWith({ author_name: 'Leo' })).toBe('spam');
+    expect(await submitWith({ author_url: 'https://mcthumb.com/' })).toBe('spam');
+    expect(await submitWith({}, '69.195.161.127')).toBe('spam');
+    expect(await submitWith({ author_email: 'leohua100000@gmail.com' })).toBe('spam');
   });
 
   test('正常访客不受黑名单影响', async () => {

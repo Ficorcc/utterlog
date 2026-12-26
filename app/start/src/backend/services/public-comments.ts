@@ -115,13 +115,29 @@ const SPAM_EN_RE = new RegExp(`\\b(${SPAM_WORDS_EN.map((w) => w.replace(/ /g, '\
  *
  * 内置名单是已确认的 SEO 引流机器人：作者名塞关键词、正文伪装成正常感想，
  * 换 IP 和浏览器反复投稿。站长日后追加无需改代码发版 —— 在 `comment_blacklist`
- * 选项里每行写一条，支持 IP、邮箱、`@域名` 或作者名关键词。
+ * 选项里每行写一条，支持 IP、邮箱、`@域名`、网站域名或作者名关键词。
  */
 const BLOCKED_IPS = new Set(['180.165.52.240', '139.227.254.106']);
 const BLOCKED_EMAILS = new Set(['kelala@htomail.com']);
 const BLOCKED_AUTHOR_PATTERNS = ['biotage过柱机'];
 
-async function isBlacklisted(authorName: string, email: string, ip: string) {
+/** 把网址或裸域名规范成主机名（去 www.）；IP、含 @ 或不像域名时返回空串。 */
+function siteHostOf(value: string) {
+  const raw = value.trim().toLowerCase();
+  if (!raw || raw.includes('@') || /\s/.test(raw)) return '';
+  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw);
+  if (!hasScheme && raw.includes(':')) return '';
+  try {
+    const parsed = new URL(hasScheme ? raw : `http://${raw}`);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (!host.includes('.') || /^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return '';
+    return host;
+  } catch {
+    return '';
+  }
+}
+
+async function isBlacklisted(authorName: string, email: string, ip: string, url = '') {
   const norm = (value: string) => value.trim().toLowerCase();
   const ipKey = norm(ip);
   const emailKey = norm(email);
@@ -135,15 +151,19 @@ async function isBlacklisted(authorName: string, email: string, ip: string) {
     .filter(Boolean);
   if (!extra.length) return false;
   const domain = emailKey.split('@')[1] || '';
+  const siteHost = siteHostOf(url);
   return extra.some((entry) => {
     if (entry.startsWith('@')) return Boolean(domain) && entry.slice(1) === domain;
     if (entry.includes('@')) return entry === emailKey;
-    return entry === ipKey || (Boolean(authorKey) && authorKey.includes(entry));
+    if (entry === ipKey) return true;
+    if (Boolean(authorKey) && authorKey.includes(entry)) return true;
+    const host = siteHostOf(entry);
+    return Boolean(siteHost && host) && (siteHost === host || siteHost.endsWith(`.${host}`));
   });
 }
 
-async function isSpamComment(content: string, authorName: string, email: string, ip: string) {
-  if (await isBlacklisted(authorName, email, ip)) return true;
+async function isSpamComment(content: string, authorName: string, email: string, ip: string, url = '') {
+  if (await isBlacklisted(authorName, email, ip, url)) return true;
   const lower = content.toLowerCase();
   if ((lower.match(/https?:\/\//g) || []).length > 2) return true;
   if (SPAM_EN_RE.test(content)) return true;
@@ -230,7 +250,7 @@ export async function createPublicComment(input: unknown, request: PublicComment
   if (status === 'pending' && !(await verifyCommentCaptcha(body))) {
     throw new PublicWriteError(400, 'CAPTCHA_INVALID', '验证码错误或已过期');
   }
-  if (status === 'pending' && await isSpamComment(content, authorName, authorEmail, request.ip)) status = 'spam';
+  if (status === 'pending' && await isSpamComment(content, authorName, authorEmail, request.ip, authorUrl)) status = 'spam';
   if (status === 'pending' && (await optionValue('comment_trust_returning', 'true')) !== 'false') {
     if (await returningVisitorApproved(authorEmail, request.ip, visitorId)) status = 'approved';
   }
