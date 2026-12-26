@@ -56,7 +56,7 @@ const SCRIPT_HOSTS = [
   // /api/send。曾经漏在这里 → 脚本被 CSP 拦下不执行，统计从上线那一刻起
   // 每分钟丢一段 PV，而页面看起来完全正常（只是统计不涨）。
   'https://stats.ficor.net',
-  // 高德地图 JS API 2.0（足迹页）：loader.js 与 maps 脚本、瓦片与接口请求。
+  // 高德地图 JS API 2.0（前台足迹页、后台访客来源地图）：loader.js 与地图脚本。
   'https://webapi.amap.com',
 ];
 
@@ -87,7 +87,6 @@ const IMG_HOSTS = [
   'https://flagcdn.io',
   'https://s0.wp.com',
   'https://img.youtube.com',
-  'https://api.mapbox.com',
 ];
 
 /** 字体：只有自建图床与 bluecdn 两处。 */
@@ -98,16 +97,13 @@ const FONT_HOSTS = [
 
 /**
  * 连接（fetch / XHR / beacon）：
- *   - api.mapbox.com / events.mapbox.com  后台访客地图（旧版，足迹页已改高德）
  *   - webapi.amap.com / restapi.amap.com / *.is.autonavi.com
- *                       足迹页高德地图 JS API 2.0 的脚本与瓦片请求
+ *                       足迹页与后台访客地图的高德地图 JS API 2.0 脚本与瓦片请求
  *   - api.github.com  GitHub 仓库卡片（`GitHubRepoCard.tsx`）
  *   - id.utterlog.com 通行证校验
  * 其余（本站 /api/v1）由 `'self'` 覆盖。
  */
 const CONNECT_HOSTS = [
-  'https://api.mapbox.com',
-  'https://events.mapbox.com',
   'https://webapi.amap.com',
   'https://restapi.amap.com',
   'https://*.is.autonavi.com',
@@ -202,7 +198,7 @@ export function buildContentSecurityPolicy(extraOrigins: string[] = []): string 
     ['connect-src', ["'self'", ...CONNECT_HOSTS, ...injected]],
     // 影视页的 video_url 可能指向任意外部 CDN，所以这里放开 https:。
     ['media-src', ["'self'", 'blob:', 'data:', 'https:']],
-    // mapbox-gl 用 blob: worker。
+    // 保留 blob: 供第三方库的 worker 使用（mapbox-gl 已移除）。
     ['worker-src', ["'self'", 'blob:']],
     ['frame-src', ["'self'", ...FRAME_HOSTS]],
     ['manifest-src', ["'self'"]],

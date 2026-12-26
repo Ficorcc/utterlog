@@ -56,7 +56,7 @@ test("style-src 含 'unsafe-inline'（全站大量 React 内联 style）", () =>
   expect(styleSrc).toContain('https://static.bluecdn.com');
 });
 
-test('script-src / connect-src 放行高德地图 JS API 2.0（足迹页）', () => {
+test('script-src / connect-src 放行高德地图 JS API 2.0（足迹页与后台访客地图）', () => {
   expect(directive(policy, 'script-src')).toContain('https://webapi.amap.com');
   const connectSrc = directive(policy, 'connect-src');
   expect(connectSrc).toContain('https://webapi.amap.com');
@@ -72,7 +72,6 @@ test('img-src / font-src / connect-src / media-src / worker-src / manifest-src �
   expect(directive(policy, 'img-src')).toContain('https://img.ficor.net');
   expect(directive(policy, 'img-src')).toContain('https://img.et');
   expect(directive(policy, 'font-src')).toContain('https://img.ficor.net');
-  expect(directive(policy, 'connect-src')).toContain('https://api.mapbox.com');
   expect(directive(policy, 'connect-src')).toContain('https://api.github.com');
 });
 

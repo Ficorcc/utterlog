@@ -61,7 +61,6 @@ type FootprintEditForm = {
 
 type FootprintSettingsForm = {
   footprint_enabled: boolean;
-  footprint_mapbox_token: string;
   footprint_default_center: string;
   footprint_default_zoom: string;
   footprint_geocoder_provider: string;
@@ -69,7 +68,6 @@ type FootprintSettingsForm = {
 
 const defaultFootprintSettings: FootprintSettingsForm = {
   footprint_enabled: false,
-  footprint_mapbox_token: '',
   footprint_default_center: '108.14,33.87',
   footprint_default_zoom: '3',
   footprint_geocoder_provider: 'wpista',
@@ -114,7 +112,7 @@ export default function FootprintsPage() {
   const [query, setQuery] = useState('');
   const [keyword, setKeyword] = useState('');
   const [enabled, setEnabled] = useState(false);
-  const [hasMapboxToken, setHasMapboxToken] = useState(false);
+  const [hasAmapKey, setHasAmapKey] = useState(false);
   const [editing, setEditing] = useState<FootprintRow | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsForm, setSettingsForm] = useState<FootprintSettingsForm>(defaultFootprintSettings);
@@ -153,14 +151,13 @@ export default function FootprintsPage() {
       const options = responseData<Record<string, any>>(optionsRes, {});
       const nextSettings: FootprintSettingsForm = {
         footprint_enabled: isEnabled(options.footprint_enabled),
-        footprint_mapbox_token: String(options.mapbox_access_token || options.footprint_mapbox_token || ''),
         footprint_default_center: String(options.footprint_default_center || defaultFootprintSettings.footprint_default_center),
         footprint_default_zoom: String(options.footprint_default_zoom || defaultFootprintSettings.footprint_default_zoom),
         footprint_geocoder_provider: String(options.footprint_geocoder_provider || defaultFootprintSettings.footprint_geocoder_provider),
       };
       setSettingsForm(nextSettings);
       setEnabled(nextSettings.footprint_enabled);
-      setHasMapboxToken(!!nextSettings.footprint_mapbox_token.trim());
+      setHasAmapKey(!!String(options.amap_js_api_key || '').trim());
     } catch (error: any) {
       toast.error(error?.response?.data?.error?.message || t('admin.footprints.toast.fetchFailed', '获取足迹失败'));
     } finally {
@@ -210,17 +207,13 @@ export default function FootprintsPage() {
     try {
       const nextSettings: FootprintSettingsForm = {
         footprint_enabled: settingsForm.footprint_enabled,
-        footprint_mapbox_token: settingsForm.footprint_mapbox_token.trim(),
         footprint_default_center: settingsForm.footprint_default_center.trim() || defaultFootprintSettings.footprint_default_center,
         footprint_default_zoom: String(settingsForm.footprint_default_zoom || defaultFootprintSettings.footprint_default_zoom).trim(),
         footprint_geocoder_provider: settingsForm.footprint_geocoder_provider || defaultFootprintSettings.footprint_geocoder_provider,
       };
-      const footprintSettings: Record<string, any> = { ...nextSettings };
-      delete footprintSettings.footprint_mapbox_token;
-      await optionsApi.updateMany(footprintSettings);
+      await optionsApi.updateMany(nextSettings);
       setSettingsForm(nextSettings);
       setEnabled(nextSettings.footprint_enabled);
-      setHasMapboxToken(!!nextSettings.footprint_mapbox_token);
       setSettingsOpen(false);
       toast.success(t('admin.footprints.toast.settingsSaved', '足迹设置已保存'));
     } catch (error: any) {
@@ -320,11 +313,11 @@ export default function FootprintsPage() {
         </Callout>
       )}
 
-      {enabled && !hasMapboxToken && (
+      {enabled && !hasAmapKey && (
         <Callout tone="info" icon={<Map />} className="mb-3.5 items-center">
           <div className="flex items-center gap-2.5">
             <span className="flex-1">
-              {t('admin.footprints.noTokenHint', '尚未配置 Mapbox Token，前台地图不会渲染，只会显示足迹时间线。')}
+              {t('admin.footprints.noTokenHint', '尚未配置高德地图 Web 端 Key，前台地图不会渲染，只会显示足迹时间线。')}
             </span>
             {renderSettingsButton()}
           </div>
@@ -447,9 +440,9 @@ export default function FootprintsPage() {
             </Card>
 
             <Callout tone="info" icon={<Key className="text-primary" />}>
-              {hasMapboxToken
-                ? t('admin.settings.footprint.mapboxConfiguredHint', 'Mapbox Token 已在系统设置 → 第三方服务中配置。')
-                : t('admin.settings.footprint.mapboxMovedHint', 'Mapbox Token 已移动到系统设置 → 第三方服务。配置后足迹地图和统计地图会共用同一个 Token。')}
+              {hasAmapKey
+                ? t('admin.settings.footprint.mapboxConfiguredHint', '高德地图 Web 端 Key 已在系统设置 → 第三方服务中配置。')
+                : t('admin.settings.footprint.mapboxMovedHint', '前台足迹地图与后台访客地图共用高德地图 Web 端 Key，请在系统设置 → 第三方服务中填写。')}
               {/* 当链接用，走 link 变体；夹在正文里所以不要按钮的高度和内边距。 */}
               <Button
                 type="button"

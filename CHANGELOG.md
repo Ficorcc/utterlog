@@ -7,6 +7,8 @@
 
 ## 未发布
 
+- **后台访客来源地图迁移到高德地图，前端彻底移除 Mapbox**：统计页 `VisitorMap.tsx` 原用 `mapbox-gl` 与已失效的 Mapbox Token（401），现改为与前台足迹页共用 `amap_js_api_key` / `amap_js_security_code` 的高德 JS API 2.0；访问日志点位按 WGS-84 → GCJ-02 校正并做 11 km 网格聚合，按访问量渲染渐变气泡与点击信息窗，保留在线用户绿点、ResizeObserver 自适应与未配置 Key 时的申请引导。后台「设置 → 第三方服务」的高德区块说明更新为足迹页 / 访客地图共用，足迹页提示文案同步校正；移除前后台 `mapbox-gl` 依赖及 CSP 中过期的 Mapbox 域名（服务端逆地理编码兜底仍保留），新增前后台坐标转换一致性回归测试。
+
 - **足迹页地图从 Mapbox 迁移为合规的高德地图 JS API 2.0**：原 Mapbox Token 已失效（Styles API 返回 401 Invalid Token）导致足迹页地图空白，且 Mapbox 不符合国内地图合规要求。`FootprintMap.tsx` 改用高德 JS API 2.0（loader.js + 安全密钥），坐标统一经 `wgs84ToGcj02` 转换以消除数百米偏移，保留原有点位聚合、信息窗卡片与主题样式；CSP 放行 `webapi.amap.com` / `restapi.amap.com` / `*.is.autonavi.com`。后台「设置 → 第三方服务」新增 `amap_js_api_key` 与 `amap_js_security_code`（由站长自行到高德开放平台申请 Web 端 Key 并绑定域名白名单，代码内不内置任何 Key；未配置时显示申请引导）。新增坐标转换与 CSP / 公开选项白名单回归测试。
 
 - **重梳建站天数计算：兑现后台「建站时间」配置，改按站点时区自然日计天**：后台「设置 → 常规 → 建站时间」`site_since`（本站已填 `2008-10-07`）此前没有任何代码读取，`archiveStatsPayload()` 的 `days` 只取最早已发布文章的 Unix 秒（本站 `2015-12-14 17:52 UTC`）做 `Math.ceil((now - firstAt) / 86400) + 1`，既忽略了站长配置，又混用 UTC 瞬时与站点自然日，还会在首篇文章发布当天从 1 跳到 2。新增 `services/site-age.ts` 统一口径：优先取合法的 `site_since`（`YYYY-MM-DD`），留空或非法再退回最早已发布文章在站点时区下的自然日，按自然日含首尾计天（建站当天 = 1 天），起点晚于今天返回 0；后台概览、关于页、归档页及各主题的「建站天数」和 `/api/v1/archive/stats` 共用此结果，本站由 4,029 天更正为 6,654 天（2026-12-25）。新增 7 条纯函数回归测试，覆盖时区跨日、闰年、夏令时、非法与未来日期。
