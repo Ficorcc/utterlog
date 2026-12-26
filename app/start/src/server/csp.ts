@@ -199,7 +199,11 @@ export function buildContentSecurityPolicy(extraOrigins: string[] = []): string 
     ['frame-ancestors', ["'none'"]],
     ['form-action', ["'self'"]],
     // 'unsafe-inline' 是刚需：框架内联脚本 + 后台代码注入的内联脚本。
-    ['script-src', ["'self'", "'unsafe-inline'", ...SCRIPT_HOSTS, ...injected]],
+    // 'wasm-unsafe-eval' 只放行 WebAssembly 编译：mapbox-gl 的 blob worker
+    // 要编译 WASM 才能跑瓦片解析，缺了它 CSP 会报 blocked=wasm-eval，
+    // 足迹页/访客地图的 Mapbox 候选直接失败（比 'unsafe-eval' 严格得多，
+    // 后者会连 new Function / eval 一起放开，这里不放开）。
+    ['script-src', ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'", ...SCRIPT_HOSTS, ...injected]],
     // 独立于 script-src 生效：HTML 内联事件属性（onclick=…）一律不跑。
     ['script-src-attr', ["'none'"]],
     ['style-src', ["'self'", "'unsafe-inline'", ...STYLE_HOSTS, ...injected]],

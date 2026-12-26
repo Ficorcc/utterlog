@@ -36,6 +36,26 @@ function formatDate(year: number, month: number, day: number) {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+/**
+ * 聚合结果的日期统一成 YYYY-MM-DD 字符串。
+ *
+ * postgres.js 会把 PG 的 `date` 列解析成 JS `Date`。以前这里直接
+ * `String(row.date)` 就往 `unnest($1::text[])` 里塞，得到的是
+ * "Sun Dec 13 2026 00:00:00 GMT+0000 (Coordinated Universal Time)" ——
+ * PG 要么报 invalid input syntax for type date (22007)，要么把
+ * "GMT+0800" 当时区名解析报 time zone not recognized (22023)，
+ * 整轮跑批失败、游标不推进，后台统计就一直停在旧数据上。
+ */
+export function normalizeRollupDate(value: unknown) {
+  if (value instanceof Date) {
+    // PG 的 date 没有时区，驱动给的是 UTC 午夜；取 UTC 日历日才不会偏一天。
+    if (Number.isNaN(value.getTime())) return '';
+    return value.toISOString().slice(0, 10);
+  }
+  const text = String(value ?? '').trim();
+  return parseDate(text) ? text : '';
+}
+
 /** 日期加减（纯日历运算，不涉及时区）。 */
 export function addDays(date: string, days: number) {
   const parsed = parseDate(date);
@@ -128,7 +148,10 @@ function countryAggregateSql() {
       select extract(epoch from (($1::date)::timestamp at time zone $3))::bigint as start_ts,
              extract(epoch from (($2::date + 1)::timestamp at time zone $3))::bigint as end_ts
     )
-    select ((to_timestamp(created_at) at time zone $3))::date as date,
+    -- 必须用 to_char 输出文本：postgres.js 会把 PG 的 date 列解析成 JS Date，
+    -- 直接 String(Date) 得到 "Sun Dec 13 2026 00:00:00 GMT+0000 ..."，
+    -- 再塞回 SQL 的 ::date / ::text[] 就是 22007 / 22023，整轮跑批失败。
+    select to_char((to_timestamp(created_at) at time zone $3), 'YYYY-MM-DD') as date,
            upper(coalesce(country,'')) as code,
            mode() within group (order by coalesce(country_name,'')) as name,
            count(*)::int as visits,
@@ -151,9 +174,9 @@ async function rollupRange(start: string, end: string, timeZone: string) {
       const code = String(row.code || '').trim();
       if (!code) return null;
       const { name } = normalizeCountryPair(code, row.name);
-      return { date: String(row.date || ''), code, name, visits: Number(row.visits || 0), uniques: Number(row.unique_visitors || 0) };
+      return { date: normalizeRollupDate(row.date), code, name, visits: Number(row.visits || 0), uniques: Number(row.unique_visitors || 0) };
     })
-    .filter((row): row is { date: string; code: string; name: string; visits: number; uniques: number } => Boolean(row));
+    .filter((row): row is { date: string; code: string; name: string; visits: number; uniques: number } => row !== null && row.date !== '');
   if (!normalized.length) return;
 
   // 先删掉「同一天、同一个代码、但名称不同」的旧行，再写新的。

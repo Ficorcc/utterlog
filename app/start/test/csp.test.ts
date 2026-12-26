@@ -44,6 +44,12 @@ test("script-src 保留 'unsafe-inline'（TanStack 内联脚本 + 后台代码�
   expect(directive(policy, 'script-src')).toContain("'unsafe-inline'");
 });
 
+test("script-src 放行 'wasm-unsafe-eval'（mapbox-gl blob worker 编译 WASM）但不放开 eval", () => {
+  const scriptSrc = directive(policy, 'script-src');
+  expect(scriptSrc).toContain("'wasm-unsafe-eval'");
+  expect(scriptSrc).not.toContain("'unsafe-eval'");
+});
+
 test('script-src-attr 单独堵掉 HTML 内联事件属性', () => {
   expect(directive(policy, 'script-src-attr')).toBe("'none'");
 });

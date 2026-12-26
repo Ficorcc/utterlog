@@ -7,6 +7,8 @@
 
 ## 未发布
 
+- **修复统计跑批每轮失败：国家维度的 `date` 列被当成字符串**：服务每次启动 5 分钟后 `[analytics-rollup] error` 稳定报 `PostgresError: time zone "gmt+0800" not recognized`（或 `invalid input syntax for type date: "Sun Dec 13 2026 ... GMT+0000"`）。根因是 `countryAggregateSql()` 里 `((to_timestamp(created_at) at time zone $3))::date as date` 返回 PG 的 `date` 类型，postgres.js 会解析成 JS `Date` 对象，而应用层直接 `String(row.date)` 塞回 `unnest($1::text[], …)` 的 `f.date::date`，于是整轮跑批抛错、游标不推进，后台统计长期停在旧数据上。现改为 SQL 侧 `to_char(..., 'YYYY-MM-DD')` 输出文本，并新增 `normalizeRollupDate()` 在应用层把 `Date` / 非法值统一规范或剔除；新增 3 条回归测试。同时按线上 CSP 违规上报补上 `script-src 'wasm-unsafe-eval'`（mapbox-gl 的 blob worker 编译 WASM 需要，比 `'unsafe-eval'` 严格，不放开 eval），并加测试锁定。全套 679 测试 + 107 守卫 + `bun run verify` 全绿。
+
 - **恢复 Mapbox 并与高德并存，并行竞速自动选加载最快者**：站长确认 Mapbox Token 已恢复可用，要求两套地图共存。前台 `FootprintMap.tsx` 与后台 `VisitorMap.tsx` 均改为双容器并行初始化：Mapbox GL JS 3.35.2（WGS-84，足迹国家高亮/聚合标记与弹窗、访客气泡与在线绿点）与高德 JS API 2.0（GCJ-02，沿用现有展示）各自独立加载，新增 `lib/map-race.ts` 的 `firstReadyMap` 负责「谁先 `load`/`complete` 用谁」——某个 provider 401/网络失败不拖垮另一个，胜出后慢实例 ready 即销毁、超时销毁所有已创建实例，避免双层地图和后台瓦片请求；胜出方写入 `data-map-provider`，Mapbox 时显示归属徽标。CSP 同时放行 Mapbox 与高德域名，`mapbox_access_token` / `footprint_mapbox_token` / `mapbox_api_url` 重新纳入公开选项白名单与主题上下文字段；后台第三方服务与足迹页提示文案更新为双源说明。蔚蓝主题版本升 2.1.8 并重建 public 样式；新增 `map-race.test.ts` 4 条竞速回归测试，全套 676 测试 + 107 守卫 + `bun run verify` 全绿。
 
 - **足迹页连线改为指向地图定位点，不再连到其他文章**：原来悬停任意卡片会按国家/城市/地点键把箭头连向所有「同地点」文章卡片（本站全部足迹都在中国，一悬停就射出一整片指向其他封面的虚线）。现在 `FootprintTimeline` 不再绘制卡片间连线，只把当前悬停项上报给 `FootprintsClient`；`FootprintMap` 同步高亮该足迹对应的高德定位点并回报其容器像素坐标，外层 SVG 从卡片的「定位」标签画一条虚线箭头，尖端抵住地图上的定位圆点，随地图平移/缩放、窗口滚动与尺寸变化实时重算。新增卡片定位图标与地图激活态光环，蔚蓝主题版本升 2.1.7。
