@@ -12,7 +12,7 @@ import { startAiQueueRecovery } from './ai/comments';
 import { handleStartRequest, preloadStartServer, warmStartFrontend } from './web/start';
 import { legacyArchiveRedirect } from './http/legacy-redirect';
 import { uploadsResponse } from './static/uploads';
-import { applyContentSecurityPolicy, buildContentSecurityPolicy, extractInjectedOrigins } from '../server/csp';
+import { applyContentSecurityPolicy, buildContentSecurityPolicy, cspForPathname, extractInjectedOrigins } from '../server/csp';
 import { optionValue } from './db/options';
 import { currentBuildCommit } from './release-commit';
 
@@ -101,7 +101,7 @@ const server = Bun.serve({
     // CSP 挂在最外层：SSR 的响应在 web/start.ts 里被重新包装过一次，
     // 只有这里看得到最终要发给客户端的 content-type（只有 text/html 才加头，
     // 静态资源与 API 不加）。策略文本已经算好（每分钟刷新一次），不每个请求重拼。
-    return withRequestId(applyContentSecurityPolicy(response, config.cspMode, cspState.policy), requestId);
+    return withRequestId(applyContentSecurityPolicy(response, config.cspMode, cspForPathname(cspState.policy, pathname)), requestId);
   },
 });
 

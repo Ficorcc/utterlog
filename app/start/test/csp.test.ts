@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import {
   applyContentSecurityPolicy,
   buildContentSecurityPolicy,
+  cspForPathname,
   cspHeaderName,
   extractInjectedOrigins,
   normalizeCspMode,
@@ -213,6 +214,24 @@ test('注入 origin 不重复出现在策略里（与静态白名单重叠时去
   const scriptSrc = directive(injected, 'script-src');
   expect(scriptSrc.split('https://stats.ficor.net').length - 1).toBe(1);
   expect(scriptSrc.split('https://litezoom.dev').length - 1).toBe(1);
+});
+
+test('仅地图页面追加 unsafe-eval（高德 DomRender 用 eval 构造，缺了就只剩坐标点）', () => {
+  // 基础策略永远保持严格：其它页面不放开 eval。
+  expect(directive(policy, 'script-src')).not.toContain("'unsafe-eval'");
+  expect(cspForPathname(policy, '/')).toBe(policy);
+  expect(cspForPathname(policy, '/archives')).not.toContain("'unsafe-eval'");
+
+  for (const path of ['/footprints', '/footprints/', '/admin', '/admin/', '/admin/settings', '/footprints?x=1']) {
+    const scoped = cspForPathname(policy, path);
+    expect(directive(scoped, 'script-src')).toContain("'unsafe-eval'");
+    // 只动 script-src，不动 script-src-attr，也不丢其它指令。
+    expect(directive(scoped, 'script-src-attr')).toBe("'none'");
+    expect(directive(scoped, 'connect-src')).toContain('https://webapi.amap.com');
+    expect(directive(scoped, 'script-src')).toContain("'wasm-unsafe-eval'");
+  }
+  // 前缀匹配不能被 /footprints-extra 之类的路径骗过。
+  expect(cspForPathname(policy, '/footprints-extra')).not.toContain("'unsafe-eval'");
 });
 
 test('策略带 report-uri，浏览器能自动上报违规', () => {

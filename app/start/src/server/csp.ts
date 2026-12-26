@@ -33,6 +33,31 @@ export function normalizeCspMode(raw: string | undefined | null): CspMode {
 }
 
 /**
+ * 只有「带地图的页面」需要 `'unsafe-eval'`。
+ *
+ * 高德 JS API 2.0 的 DomRender（`webapi.amap.com/mapsplugin?...&cls=DomRender`）
+ * 用 eval 动态构造渲染器：缺了 `'unsafe-eval'` 会抛
+ * `EvalError` → `N.Module.DomRender is not a constructor`，瓦片图层根本不创建，
+ * 于是页面只剩 Marker 圆点、底图全灰（2026-12-26 线上实测）。
+ * 这个关键字是全站级的，所以只在确实加载地图的 HTML 响应上追加，
+ * 其余页面保持严格策略（基础策略里永远没有 `'unsafe-eval'`）。
+ */
+const MAP_PAGE_PREFIXES = ['/footprints', '/admin'];
+
+export function needsMapEvalCsp(pathname: string): boolean {
+  const path = String(pathname || '').split('?')[0];
+  return MAP_PAGE_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+}
+
+export function cspForPathname(basePolicy: string, pathname: string): string {
+  if (!needsMapEvalCsp(pathname)) return basePolicy;
+  return basePolicy
+    .split(';')
+    .map((part) => (part.trim().startsWith('script-src ') ? `${part.trim()} 'unsafe-eval'` : part.trim()))
+    .join('; ');
+}
+
+/**
  * 站点真实用到的第三方脚本源（核对过代码与线上 HTML）：
  *   - litezoom.dev      灯箱库（`routes/__root.tsx` 的 head scripts）
  *   - id.utterlog.com   通行证脚本（`components/LazyScript.tsx`）
