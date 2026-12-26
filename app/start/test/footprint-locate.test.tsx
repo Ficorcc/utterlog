@@ -86,5 +86,10 @@ describe('足迹页箭头指向定位', () => {
     expect(html).toContain('footprint-map-layer');
     expect(html).not.toContain('footprint-link-lines');
     expect(html).not.toContain('footprint-link-arrow');
+    // 顶端与其它页面一致：标题栏右侧既有搜索，也有统一规格的统计 meta
+    expect(html).toContain('footprint-search');
+    expect(html).toContain('搜索城市、国家');
+    expect(html).toContain('blog-page-title-meta');
+    expect(html).toContain('个足迹');
   });
 });

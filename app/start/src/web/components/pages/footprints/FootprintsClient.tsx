@@ -215,6 +215,7 @@ export default function FootprintsClient({
       <PageTitle
         title="足迹"
         icon="fa-sharp fa-light fa-map-location-dot"
+        meta={<><strong>{rows.length}</strong> 个足迹</>}
         actions={
           <form className="footprint-search" onSubmit={handleSubmit}>
             <i className="fa-regular fa-magnifying-glass" aria-hidden="true" />

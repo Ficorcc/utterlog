@@ -4750,6 +4750,76 @@ html[data-theme='ShanYing'] .blog-page-title-stat {
   }
 }
 
+/* ── 足迹页头：与其它页面共用 bar 型标题栏 ──
+   共享 <PageTitle> 的 .blog-page-title 已是「accent 图标 + 品牌字 + 底部一条线、
+   右侧放统计 / 操作」的全站规格，但 .footprint-search 来自 globals.css 的基线样式
+   （420px 方角、浅灰底、蓝色实心按钮），在 ShanYing 顶端显得是另一套控件。
+   这里按站内 .sy-search-form / .sy-tag-search 的语言重绘：圆角胶囊、细线、
+   accent 图标与文字按钮；右侧另由 <PageTitle meta> 补「N 个足迹」统计，
+   与说说 / 归档 / 订阅的标题栏一致。Azure 仍走它自己的基线样式，不受影响。 */
+
+html[data-theme='ShanYing'] .footprint-search {
+  width: 260px;
+  height: 38px;
+  gap: 8px;
+  padding: 0 6px 0 14px;
+  border: 1px solid var(--sy-line);
+  border-radius: 999px;
+  background: var(--sy-soft);
+  transition: border-color 0.25s, box-shadow 0.25s;
+}
+
+html[data-theme='ShanYing'] .footprint-search:focus-within {
+  border-color: var(--sy-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sy-accent) 12%, transparent);
+}
+
+html[data-theme='ShanYing'] .footprint-search > i {
+  flex: none;
+  color: var(--sy-accent);
+  font-size: 13px;
+}
+
+html[data-theme='ShanYing'] .footprint-search input {
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--sy-text);
+}
+
+html[data-theme='ShanYing'] .footprint-search input::placeholder {
+  color: var(--sy-muted);
+}
+
+html[data-theme='ShanYing'] .footprint-search button {
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sy-accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+html[data-theme='ShanYing'] .footprint-search button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sy-accent) 10%, transparent);
+}
+
+html[data-theme='ShanYing'] .footprint-search button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@media (max-width: 720px) {
+  html[data-theme='ShanYing'] .footprint-search {
+    width: min(260px, 100%);
+  }
+}
+
 /* ── 友链：统一标题栏 + 分组头像胶囊 ── */
 
 html[data-theme='ShanYing'] .sy-links-page {
