@@ -108,6 +108,8 @@ export default function FootprintsClient({
   const mapSlotRef = useRef<HTMLDivElement | null>(null);
   const timelineSlotRef = useRef<HTMLDivElement | null>(null);
   const enabled = options.footprint_enabled === 'true' || (options.footprint_enabled as any) === true;
+  const mapboxToken = (options.mapbox_access_token || options.footprint_mapbox_token || '').trim();
+  const mapboxApiUrl = (options.mapbox_api_url || '').trim();
   const amapJsKey = (options.amap_js_api_key || '').trim();
   const amapSecurityCode = (options.amap_js_security_code || '').trim();
   const center = parseCenter(options.footprint_default_center);
@@ -263,6 +265,8 @@ export default function FootprintsClient({
           <div ref={mapSlotRef}>
             <FootprintMap
               points={mapPoints}
+              token={enabled ? mapboxToken : ''}
+              apiUrl={mapboxApiUrl}
               apiKey={enabled ? amapJsKey : ''}
               securityCode={enabled ? amapSecurityCode : ''}
               center={center}

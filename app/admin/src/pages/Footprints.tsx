@@ -113,6 +113,7 @@ export default function FootprintsPage() {
   const [keyword, setKeyword] = useState('');
   const [enabled, setEnabled] = useState(false);
   const [hasAmapKey, setHasAmapKey] = useState(false);
+  const [hasMapboxToken, setHasMapboxToken] = useState(false);
   const [editing, setEditing] = useState<FootprintRow | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsForm, setSettingsForm] = useState<FootprintSettingsForm>(defaultFootprintSettings);
@@ -158,6 +159,7 @@ export default function FootprintsPage() {
       setSettingsForm(nextSettings);
       setEnabled(nextSettings.footprint_enabled);
       setHasAmapKey(!!String(options.amap_js_api_key || '').trim());
+      setHasMapboxToken(!!String(options.mapbox_access_token || options.footprint_mapbox_token || '').trim());
     } catch (error: any) {
       toast.error(error?.response?.data?.error?.message || t('admin.footprints.toast.fetchFailed', '获取足迹失败'));
     } finally {
@@ -313,11 +315,11 @@ export default function FootprintsPage() {
         </Callout>
       )}
 
-      {enabled && !hasAmapKey && (
+      {enabled && !hasAmapKey && !hasMapboxToken && (
         <Callout tone="info" icon={<Map />} className="mb-3.5 items-center">
           <div className="flex items-center gap-2.5">
             <span className="flex-1">
-              {t('admin.footprints.noTokenHint', '尚未配置高德地图 Web 端 Key，前台地图不会渲染，只会显示足迹时间线。')}
+              {t('admin.footprints.noTokenHint', '尚未配置 Mapbox Token 或高德地图 Web 端 Key，前台地图不会渲染，只会显示足迹时间线。')}
             </span>
             {renderSettingsButton()}
           </div>
@@ -440,9 +442,9 @@ export default function FootprintsPage() {
             </Card>
 
             <Callout tone="info" icon={<Key className="text-primary" />}>
-              {hasAmapKey
-                ? t('admin.settings.footprint.mapboxConfiguredHint', '高德地图 Web 端 Key 已在系统设置 → 第三方服务中配置。')
-                : t('admin.settings.footprint.mapboxMovedHint', '前台足迹地图与后台访客地图共用高德地图 Web 端 Key，请在系统设置 → 第三方服务中填写。')}
+              {hasAmapKey || hasMapboxToken
+                ? t('admin.settings.footprint.mapboxConfiguredHint', 'Mapbox Token / 高德地图 Web 端 Key 已在系统设置 → 第三方服务中配置；两者并存时自动选用加载最快的一个。')
+                : t('admin.settings.footprint.mapboxMovedHint', '前台足迹地图与后台访客地图共用 Mapbox Token 与高德 Web 端 Key，请在系统设置 → 第三方服务中填写。')}
               {/* 当链接用，走 link 变体；夹在正文里所以不要按钮的高度和内边距。 */}
               <Button
                 type="button"

@@ -108,7 +108,7 @@ describe('公开的 option 接口', () => {
     expect(data.site_timezone).toBe('Asia/Shanghai');
     expect(data.amap_js_api_key).toBe('amap.public-web-key');
     expect(data.amap_js_security_code).toBe('amap.public-security-code');
-    expect(data.mapbox_access_token).toBeUndefined();
+    expect(data.mapbox_access_token).toBe('pk.public-token');
     expect(data.social_github).toBe('https://github.com/example');
     expect(data.plugin_hello_enabled).toBe('1');
     // 页脚直接 GET 这个接口要用的键

@@ -30,8 +30,8 @@ export default function ServicesTab({ t, register, watch }: {
     {
       title: t('admin.settings.services.mapbox.section', 'Mapbox'),
       icon: Map,
-      description: t('admin.settings.services.mapbox.description', '仅用于服务端逆地理编码兜底；前台足迹页与后台访客地图已迁移至高德地图 JS API。'),
-      footerHint: t('admin.settings.services.mapbox.footer', 'Mapbox public token 通常以 pk. 开头，可在 account.mapbox.com 创建。地图展示无需再配置此 Token。'),
+      description: t('admin.settings.services.mapbox.description', '足迹页与后台访客地图的高德 / Mapbox 双源之一，同时用于服务端逆地理编码兜底；两个服务并行竞速，自动选用先加载完成的一个。'),
+      footerHint: t('admin.settings.services.mapbox.footer', 'Mapbox public token 通常以 pk. 开头，可在 account.mapbox.com 创建；与下方高德 Web 端 Key 同时填写即可并存，最快者胜出。'),
       fields: [
         { name: 'mapbox_access_token', label: t('admin.settings.services.mapbox.token', 'Mapbox Token'), type: 'password', placeholder: 'pk.eyJ1...' , testable: true},
       ],
@@ -65,7 +65,7 @@ export default function ServicesTab({ t, register, watch }: {
     {
       title: '高德地图 JS API（足迹页 / 访客地图）',
       icon: Map,
-      description: '前台足迹页与后台访客来源地图共用的高德 Web 端 Key 与安全密钥；留空时地图显示申请引导，不加载外部脚本。',
+      description: '前台足迹页与后台访客来源地图共用的高德 Web 端 Key 与安全密钥；与 Mapbox Token 并存时并行竞速，自动选择加载最快的一个。两者都留空时显示申请引导。',
       footerHint: '请到高德开放平台（lbs.amap.com）创建应用并添加「Web端(JS API)」Key，绑定 ficor.net 域名白名单；2021-12-02 之后申请的 Key 需同时填写安全密钥。',
       fields: [
         { name: 'amap_js_api_key', label: '高德 Web 端 Key', type: 'password', placeholder: '请到高德开放平台自行申请 key 并替换此占位符' },

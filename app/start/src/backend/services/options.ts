@@ -8,7 +8,10 @@ import { resolveFaviconUrl } from '../media/favicon';
 import { pickPublicOptions } from '../theme-context-fields';
 
 const sensitiveSuffixes = ['_api_key', '_secret', '_token', '_pass', '_password', '_access_key', '_secret_key'];
-const publicOptionAllowlist = new Set(['amap_js_api_key', 'amap_js_security_code']);
+const publicOptionAllowlist = new Set([
+  'mapbox_access_token', 'footprint_mapbox_token', 'mapbox_api_url',
+  'amap_js_api_key', 'amap_js_security_code',
+]);
 
 export function isSensitiveOptionName(name: string) {
   const key = name.trim().toLowerCase();

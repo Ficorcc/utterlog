@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Globe } from 'lucide-react';
+import 'mapbox-gl/dist/mapbox-gl.css';
 import api, { optionsApi } from '@/lib/api';
 import { loadAmap, wgs84ToGcj02 } from '@/lib/amap';
+import { firstReadyMap, type MapAdapter } from '@/lib/map-race';
 
 interface MapPoint {
   lat: number;
@@ -15,12 +17,18 @@ interface MapPoint {
 }
 
 interface Cluster {
+  wgs: [number, number];
   gcj: [number, number];
   code: string;
   country: string;
   cities: string[];
   count: number;
 }
+
+type VisitorAdapter = MapAdapter & {
+  render: (clusters: Cluster[], online: any[]) => void;
+  resize: () => void;
+};
 
 function escapeHtml(value: string): string {
   return String(value ?? '')
@@ -39,7 +47,7 @@ function clusterPoints(points: MapPoint[]): Cluster[] {
     const count = Number(p.count);
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(count) || (lat === 0 && lon === 0) || count <= 0) continue;
     const gcj = wgs84ToGcj02(lon, lat);
-    // 约 11 km 网格聚合，避免同一城市多个坐标点互相覆盖
+    // 约 11 km 网格聚合，避免同一城市多个坐标点互相覆盖；Mapbox 用 WGS-84，高德用 GCJ-02
     const key = `${gcj[0].toFixed(1)},${gcj[1].toFixed(1)}`;
     const existing = grouped.get(key);
     if (existing) {
@@ -49,6 +57,7 @@ function clusterPoints(points: MapPoint[]): Cluster[] {
       if (!existing.code && p.code) existing.code = p.code;
     } else {
       grouped.set(key, {
+        wgs: [lon, lat],
         gcj,
         code: String(p.code || ''),
         country: String(p.country || ''),
@@ -73,21 +82,27 @@ function popupHtml(cluster: Cluster): string {
 
 export default function VisitorMap({ period }: { period: string }) {
   const mapRef = useRef<HTMLDivElement>(null);
-  const mapObjRef = useRef<any>(null);
-  const overlaysRef = useRef<any[]>([]);
-  const infoWindowRef = useRef<any>(null);
+  const mapboxContainerRef = useRef<HTMLDivElement>(null);
+  const amapContainerRef = useRef<HTMLDivElement>(null);
+  const activeAdapterRef = useRef<VisitorAdapter | null>(null);
   const renderRef = useRef<() => void>(() => {});
-  const pointsRef = useRef<Cluster[]>([]);
+  const clustersRef = useRef<Cluster[]>([]);
   const onlineRef = useRef<any[]>([]);
   const [points, setPoints] = useState<MapPoint[]>([]);
   const [onlineUsers, setOnlineUsers] = useState<any[]>([]);
+  const [mapboxToken, setMapboxToken] = useState('');
+  const [mapboxApiUrl, setMapboxApiUrl] = useState('https://api.mapbox.com');
   const [apiKey, setApiKey] = useState('');
   const [securityCode, setSecurityCode] = useState('');
+  const [provider, setProvider] = useState<'mapbox' | 'amap' | ''>('');
   const [loadFailed, setLoadFailed] = useState(false);
+  const clusters = useMemo(() => clusterPoints(points), [points]);
 
   useEffect(() => {
     optionsApi.list().then((r: any) => {
       const options = r.data || r || {};
+      setMapboxToken(String(options.mapbox_access_token || options.footprint_mapbox_token || '').trim());
+      setMapboxApiUrl(String(options.mapbox_api_url || '').trim() || 'https://api.mapbox.com');
       setApiKey(String(options.amap_js_api_key || '').trim());
       setSecurityCode(String(options.amap_js_security_code || '').trim());
     }).catch((error) => {
@@ -117,62 +132,192 @@ export default function VisitorMap({ period }: { period: string }) {
   }, []);
 
   useEffect(() => {
-    pointsRef.current = clusterPoints(points);
+    clustersRef.current = clusters;
     renderRef.current();
-  }, [points]);
+  }, [clusters]);
 
   useEffect(() => {
     onlineRef.current = onlineUsers;
     renderRef.current();
   }, [onlineUsers]);
 
-  // 初始化高德地图（与前台足迹页共用同一组 Key / 安全密钥）
+  // Mapbox 与高德并行竞速，谁先 ready 用谁；慢的那个由 firstReadyMap 销毁。
   useEffect(() => {
-    if (!apiKey || !mapRef.current) return;
+    if (!mapRef.current || (!mapboxToken && !apiKey)) return;
     let disposed = false;
     let ro: ResizeObserver | null = null;
     let raf = 0;
     let timer = 0;
+    setProvider('');
     setLoadFailed(false);
 
-    const initialize = async () => {
-      const AMap = await loadAmap(apiKey, securityCode);
-      if (disposed || !mapRef.current) return;
+    const createMapbox = async () => {
+      const module = await import('mapbox-gl');
+      if (disposed || !mapboxContainerRef.current) throw new Error('组件已卸载');
+      const mapbox = module.default;
+      mapbox.accessToken = mapboxToken;
+      (mapbox as any).config.API_URL = mapboxApiUrl;
 
-      mapObjRef.current?.destroy();
-      mapObjRef.current = null;
+      const map = new mapbox.Map({
+        container: mapboxContainerRef.current,
+        style: 'mapbox://styles/mapbox/light-v11',
+        center: [105, 20],
+        zoom: 1.2,
+        minZoom: 1,
+        maxZoom: 10,
+        attributionControl: false,
+        logoPosition: 'bottom-left',
+        projection: 'mercator',
+        renderWorldCopies: true,
+        dragPan: true,
+        scrollZoom: true,
+        touchZoomRotate: true,
+      });
+      map.addControl(new mapbox.NavigationControl({ showCompass: false }), 'bottom-right');
+      map.dragPan.enable();
+      map.touchZoomRotate.enable();
+
+      let destroyed = false;
+      let markers: any[] = [];
+      let popups: any[] = [];
+      let readyResolve!: () => void;
+      let readyReject!: (error: unknown) => void;
+      const ready = new Promise<void>((resolve, reject) => {
+        readyResolve = resolve;
+        readyReject = reject;
+      });
+      map.on('error', (event: any) => {
+        const status = event?.error?.status;
+        const message = String(event?.error?.message || '');
+        if (status === 401 || status === 403 || /Unauthorized|Invalid Token|Not Authorized/i.test(message)) {
+          readyReject(new Error(`Mapbox 鉴权失败: ${message || status}`));
+        }
+      });
+      map.on('load', () => {
+        if (destroyed) return;
+        map.resize();
+        try {
+          if (!map.getSource('country-boundaries')) {
+            map.addSource('country-boundaries', { type: 'vector', url: 'mapbox://mapbox.country-boundaries-v1' });
+          }
+          if (!map.getLayer('country-fills')) {
+            map.addLayer({
+              id: 'country-fills',
+              type: 'fill',
+              source: 'country-boundaries',
+              'source-layer': 'country_boundaries',
+              paint: { 'fill-color': '#22c55e', 'fill-opacity': 0 },
+            }, map.getLayer('country-label') ? 'country-label' : undefined as any);
+          }
+        } catch (error) {
+          console.warn('[VisitorMap] optional country layer failed', error);
+        }
+        readyResolve();
+      });
+
+      const render = (currentClusters: Cluster[], online: any[]) => {
+        if (destroyed) return;
+        for (const marker of markers) marker.remove();
+        for (const popup of popups) popup.remove();
+        markers = [];
+        popups = [];
+
+        const countryMap = new Map<string, number>();
+        for (const c of currentClusters) {
+          const code = String(c.code || '').toUpperCase();
+          if (code) countryMap.set(code, (countryMap.get(code) || 0) + c.count);
+        }
+        if (map.getLayer('country-fills') && countryMap.size > 0) {
+          const maxCount = Math.max(...countryMap.values(), 1);
+          const matchExpr: any[] = ['match', ['get', 'iso_3166_1']];
+          for (const [code, count] of countryMap) matchExpr.push(code, 0.08 + (count / maxCount) * 0.25);
+          matchExpr.push(0);
+          map.setPaintProperty('country-fills', 'fill-opacity', matchExpr as any);
+        }
+
+        const maxCount = Math.max(...currentClusters.map((c) => c.count), 1);
+        for (const cluster of currentClusters) {
+          const ratio = Math.log10(cluster.count + 1) / Math.log10(maxCount + 1);
+          const size = Math.round(8 + ratio * 16);
+          const hue = Math.round(210 - 190 * ratio);
+          const el = document.createElement('div');
+          el.className = 'visitor-map-bubble';
+          el.style.cssText = `width:${size}px;height:${size}px;background:hsla(${hue},85%,52%,0.72);`;
+          const popup = new mapbox.Popup({ offset: size / 2 + 4, maxWidth: '300px', className: 'visitor-mapbox-popup' })
+            .setHTML(popupHtml(cluster));
+          popup.on('open', () => {
+            document.querySelector<HTMLButtonElement>('.visitor-map-popup-close')?.addEventListener('click', () => popup.remove());
+          });
+          const marker = new mapbox.Marker({ element: el })
+            .setLngLat(cluster.wgs)
+            .setPopup(popup)
+            .addTo(map);
+          markers.push(marker);
+          popups.push(popup);
+        }
+
+        const onlineCodes = new Set<string>();
+        for (const user of online) {
+          const code = String(user?.country_code || '').toUpperCase();
+          if (!code || onlineCodes.has(code)) continue;
+          const matched = currentClusters.find((c) => String(c.code || '').toUpperCase() === code);
+          if (!matched) continue;
+          onlineCodes.add(code);
+          const el = document.createElement('div');
+          el.className = 'visitor-map-online-dot';
+          markers.push(new mapbox.Marker({ element: el }).setLngLat(matched.wgs).addTo(map));
+        }
+      };
+
+      const adapter: VisitorAdapter = {
+        render,
+        resize: () => { if (!destroyed) map.resize(); },
+        destroy: () => {
+          if (destroyed) return;
+          destroyed = true;
+          for (const marker of markers) marker.remove();
+          for (const popup of popups) popup.remove();
+          markers = [];
+          popups = [];
+          map.remove();
+        },
+      };
+      return { adapter, ready };
+    };
+
+    const createAmap = async () => {
+      const AMap = await loadAmap(apiKey, securityCode);
+      if (disposed || !amapContainerRef.current) throw new Error('组件已卸载');
+
       const center = wgs84ToGcj02(105, 20);
-      const map = new AMap.Map(mapRef.current, {
+      const map = new AMap.Map(amapContainerRef.current, {
         center: [center[0], center[1]],
         zoom: 2,
         minZoom: 2,
         maxZoom: 12,
         viewMode: '2D',
       });
-      mapObjRef.current = map;
-
       const infoWindow = new AMap.InfoWindow({
         isCustom: true,
         content: '',
         offset: new AMap.Pixel(0, -16),
         autoMove: true,
       });
-      infoWindowRef.current = infoWindow;
       const closePopup = () => infoWindow.close();
       infoWindow.on('close', () => {
         document.querySelector('.visitor-map-popup-close')?.removeEventListener('click', closePopup);
       });
 
-      renderRef.current = () => {
-        if (disposed || !mapObjRef.current) return;
-        for (const overlay of overlaysRef.current) overlay.setMap(null);
-        overlaysRef.current = [];
+      let destroyed = false;
+      let overlays: any[] = [];
+      const render = (currentClusters: Cluster[], online: any[]) => {
+        if (destroyed) return;
+        for (const overlay of overlays) overlay.setMap(null);
+        overlays = [];
         infoWindow.close();
 
-        const clusters = pointsRef.current;
-        const maxCount = Math.max(...clusters.map((c) => c.count), 1);
-
-        for (const cluster of clusters) {
+        const maxCount = Math.max(...currentClusters.map((c) => c.count), 1);
+        for (const cluster of currentClusters) {
           const ratio = Math.log10(cluster.count + 1) / Math.log10(maxCount + 1);
           const size = Math.round(8 + ratio * 16);
           const hue = Math.round(210 - 190 * ratio);
@@ -189,44 +334,74 @@ export default function VisitorMap({ period }: { period: string }) {
             infoWindow.open(map, [cluster.gcj[0], cluster.gcj[1]]);
             document.querySelector<HTMLButtonElement>('.visitor-map-popup-close')?.addEventListener('click', closePopup);
           });
-          overlaysRef.current.push(marker);
+          overlays.push(marker);
         }
 
-        // 在线用户绿点：按国家去重，叠加在对应访客点位上
         const onlineCodes = new Set<string>();
-        for (const user of onlineRef.current) {
+        for (const user of online) {
           const code = String(user?.country_code || '').toUpperCase();
           if (!code || onlineCodes.has(code)) continue;
-          const matched = clusters.find((c) => c.code.toUpperCase() === code);
+          const matched = currentClusters.find((c) => String(c.code || '').toUpperCase() === code);
           if (!matched) continue;
           onlineCodes.add(code);
-          const dot = new AMap.Marker({
+          overlays.push(new AMap.Marker({
             map,
             position: [matched.gcj[0], matched.gcj[1]],
             content: '<div class="visitor-map-online-dot"></div>',
             offset: new AMap.Pixel(-6, -6),
             title: `${matched.country || code} · 当前在线`,
             zIndex: 120,
-          });
-          overlaysRef.current.push(dot);
+          }));
         }
       };
-      renderRef.current();
 
-      // SPA 切页时容器宽高可能还没稳定，监听尺寸变化主动 resize
-      if (typeof ResizeObserver !== 'undefined' && mapRef.current) {
-        ro = new ResizeObserver(() => {
-          requestAnimationFrame(() => mapObjRef.current?.resize());
-        });
-        ro.observe(mapRef.current);
-      }
-      raf = requestAnimationFrame(() => mapObjRef.current?.resize());
-      timer = window.setTimeout(() => mapObjRef.current?.resize(), 200);
+      let readyResolve!: () => void;
+      const ready = new Promise<void>((resolve) => { readyResolve = resolve; });
+      map.on('complete', () => readyResolve());
+      render(clustersRef.current, onlineRef.current);
+
+      const adapter: VisitorAdapter = {
+        render,
+        resize: () => { if (!destroyed) map.resize(); },
+        destroy: () => {
+          if (destroyed) return;
+          destroyed = true;
+          for (const overlay of overlays) overlay.setMap(null);
+          overlays = [];
+          infoWindow.close();
+          map.destroy();
+        },
+      };
+      return { adapter, ready };
     };
 
-    void initialize().catch((error) => {
-      console.warn('[VisitorMap] 高德地图加载失败', error);
-      if (!disposed) setLoadFailed(true);
+    const tasks = [];
+    if (mapboxToken) tasks.push({ provider: 'mapbox', load: createMapbox });
+    if (apiKey) tasks.push({ provider: 'amap', load: createAmap });
+
+    void firstReadyMap<VisitorAdapter>(tasks, {
+      timeoutMs: 12000,
+      onProviderError: (name, error) => console.warn(`[VisitorMap] ${name} 加载失败`, error),
+    }).then(({ provider: winner, adapter }) => {
+      if (disposed) {
+        adapter.destroy();
+        return;
+      }
+      activeAdapterRef.current = adapter;
+      setProvider(winner as 'mapbox' | 'amap');
+      renderRef.current = () => activeAdapterRef.current?.render(clustersRef.current, onlineRef.current);
+      renderRef.current();
+      ro = new ResizeObserver(() => {
+        requestAnimationFrame(() => activeAdapterRef.current?.resize());
+      });
+      ro.observe(mapRef.current!);
+      raf = requestAnimationFrame(() => activeAdapterRef.current?.resize());
+      timer = window.setTimeout(() => activeAdapterRef.current?.resize(), 200);
+    }).catch((error) => {
+      if (!disposed) {
+        console.warn('[VisitorMap] 全部地图服务加载失败', error);
+        setLoadFailed(true);
+      }
     });
 
     return () => {
@@ -235,15 +410,12 @@ export default function VisitorMap({ period }: { period: string }) {
       window.clearTimeout(timer);
       ro?.disconnect();
       renderRef.current = () => {};
-      infoWindowRef.current?.close();
-      infoWindowRef.current = null;
-      overlaysRef.current = [];
-      mapObjRef.current?.destroy();
-      mapObjRef.current = null;
+      activeAdapterRef.current?.destroy();
+      activeAdapterRef.current = null;
     };
-  }, [apiKey, securityCode]);
+  }, [mapboxToken, mapboxApiUrl, apiKey, securityCode]);
 
-  if (!apiKey) {
+  if (!apiKey && !mapboxToken) {
     return (
       <div
         className="border border-border bg-muted text-muted-foreground mb-5 p-6"
@@ -256,8 +428,7 @@ export default function VisitorMap({ period }: { period: string }) {
         <Globe size={32} className="text-muted-foreground" />
         <div className="text-foreground text-sm font-medium">访客地图未启用</div>
         <div className="text-xs" style={{ lineHeight: 1.7, maxWidth: '460px' }}>
-          在 <code className="bg-card py-px px-1.5" style={{ fontFamily: 'ui-monospace, monospace' }}>系统设置 → 第三方服务 → 高德地图 JS API</code> 填写 Web 端 Key 与安全密钥后即可显示地图（与前台足迹页共用）。申请地址：
-          <a href="https://lbs.amap.com" target="_blank" rel="noreferrer" className="text-primary ml-1">lbs.amap.com</a>
+          在 <code className="bg-card py-px px-1.5" style={{ fontFamily: 'ui-monospace, monospace' }}>系统设置 → 第三方服务</code> 填写 Mapbox Token 或高德地图 Web 端 Key 与安全密钥后即可显示地图（两者并存时自动选用加载最快的一个）。
         </div>
       </div>
     );
@@ -266,6 +437,13 @@ export default function VisitorMap({ period }: { period: string }) {
   return (
     <div className="analytics-visitor-map border border-border mb-5" style={{ position: 'relative' }}>
       <style>{`
+        .analytics-visitor-map .visitor-map-layer { position: absolute; inset: 0; }
+        .analytics-visitor-map .visitor-map-provider-badge {
+          position: absolute; left: 8px; bottom: 6px; z-index: 3;
+          padding: 2px 6px; border-radius: 3px;
+          background: rgba(255, 255, 255, 0.82); color: #555;
+          font-size: 10px; line-height: 1.4; text-decoration: none;
+        }
         .analytics-visitor-map .visitor-map-bubble {
           border-radius: 50%;
           border: 2px solid #fff;
@@ -298,14 +476,23 @@ export default function VisitorMap({ period }: { period: string }) {
           border: 0; background: transparent; cursor: pointer;
           color: var(--muted-foreground); font-size: 18px; line-height: 1;
         }
+        .analytics-visitor-map .visitor-mapbox-popup .mapboxgl-popup-content { padding: 0; background: transparent; box-shadow: none; }
+        .analytics-visitor-map .visitor-mapbox-popup .mapboxgl-popup-close-button { display: none; }
       `}</style>
-      <div ref={mapRef} style={{ width: '100%', height: '480px', touchAction: 'none' }}>
+      <div ref={mapRef} data-map-provider={provider} style={{ width: '100%', height: '480px', position: 'relative', touchAction: 'none' }}>
+        <div ref={mapboxContainerRef} className="visitor-map-layer" style={{ visibility: provider && provider !== 'mapbox' ? 'hidden' : undefined }} />
+        <div ref={amapContainerRef} className="visitor-map-layer" style={{ visibility: provider && provider !== 'amap' ? 'hidden' : undefined }} />
+        {provider === 'mapbox' && (
+          <a className="visitor-map-provider-badge" href="https://www.mapbox.com/about/maps" target="_blank" rel="noopener">
+            © Mapbox © OpenStreetMap
+          </a>
+        )}
         {loadFailed && (
           <div style={{
-            height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+            position: 'absolute', inset: 0, height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
             color: 'var(--muted-foreground)', fontSize: '12px', textAlign: 'center', padding: '0 24px',
           }}>
-            高德地图加载失败，请检查 Web 端 Key、安全密钥与域名白名单配置
+            地图加载失败，请检查 Mapbox Token / 高德 Key 与域名白名单配置
           </div>
         )}
       </div>

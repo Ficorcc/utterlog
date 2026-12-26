@@ -76,13 +76,14 @@ describe('足迹页箭头指向定位', () => {
             visited_at: 1787856000,
           },
         ]}
-        options={{ footprint_enabled: 'true', amap_js_api_key: 'test-key' }}
+        options={{ footprint_enabled: 'true', mapbox_access_token: 'pk.test', amap_js_api_key: 'amap.test' }}
       />,
     );
 
     expect(html).toContain('footprint-locate-wrap');
     expect(html).toContain('footprint-locate-line');
     expect(html).toContain('footprint-locate-arrow');
+    expect(html).toContain('footprint-map-layer');
     expect(html).not.toContain('footprint-link-lines');
     expect(html).not.toContain('footprint-link-arrow');
   });

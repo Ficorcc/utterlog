@@ -7,6 +7,8 @@
 
 ## 未发布
 
+- **恢复 Mapbox 并与高德并存，并行竞速自动选加载最快者**：站长确认 Mapbox Token 已恢复可用，要求两套地图共存。前台 `FootprintMap.tsx` 与后台 `VisitorMap.tsx` 均改为双容器并行初始化：Mapbox GL JS 3.35.2（WGS-84，足迹国家高亮/聚合标记与弹窗、访客气泡与在线绿点）与高德 JS API 2.0（GCJ-02，沿用现有展示）各自独立加载，新增 `lib/map-race.ts` 的 `firstReadyMap` 负责「谁先 `load`/`complete` 用谁」——某个 provider 401/网络失败不拖垮另一个，胜出后慢实例 ready 即销毁、超时销毁所有已创建实例，避免双层地图和后台瓦片请求；胜出方写入 `data-map-provider`，Mapbox 时显示归属徽标。CSP 同时放行 Mapbox 与高德域名，`mapbox_access_token` / `footprint_mapbox_token` / `mapbox_api_url` 重新纳入公开选项白名单与主题上下文字段；后台第三方服务与足迹页提示文案更新为双源说明。蔚蓝主题版本升 2.1.8 并重建 public 样式；新增 `map-race.test.ts` 4 条竞速回归测试，全套 676 测试 + 107 守卫 + `bun run verify` 全绿。
+
 - **足迹页连线改为指向地图定位点，不再连到其他文章**：原来悬停任意卡片会按国家/城市/地点键把箭头连向所有「同地点」文章卡片（本站全部足迹都在中国，一悬停就射出一整片指向其他封面的虚线）。现在 `FootprintTimeline` 不再绘制卡片间连线，只把当前悬停项上报给 `FootprintsClient`；`FootprintMap` 同步高亮该足迹对应的高德定位点并回报其容器像素坐标，外层 SVG 从卡片的「定位」标签画一条虚线箭头，尖端抵住地图上的定位圆点，随地图平移/缩放、窗口滚动与尺寸变化实时重算。新增卡片定位图标与地图激活态光环，蔚蓝主题版本升 2.1.7。
 
 - **后台访客来源地图迁移到高德地图，前端彻底移除 Mapbox**：统计页 `VisitorMap.tsx` 原用 `mapbox-gl` 与已失效的 Mapbox Token（401），现改为与前台足迹页共用 `amap_js_api_key` / `amap_js_security_code` 的高德 JS API 2.0；访问日志点位按 WGS-84 → GCJ-02 校正并做 11 km 网格聚合，按访问量渲染渐变气泡与点击信息窗，保留在线用户绿点、ResizeObserver 自适应与未配置 Key 时的申请引导。后台「设置 → 第三方服务」的高德区块说明更新为足迹页 / 访客地图共用，足迹页提示文案同步校正；移除前后台 `mapbox-gl` 依赖及 CSP 中过期的 Mapbox 域名（服务端逆地理编码兜底仍保留），新增前后台坐标转换一致性回归测试。
