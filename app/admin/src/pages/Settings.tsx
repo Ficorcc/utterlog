@@ -112,7 +112,7 @@ const TAB_FIELDS: Record<string, string[]> = {
   services: [
     'mapbox_access_token',
     'github_access_token',
-    'google_maps_api_key', 'amap_api_key', 'tencent_maps_api_key',
+    'google_maps_api_key', 'amap_api_key', 'amap_js_api_key', 'amap_js_security_code', 'tencent_maps_api_key',
     'tinypng_api_key',
     'ip_geo_provider',
   ],
@@ -310,6 +310,8 @@ export default function SettingsPage() {
         github_access_token: s.github_access_token || '',
         google_maps_api_key: s.google_maps_api_key || '',
         amap_api_key: s.amap_api_key || '',
+        amap_js_api_key: s.amap_js_api_key || '',
+        amap_js_security_code: s.amap_js_security_code || '',
         tencent_maps_api_key: s.tencent_maps_api_key || '',
         tinypng_api_key: s.tinypng_api_key || '',
         ip_geo_provider: s.ip_geo_provider || 'ipx',

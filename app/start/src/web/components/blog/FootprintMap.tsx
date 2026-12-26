@@ -1,10 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef } from 'react';
-// 地图样式跟着这个组件走，不放 globals.css —— 那样全站每个页面都要为
-// 一个只有 /footprints 用得上的地图库付阻塞渲染的代价。
-import 'mapbox-gl/dist/mapbox-gl.css';
-import { useThemeContext } from '@/lib/theme-context';
+import { wgs84ToGcj02 } from '@/lib/map-coords';
 
 type FootprintPoint = {
   id: number;
@@ -21,213 +18,194 @@ type FootprintPoint = {
   visited_at?: number;
 };
 
-const COUNTRY_SOURCE_ID = 'footprint-country-boundaries';
-const COUNTRY_FILL_LAYER_ID = 'footprint-country-fill';
-const COUNTRY_LINE_LAYER_ID = 'footprint-country-line';
+type AmapGlobal = {
+  Map: new (container: HTMLElement, options: Record<string, unknown>) => any;
+  Marker: new (options: Record<string, unknown>) => any;
+  InfoWindow: new (options: Record<string, unknown>) => any;
+  Pixel: new (x: number, y: number) => any;
+  Loader?: { load: (options: Record<string, unknown>) => Promise<AmapGlobal> };
+};
+
+declare global {
+  interface Window {
+    AMap?: AmapGlobal;
+    AMapLoader?: AmapGlobal['Loader'];
+    _AMapSecurityConfig?: { securityJsCode?: string };
+  }
+}
+
+let loaderPromise: Promise<void> | null = null;
+
+function loadAmapLoader(): Promise<void> {
+  if (loaderPromise) return loaderPromise;
+  loaderPromise = new Promise((resolve, reject) => {
+    if (window.AMapLoader) return resolve();
+    const script = document.createElement('script');
+    script.src = 'https://webapi.amap.com/loader.js';
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      loaderPromise = null;
+      reject(new Error('高德地图加载器加载失败'));
+    };
+    document.head.appendChild(script);
+  });
+  return loaderPromise;
+}
+
+function escapeHtml(value: string): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function popupHtml(markerPoints: FootprintPoint[]): string {
+  const cards = markerPoints
+    .slice()
+    .sort((a, b) => Number(b.visited_at || 0) - Number(a.visited_at || 0))
+    .map((item) => {
+      const location = [
+        item.flag ? `<img src="${escapeHtml(item.flag)}" alt="" loading="lazy">` : '',
+        `<span>${escapeHtml(item.country_name || item.city_name || item.location || '未命名地点')}</span>`,
+      ].join('');
+      const date = item.date ? `<time datetime="${escapeHtml(item.date)}">${escapeHtml(item.date)}</time>` : '';
+      const inner = `<strong class="footprint-map-popup-title">${escapeHtml(item.title || '未命名文章')}</strong>`
+        + `<div class="footprint-map-popup-meta"><span class="footprint-map-popup-location">${location}</span>${date}</div>`;
+      const tag = item.href ? 'a' : 'div';
+      const href = item.href ? ` href="${escapeHtml(item.href)}" target="_blank" rel="noopener"` : '';
+      return `<${tag} class="footprint-map-popup-card"${href}>${inner}</${tag}>`;
+    })
+    .join('');
+  return `<div class="footprint-map-popup"><button type="button" class="footprint-amap-popup-close" aria-label="关闭">×</button>${cards}</div>`;
+}
 
 export default function FootprintMap({
   points,
-  token,
-  apiUrl,
+  apiKey,
+  securityCode,
   center,
   zoom,
 }: {
   points: FootprintPoint[];
-  token?: string;
-  apiUrl?: string;
+  apiKey?: string;
+  securityCode?: string;
   center: [number, number];
   zoom: number;
 }) {
   const mapRef = useRef<HTMLDivElement>(null);
-  const mapObjRef = useRef<mapboxgl.Map | null>(null);
-  const { theme } = useThemeContext();
-  // Nebula 是暗色主题，Mapbox 默认 light-v11 底图在暗色页面里跟周围
-  // 撞色刺眼。切到 dark-v11，国家高亮也用更亮的天蓝（#80cfff 系，
-  // 跟 Nebula --nebula-sky 一致）+ 更高 opacity，确保深底上仍能看清。
-  const isDark = theme?.name === 'Nebula';
-  const mapStyle = isDark ? 'mapbox://styles/mapbox/dark-v11' : 'mapbox://styles/mapbox/light-v11';
-  const fillColor = isDark ? '#80cfff' : '#4f9cff';
-  const fillOpacity = isDark ? 0.22 : 0.18;
-  const lineColor = isDark ? '#80cfff' : '#0052d9';
-  const lineOpacity = isDark ? 0.55 : 0.38;
+  const mapObjRef = useRef<any>(null);
 
   const coords = useMemo(() => {
-    const unique = new Map<string, { point: FootprintPoint; points: FootprintPoint[]; lngLat: [number, number] }>();
+    const unique = new Map<string, { point: FootprintPoint; points: FootprintPoint[]; gcj: [number, number] }>();
     (points || [])
       .filter((p) => typeof p.latitude === 'number' && typeof p.longitude === 'number')
       .forEach((p) => {
-        const lngLat = [p.longitude as number, p.latitude as number] as [number, number];
-        const key = lngLat.map((v) => v.toFixed(6)).join(',');
+        const gcj = wgs84ToGcj02(p.longitude as number, p.latitude as number);
+        const key = gcj.map((v) => v.toFixed(6)).join(',');
         const existing = unique.get(key);
         if (existing) {
           existing.points.push(p);
         } else {
-          unique.set(key, { point: p, points: [p], lngLat });
+          unique.set(key, { point: p, points: [p], gcj });
         }
       });
     return Array.from(unique.values());
   }, [points]);
 
-  const coordsKey = coords.map((item) => `${item.points.map((point) => [point.id, point.title, point.date, point.href].join(':')).join(',')}:${item.lngLat.join(',')}`).join('|');
-  const countryCodes = useMemo(() => (
-    Array.from(new Set(
-      (points || [])
-        .map((point) => String(point.country_code || '').trim().toUpperCase())
-        .filter((code) => /^[A-Z]{2}$/.test(code))
-    )).sort()
-  ), [points]);
-  const countryCodesKey = countryCodes.join(',');
+  const coordsKey = coords
+    .map((item) => `${item.points.map((point) => [point.id, point.title, point.date, point.href].join(':')).join(',')}:${item.gcj.join(',')}`)
+    .join('|');
+  const centerKey = `${center[0]},${center[1]}`;
+  const key = (apiKey || '').trim();
+  const code = (securityCode || '').trim();
 
   useEffect(() => {
-    if (!token || !mapRef.current) return;
+    if (!key || !mapRef.current) return;
     let disposed = false;
 
     const initializeMap = async () => {
-      const module = await import('mapbox-gl');
-      const mapbox = module.default;
+      await loadAmapLoader();
+      if (disposed || !mapRef.current || !window.AMapLoader) return;
+
+      // 2021-12-02 之后申请的高德 Key 需要配合安全密钥使用；
+      // 必须在 AMapLoader.load 之前设置，否则鉴权失败、底图空白。
+      window._AMapSecurityConfig = code ? { securityJsCode: code } : {};
+      const AMap = await window.AMapLoader.load({ key, version: '2.0' });
       if (disposed || !mapRef.current) return;
 
-      mapbox.accessToken = token;
-      (mapbox as any).config.API_URL = (apiUrl || '').trim().replace(/\/+$/, '') || 'https://api.mapbox.com';
-
       if (mapObjRef.current) {
-        mapObjRef.current.remove();
+        mapObjRef.current.destroy();
         mapObjRef.current = null;
       }
 
-      const map = new mapbox.Map({
-        container: mapRef.current,
-        style: mapStyle,
-        center,
+      const gcjCenter = wgs84ToGcj02(center[0], center[1]);
+      const map = new AMap.Map(mapRef.current, {
+        center: [gcjCenter[0], gcjCenter[1]],
         zoom,
-        minZoom: 1,
-        maxZoom: 12,
-        attributionControl: false,
-        renderWorldCopies: false,
+        minZoom: 3,
+        maxZoom: 18,
+        viewMode: '2D',
       });
-      map.addControl(new mapbox.NavigationControl({ showCompass: false }), 'bottom-right');
       mapObjRef.current = map;
 
-    map.on('load', () => {
-      if (countryCodes.length > 0) {
-        const labelLayer = map.getStyle().layers?.find((layer) => layer.type === 'symbol' && (layer.layout as any)?.['text-field']);
-        const countryFilter: any = [
-          'all',
-          ['match', ['get', 'iso_3166_1'], countryCodes, true, false],
-          ['==', ['get', 'disputed'], 'false'],
-        ];
-
-        if (!map.getSource(COUNTRY_SOURCE_ID)) {
-          map.addSource(COUNTRY_SOURCE_ID, {
-            type: 'vector',
-            url: 'mapbox://mapbox.country-boundaries-v1',
-          });
-        }
-
-        map.addLayer({
-          id: COUNTRY_FILL_LAYER_ID,
-          type: 'fill',
-          source: COUNTRY_SOURCE_ID,
-          'source-layer': 'country_boundaries',
-          filter: countryFilter,
-          paint: {
-            'fill-color': fillColor,
-            'fill-opacity': fillOpacity,
-          },
-        } as any, labelLayer?.id);
-
-        map.addLayer({
-          id: COUNTRY_LINE_LAYER_ID,
-          type: 'line',
-          source: COUNTRY_SOURCE_ID,
-          'source-layer': 'country_boundaries',
-          filter: countryFilter,
-          paint: {
-            'line-color': lineColor,
-            'line-opacity': lineOpacity,
-            'line-width': 1.2,
-          },
-        } as any, labelLayer?.id);
+      const infoWindow = new AMap.InfoWindow({
+        isCustom: true,
+        content: '',
+        offset: new AMap.Pixel(0, -18),
+        autoMove: true,
+      });
+      infoWindow.on('close', () => {
+        const btn = document.querySelector('.footprint-amap-popup-close');
+        btn?.removeEventListener('click', closePopup);
+      });
+      function closePopup() {
+        infoWindow.close();
       }
 
-      const bounds = new mapbox.LngLatBounds();
-      coords.forEach(({ point, points: markerPoints, lngLat }) => {
-        const el = document.createElement('div');
-        el.className = 'footprint-map-marker';
-        el.setAttribute('aria-label', [point.city_name, point.country_name].filter(Boolean).join(' · ') || point.title || '足迹');
-
-        const popup = document.createElement('div');
-        popup.className = 'footprint-map-popup';
-        markerPoints
-          .slice()
-          .sort((a, b) => Number(b.visited_at || 0) - Number(a.visited_at || 0))
-          .forEach((item) => {
-            const card = item.href ? document.createElement('a') : document.createElement('div');
-            card.className = 'footprint-map-popup-card';
-            if (item.href) {
-              card.setAttribute('href', item.href);
-            }
-
-            const title = document.createElement('strong');
-            title.className = 'footprint-map-popup-title';
-            title.textContent = item.title || '未命名文章';
-
-            const meta = document.createElement('div');
-            meta.className = 'footprint-map-popup-meta';
-
-            const location = document.createElement('span');
-            location.className = 'footprint-map-popup-location';
-            if (item.flag) {
-              const flag = document.createElement('img');
-              flag.src = item.flag;
-              flag.alt = '';
-              flag.loading = 'lazy';
-              location.appendChild(flag);
-            }
-            const country = document.createElement('span');
-            country.textContent = item.country_name || item.city_name || item.location || '未命名地点';
-            location.appendChild(country);
-
-            const date = document.createElement('time');
-            date.textContent = item.date || '';
-            if (item.date) date.setAttribute('datetime', item.date);
-
-            meta.appendChild(location);
-            meta.appendChild(date);
-            card.appendChild(title);
-            card.appendChild(meta);
-            popup.appendChild(card);
-          });
-
-        new mapbox.Marker({ element: el, anchor: 'center' })
-          .setLngLat(lngLat)
-          .setPopup(new mapbox.Popup({ offset: 16, maxWidth: '360px', className: 'footprint-mapbox-popup' }).setDOMContent(popup))
-          .addTo(map);
-        bounds.extend(lngLat);
+      const markers = coords.map((item) => {
+        const marker = new AMap.Marker({
+          map,
+          position: [item.gcj[0], item.gcj[1]],
+          content: '<div class="footprint-map-marker" aria-hidden="true"></div>',
+          offset: new AMap.Pixel(-8, -8),
+          title: [item.point.city_name, item.point.country_name].filter(Boolean).join(' · ') || item.point.title || '足迹',
+        });
+        marker.on('click', () => {
+          infoWindow.setContent(popupHtml(item.points));
+          infoWindow.open(map, [item.gcj[0], item.gcj[1]]);
+          const btn = document.querySelector<HTMLButtonElement>('.footprint-amap-popup-close');
+          btn?.addEventListener('click', closePopup);
+        });
+        return marker;
       });
 
-      if (coords.length === 1) {
-        map.flyTo({ center: coords[0].lngLat, zoom: Math.max(zoom, 4), duration: 0 });
-      } else if (coords.length > 1) {
-        map.fitBounds(bounds, { padding: 56, maxZoom: 6, duration: 0 });
+      if (markers.length === 1) {
+        map.setZoomAndCenter(Math.max(zoom, 4), coords[0].gcj);
+      } else if (markers.length > 1) {
+        map.setFitView(markers, false, [56, 56, 56, 56]);
       }
-      });
     };
 
-    void initializeMap();
+    void initializeMap().catch(() => {
+      if (disposed || !mapRef.current) return;
+      mapRef.current.innerHTML = '<div class="footprint-map-placeholder">高德地图加载失败，请检查 Key 与域名白名单配置</div>';
+    });
 
     return () => {
       disposed = true;
-      mapObjRef.current?.remove();
+      mapObjRef.current?.destroy();
       mapObjRef.current = null;
     };
-  }, [token, apiUrl, center[0], center[1], zoom, coordsKey, countryCodesKey, mapStyle]);
+  }, [key, code, centerKey, zoom, coordsKey]);
 
-  if (!token) {
+  if (!key) {
     return (
       <div className="footprint-map-placeholder">
         <i className="fa-regular fa-map-location-dot" aria-hidden="true" />
-        <span>请在后台「系统设置 → 第三方服务」填写 Mapbox Token</span>
+        <span>请在后台「设置 → 第三方服务 → 高德地图 JS API」填写 Web 端 Key（请到高德开放平台自行申请 key 并替换此占位符）</span>
       </div>
     );
   }

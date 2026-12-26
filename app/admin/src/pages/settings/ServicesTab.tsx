@@ -63,6 +63,16 @@ export default function ServicesTab({ t, register, watch }: {
       ],
     },
     {
+      title: '高德地图 JS API（足迹页）',
+      icon: Map,
+      description: '前台足迹页地图使用的高德 Web 端 Key 与安全密钥；留空时地图显示申请引导，不加载外部脚本。',
+      footerHint: '请到高德开放平台（lbs.amap.com）创建应用并添加「Web端(JS API)」Key，绑定 ficor.net 域名白名单；2021-12-02 之后申请的 Key 需同时填写安全密钥。',
+      fields: [
+        { name: 'amap_js_api_key', label: '高德 Web 端 Key', type: 'password', placeholder: '请到高德开放平台自行申请 key 并替换此占位符' },
+        { name: 'amap_js_security_code', label: '高德安全密钥', type: 'password', placeholder: 'securityJsCode（新申请的 Key 必填）' },
+      ],
+    },
+    {
       title: t('admin.settings.services.tencent.section', '腾讯位置服务'),
       icon: LocateFixed,
       description: t('admin.settings.services.tencent.description', '用于国内逆地址解析、城市名识别和后续位置服务。可作为 Mapbox 的国内兜底服务。'),

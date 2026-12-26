@@ -19,6 +19,8 @@ const OPTION_ROWS = [
   { name: 'theme_footer_icons', value: '[]' },
   { name: 'link_groups', value: '[]' },
   { name: 'mapbox_access_token', value: 'pk.public-token' },
+  { name: 'amap_js_api_key', value: 'amap.public-web-key' },
+  { name: 'amap_js_security_code', value: 'amap.public-security-code' },
   { name: 'social_github', value: 'https://github.com/example' },
   { name: 'plugin_hello_enabled', value: '1' },
   { name: 'admin_email', value: 'owner@example.com' },
@@ -104,7 +106,9 @@ describe('公开的 option 接口', () => {
     // 前台真的读到的键要在
     expect(data.link_groups).toBe('[]');
     expect(data.site_timezone).toBe('Asia/Shanghai');
-    expect(data.mapbox_access_token).toBe('pk.public-token');
+    expect(data.amap_js_api_key).toBe('amap.public-web-key');
+    expect(data.amap_js_security_code).toBe('amap.public-security-code');
+    expect(data.mapbox_access_token).toBeUndefined();
     expect(data.social_github).toBe('https://github.com/example');
     expect(data.plugin_hello_enabled).toBe('1');
     // 页脚直接 GET 这个接口要用的键

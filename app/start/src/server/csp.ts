@@ -56,6 +56,8 @@ const SCRIPT_HOSTS = [
   // /api/send。曾经漏在这里 → 脚本被 CSP 拦下不执行，统计从上线那一刻起
   // 每分钟丢一段 PV，而页面看起来完全正常（只是统计不涨）。
   'https://stats.ficor.net',
+  // 高德地图 JS API 2.0（足迹页）：loader.js 与 maps 脚本、瓦片与接口请求。
+  'https://webapi.amap.com',
 ];
 
 /**
@@ -96,7 +98,9 @@ const FONT_HOSTS = [
 
 /**
  * 连接（fetch / XHR / beacon）：
- *   - api.mapbox.com / events.mapbox.com  足迹地图（`FootprintMap.tsx`）
+ *   - api.mapbox.com / events.mapbox.com  后台访客地图（旧版，足迹页已改高德）
+ *   - webapi.amap.com / restapi.amap.com / *.is.autonavi.com
+ *                       足迹页高德地图 JS API 2.0 的脚本与瓦片请求
  *   - api.github.com  GitHub 仓库卡片（`GitHubRepoCard.tsx`）
  *   - id.utterlog.com 通行证校验
  * 其余（本站 /api/v1）由 `'self'` 覆盖。
@@ -104,6 +108,9 @@ const FONT_HOSTS = [
 const CONNECT_HOSTS = [
   'https://api.mapbox.com',
   'https://events.mapbox.com',
+  'https://webapi.amap.com',
+  'https://restapi.amap.com',
+  'https://*.is.autonavi.com',
   'https://api.github.com',
   'https://id.utterlog.com',
   // 统计脚本的 beacon 上报端点（与 script-src 同源，见 SCRIPT_HOSTS 注释）。

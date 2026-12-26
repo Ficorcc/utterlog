@@ -102,8 +102,8 @@ export default function FootprintsClient({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const enabled = options.footprint_enabled === 'true' || (options.footprint_enabled as any) === true;
-  const token = (options.mapbox_access_token || options.footprint_mapbox_token || '').trim();
-  const mapboxApiUrl = (options.mapbox_api_url || '').trim() || 'https://api.mapbox.com';
+  const amapJsKey = (options.amap_js_api_key || '').trim();
+  const amapSecurityCode = (options.amap_js_security_code || '').trim();
   const center = parseCenter(options.footprint_default_center);
   const zoom = Number(options.footprint_default_zoom || 3);
   const timeZone = resolveSiteTimeZone(options);
@@ -180,7 +180,13 @@ export default function FootprintsClient({
 
         {error && <div className="footprint-disabled">{error}</div>}
 
-        <FootprintMap points={mapPoints} token={enabled ? token : ''} apiUrl={mapboxApiUrl} center={center} zoom={Number.isFinite(zoom) ? zoom : 3} />
+        <FootprintMap
+          points={mapPoints}
+          apiKey={enabled ? amapJsKey : ''}
+          securityCode={enabled ? amapSecurityCode : ''}
+          center={center}
+          zoom={Number.isFinite(zoom) ? zoom : 3}
+        />
 
         <FootprintTimeline items={timelineItems} />
       </div>

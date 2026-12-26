@@ -29,9 +29,8 @@ export const THEME_OPTION_KEYS: readonly string[] = [
   'footprint_enabled',
   'footprint_default_center',
   'footprint_default_zoom',
-  'footprint_mapbox_token',
-  'mapbox_access_token',
-  'mapbox_api_url',
+  'amap_js_api_key',
+  'amap_js_security_code',
   // 图片显示
   'image_display_duration',
   'image_display_effect',
