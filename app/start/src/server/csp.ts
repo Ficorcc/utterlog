@@ -58,9 +58,10 @@ const SCRIPT_HOSTS = [
   'https://stats.ficor.net',
   // Mapbox GL JS（前台足迹页、后台访客来源地图）：样式与瓦片请求。
   'https://api.mapbox.com',
-  // 高德地图 JS API 2.0（前台足迹页、后台访客来源地图）：loader.js、maps 与 init 脚本。
+  // 高德地图 JS API 2.0（前台足迹页、后台访客来源地图）：loader.js、maps、init 与 o*.amap.com 样式瓦片。
   'https://webapi.amap.com',
   'https://jsapi.amap.com',
+  'https://*.amap.com',
 ];
 
 /**
@@ -113,6 +114,7 @@ const CONNECT_HOSTS = [
   'https://events.mapbox.com',
   'https://webapi.amap.com',
   'https://jsapi.amap.com',
+  'https://*.amap.com',
   'https://restapi.amap.com',
   'https://*.is.autonavi.com',
   'https://api.github.com',

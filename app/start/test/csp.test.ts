@@ -63,6 +63,7 @@ test('script-src / connect-src 同时放行高德与 Mapbox（两者竞速、最
   const connectSrc = directive(policy, 'connect-src');
   expect(connectSrc).toContain('https://webapi.amap.com');
   expect(connectSrc).toContain('https://jsapi.amap.com');
+  expect(connectSrc).toContain('https://*.amap.com');
   expect(connectSrc).toContain('https://restapi.amap.com');
   expect(connectSrc).toContain('https://*.is.autonavi.com');
   expect(connectSrc).toContain('https://api.mapbox.com');
