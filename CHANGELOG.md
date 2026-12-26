@@ -7,6 +7,8 @@
 
 ## 未发布
 
+- **足迹页连线改为指向地图定位点，不再连到其他文章**：原来悬停任意卡片会按国家/城市/地点键把箭头连向所有「同地点」文章卡片（本站全部足迹都在中国，一悬停就射出一整片指向其他封面的虚线）。现在 `FootprintTimeline` 不再绘制卡片间连线，只把当前悬停项上报给 `FootprintsClient`；`FootprintMap` 同步高亮该足迹对应的高德定位点并回报其容器像素坐标，外层 SVG 从卡片的「定位」标签画一条虚线箭头，尖端抵住地图上的定位圆点，随地图平移/缩放、窗口滚动与尺寸变化实时重算。新增卡片定位图标与地图激活态光环，蔚蓝主题版本升 2.1.7。
+
 - **后台访客来源地图迁移到高德地图，前端彻底移除 Mapbox**：统计页 `VisitorMap.tsx` 原用 `mapbox-gl` 与已失效的 Mapbox Token（401），现改为与前台足迹页共用 `amap_js_api_key` / `amap_js_security_code` 的高德 JS API 2.0；访问日志点位按 WGS-84 → GCJ-02 校正并做 11 km 网格聚合，按访问量渲染渐变气泡与点击信息窗，保留在线用户绿点、ResizeObserver 自适应与未配置 Key 时的申请引导。后台「设置 → 第三方服务」的高德区块说明更新为足迹页 / 访客地图共用，足迹页提示文案同步校正；移除前后台 `mapbox-gl` 依赖及 CSP 中过期的 Mapbox 域名（服务端逆地理编码兜底仍保留），新增前后台坐标转换一致性回归测试。
 
 - **足迹页地图从 Mapbox 迁移为合规的高德地图 JS API 2.0**：原 Mapbox Token 已失效（Styles API 返回 401 Invalid Token）导致足迹页地图空白，且 Mapbox 不符合国内地图合规要求。`FootprintMap.tsx` 改用高德 JS API 2.0（loader.js + 安全密钥），坐标统一经 `wgs84ToGcj02` 转换以消除数百米偏移，保留原有点位聚合、信息窗卡片与主题样式；CSP 放行 `webapi.amap.com` / `restapi.amap.com` / `*.is.autonavi.com`。后台「设置 → 第三方服务」新增 `amap_js_api_key` 与 `amap_js_security_code`（由站长自行到高德开放平台申请 Web 端 Key 并绑定域名白名单，代码内不内置任何 Key；未配置时显示申请引导）。新增坐标转换与 CSP / 公开选项白名单回归测试。

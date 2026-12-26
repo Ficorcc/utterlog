@@ -1387,7 +1387,6 @@ html[data-img-effect="none"] :where([data-blog-image] img, img[data-blog-image])
   width: 100%;
   height: min(56vh, 520px);
   min-height: 320px;
-  margin-bottom: 24px;
   border: 1px solid var(--color-border, #ddd);
 }
 
@@ -1402,6 +1401,10 @@ html[data-img-effect="none"] :where([data-blog-image] img, img[data-blog-image])
   border-radius: 999px;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary, #0052d9) 28%, transparent), 0 8px 24px rgba(0, 0, 0, 0.28);
   cursor: pointer;
+}
+
+.footprint-map-marker.is-active {
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-primary, #0052d9) 32%, transparent), 0 0 0 11px color-mix(in srgb, var(--color-primary, #0052d9) 14%, transparent), 0 8px 24px rgba(0, 0, 0, 0.28);
 }
 
 .footprint-amap-popup {
@@ -1514,10 +1517,17 @@ html[data-img-effect="none"] :where([data-blog-image] img, img[data-blog-image])
   position: relative;
 }
 
-.footprint-link-lines {
+.footprint-locate-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+.footprint-locate-line {
   position: absolute;
   inset: 0;
-  z-index: 5;
+  z-index: 8;
   width: 100%;
   height: 100%;
   color: var(--color-primary, #0052d9);
@@ -1525,13 +1535,13 @@ html[data-img-effect="none"] :where([data-blog-image] img, img[data-blog-image])
   pointer-events: none;
 }
 
-.footprint-link-line {
+.footprint-locate-path {
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
   stroke-dasharray: 6 6;
   stroke-linecap: round;
-  opacity: 0.82;
+  opacity: 0.9;
 }
 
 .footprint-timeline {
@@ -1554,10 +1564,6 @@ html[data-img-effect="none"] :where([data-blog-image] img, img[data-blog-image])
 .footprint-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
-}
-
-.footprint-card.is-linkable {
-  cursor: pointer;
 }
 
 .footprint-card.is-active {
@@ -1695,6 +1701,9 @@ html[data-img-effect="none"] :where([data-blog-image] img, img[data-blog-image])
   }
   .footprint-page .blog-page-title-side {
     width: 100%;
+  }
+  .footprint-locate-wrap {
+    gap: 28px;
   }
   .footprint-map {
     height: 360px;

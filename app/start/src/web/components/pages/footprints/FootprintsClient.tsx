@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PageTitle from '@/components/blog/PageTitle';
 import FootprintMap from '@/components/blog/FootprintMap';
 import FootprintTimeline, { type FootprintTimelineItem } from '@/components/blog/FootprintTimeline';
@@ -101,6 +101,12 @@ export default function FootprintsClient({
   const [rows, setRows] = useState<FootprintRow[]>(initialRows);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [activeFootprintId, setActiveFootprintId] = useState<number | null>(null);
+  const [markerPoint, setMarkerPoint] = useState<{ x: number; y: number } | null>(null);
+  const [locatePath, setLocatePath] = useState<{ path: string; x2: number; y2: number } | null>(null);
+  const locateWrapRef = useRef<HTMLDivElement | null>(null);
+  const mapSlotRef = useRef<HTMLDivElement | null>(null);
+  const timelineSlotRef = useRef<HTMLDivElement | null>(null);
   const enabled = options.footprint_enabled === 'true' || (options.footprint_enabled as any) === true;
   const amapJsKey = (options.amap_js_api_key || '').trim();
   const amapSecurityCode = (options.amap_js_security_code || '').trim();
@@ -125,6 +131,57 @@ export default function FootprintsClient({
       date: formatDate(item.visited_at, timeZone),
     };
   }), [rows, options, timeZone]);
+
+  /** 从悬停卡片的「定位」标签画箭头，指向上方地图里该足迹对应的定位点。 */
+  const updateLocatePath = useCallback(() => {
+    const wrap = locateWrapRef.current;
+    const mapSlot = mapSlotRef.current;
+    const timelineSlot = timelineSlotRef.current;
+    const id = activeFootprintId;
+    if (!wrap || !mapSlot || !timelineSlot || id == null || !markerPoint) {
+      setLocatePath(null);
+      return;
+    }
+    const locationEl = timelineSlot.querySelector<HTMLElement>(
+      `[data-footprint-id="${id}"] .footprint-card-location`,
+    );
+    if (!locationEl) {
+      setLocatePath(null);
+      return;
+    }
+    const wrapRect = wrap.getBoundingClientRect();
+    const mapRect = mapSlot.getBoundingClientRect();
+    const locRect = locationEl.getBoundingClientRect();
+    const x1 = locRect.left - wrapRect.left + Math.min(12, locRect.width / 2);
+    const y1 = locRect.top - wrapRect.top;
+    // 终点落在定位点下沿，箭头尖端正好抵住地图上的圆点
+    const x2 = mapRect.left - wrapRect.left + markerPoint.x;
+    const y2 = mapRect.top - wrapRect.top + markerPoint.y + 8;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const distance = Math.hypot(dx, dy) || 1;
+    const bend = Math.min(90, Math.max(24, distance * 0.16));
+    const direction = x2 >= x1 ? 1 : -1;
+    const cx = (x1 + x2) / 2 + (-dy / distance) * bend * direction;
+    const cy = (y1 + y2) / 2 + (dx / distance) * bend * direction;
+    setLocatePath({ path: `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`, x2, y2 });
+  }, [activeFootprintId, markerPoint]);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(updateLocatePath);
+    window.addEventListener('resize', updateLocatePath);
+    window.addEventListener('scroll', updateLocatePath, true);
+    const observer = typeof ResizeObserver !== 'undefined' && timelineSlotRef.current
+      ? new ResizeObserver(updateLocatePath)
+      : null;
+    if (observer && timelineSlotRef.current) observer.observe(timelineSlotRef.current);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('resize', updateLocatePath);
+      window.removeEventListener('scroll', updateLocatePath, true);
+      observer?.disconnect();
+    };
+  }, [updateLocatePath]);
 
   const searchFootprints = async (value: string) => {
     const q = value.trim();
@@ -180,15 +237,48 @@ export default function FootprintsClient({
 
         {error && <div className="footprint-disabled">{error}</div>}
 
-        <FootprintMap
-          points={mapPoints}
-          apiKey={enabled ? amapJsKey : ''}
-          securityCode={enabled ? amapSecurityCode : ''}
-          center={center}
-          zoom={Number.isFinite(zoom) ? zoom : 3}
-        />
-
-        <FootprintTimeline items={timelineItems} />
+        <div ref={locateWrapRef} className="footprint-locate-wrap">
+          <svg className="footprint-locate-line" aria-hidden="true">
+            <defs>
+              <marker
+                id="footprint-locate-arrow"
+                markerWidth="10"
+                markerHeight="10"
+                refX="8"
+                refY="5"
+                orient="auto"
+                markerUnits="strokeWidth"
+              >
+                <path d="M0,0 L10,5 L0,10 Z" fill="currentColor" />
+              </marker>
+            </defs>
+            {locatePath && (
+              <path
+                className="footprint-locate-path"
+                d={locatePath.path}
+                markerEnd="url(#footprint-locate-arrow)"
+              />
+            )}
+          </svg>
+          <div ref={mapSlotRef}>
+            <FootprintMap
+              points={mapPoints}
+              apiKey={enabled ? amapJsKey : ''}
+              securityCode={enabled ? amapSecurityCode : ''}
+              center={center}
+              zoom={Number.isFinite(zoom) ? zoom : 3}
+              activePointId={activeFootprintId}
+              onActiveMarkerChange={setMarkerPoint}
+            />
+          </div>
+          <div ref={timelineSlotRef}>
+            <FootprintTimeline
+              items={timelineItems}
+              activeItemId={activeFootprintId}
+              onActiveItemChange={setActiveFootprintId}
+            />
+          </div>
+        </div>
       </div>
     </div>
   );

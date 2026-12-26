@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { wgs84ToGcj02 } from '@/lib/map-coords';
 
 type FootprintPoint = {
@@ -23,6 +23,7 @@ type AmapGlobal = {
   Marker: new (options: Record<string, unknown>) => any;
   InfoWindow: new (options: Record<string, unknown>) => any;
   Pixel: new (x: number, y: number) => any;
+  LngLat?: new (lng: number, lat: number) => any;
   Loader?: { load: (options: Record<string, unknown>) => Promise<AmapGlobal> };
 };
 
@@ -88,15 +89,53 @@ export default function FootprintMap({
   securityCode,
   center,
   zoom,
+  activePointId = null,
+  onActiveMarkerChange,
 }: {
   points: FootprintPoint[];
   apiKey?: string;
   securityCode?: string;
   center: [number, number];
   zoom: number;
+  activePointId?: number | null;
+  onActiveMarkerChange?: (point: { x: number; y: number } | null) => void;
 }) {
   const mapRef = useRef<HTMLDivElement>(null);
   const mapObjRef = useRef<any>(null);
+  const amapRef = useRef<AmapGlobal | null>(null);
+  const markerGroupsRef = useRef<Array<{ gcj: [number, number]; points: FootprintPoint[]; marker: any }>>([]);
+  const activePointIdRef = useRef<number | null>(activePointId);
+  const onActiveMarkerChangeRef = useRef(onActiveMarkerChange);
+  activePointIdRef.current = activePointId;
+  onActiveMarkerChangeRef.current = onActiveMarkerChange;
+
+  /** 高亮当前悬停足迹对应的地图定位点，并把它的容器像素坐标回报给外层画箭头。 */
+  const syncActiveMarker = useCallback(() => {
+    const AMap = amapRef.current;
+    const map = mapObjRef.current;
+    if (!AMap || !map) return;
+    const activeId = activePointIdRef.current;
+    const groups = markerGroupsRef.current;
+    const activeGroup = activeId == null
+      ? null
+      : groups.find((group) => group.points.some((point) => Number(point.id) === Number(activeId))) || null;
+
+    groups.forEach((group) => {
+      group.marker.setContent(
+        `<div class="footprint-map-marker${group === activeGroup ? ' is-active' : ''}" aria-hidden="true"></div>`,
+      );
+    });
+
+    if (!activeGroup) {
+      onActiveMarkerChangeRef.current?.(null);
+      return;
+    }
+    const lngLat = typeof AMap.LngLat === 'function'
+      ? new (AMap.LngLat as any)(activeGroup.gcj[0], activeGroup.gcj[1])
+      : activeGroup.gcj;
+    const pixel = map.lngLatToContainer?.(lngLat);
+    onActiveMarkerChangeRef.current?.(pixel ? { x: Number(pixel.x), y: Number(pixel.y) } : null);
+  }, []);
 
   const coords = useMemo(() => {
     const unique = new Map<string, { point: FootprintPoint; points: FootprintPoint[]; gcj: [number, number] }>();
@@ -135,6 +174,7 @@ export default function FootprintMap({
       window._AMapSecurityConfig = code ? { securityJsCode: code } : {};
       const AMap = await window.AMapLoader.load({ key, version: '2.0' });
       if (disposed || !mapRef.current) return;
+      amapRef.current = AMap;
 
       if (mapObjRef.current) {
         mapObjRef.current.destroy();
@@ -165,7 +205,7 @@ export default function FootprintMap({
         infoWindow.close();
       }
 
-      const markers = coords.map((item) => {
+      const markerGroups = coords.map((item) => {
         const marker = new AMap.Marker({
           map,
           position: [item.gcj[0], item.gcj[1]],
@@ -179,8 +219,17 @@ export default function FootprintMap({
           const btn = document.querySelector<HTMLButtonElement>('.footprint-amap-popup-close');
           btn?.addEventListener('click', closePopup);
         });
-        return marker;
+        return { gcj: item.gcj, points: item.points, marker };
       });
+      markerGroupsRef.current = markerGroups;
+      map.on('complete', syncActiveMarker);
+      map.on('move', syncActiveMarker);
+      map.on('zoom', syncActiveMarker);
+      map.on('resize', syncActiveMarker);
+      window.addEventListener('resize', syncActiveMarker);
+      syncActiveMarker();
+
+      const markers = markerGroups.map((group) => group.marker);
 
       if (markers.length === 1) {
         map.setZoomAndCenter(Math.max(zoom, 4), coords[0].gcj);
@@ -196,10 +245,18 @@ export default function FootprintMap({
 
     return () => {
       disposed = true;
+      window.removeEventListener('resize', syncActiveMarker);
+      markerGroupsRef.current = [];
+      amapRef.current = null;
+      onActiveMarkerChangeRef.current?.(null);
       mapObjRef.current?.destroy();
       mapObjRef.current = null;
     };
-  }, [key, code, centerKey, zoom, coordsKey]);
+  }, [key, code, centerKey, zoom, coordsKey, syncActiveMarker]);
+
+  useEffect(() => {
+    syncActiveMarker();
+  }, [activePointId, syncActiveMarker]);
 
   if (!key) {
     return (
