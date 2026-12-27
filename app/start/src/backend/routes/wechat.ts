@@ -27,7 +27,7 @@ import { optionValue, saveOption } from '../db/options';
 import { storeUploadedBytes } from '../media/storage';
 import { replyToAdminComment } from '../services/comments';
 import { createPost, postPath } from '../services/posts';
-import { buildDailyReport, sendWechatImage, sendWechatText } from '../wechat';
+import { buildDailyReport, sendWechatImage, sendWechatText, wechatGatewayRequest } from '../wechat';
 import { callAiText } from './ai';
 import { runFeedFetch } from './compat';
 
@@ -77,6 +77,9 @@ export type WechatBotDeps = {
   buildDailyReport: () => Promise<{ date: string; lines: string[] }>;
   sendText: (to: string, text: string) => Promise<boolean>;
   sendImage: (to: string, url: string, caption?: string) => Promise<boolean>;
+  /** 严格发送：失败时抛出网关/iLink 的原始错误，供后台「测试连接」展示真实原因。 */
+  sendTextStrict?: (to: string, text: string) => Promise<void>;
+  sendImageStrict?: (to: string, url: string, caption?: string) => Promise<void>;
   postPath: (post: Record<string, unknown>, template: string, timeZone: string) => string;
 };
 
@@ -96,6 +99,8 @@ const realDeps: WechatBotDeps = {
   buildDailyReport,
   sendText: (to, text) => sendWechatText(to, text),
   sendImage: (to, url, caption) => sendWechatImage(to, url, caption),
+  sendTextStrict: async (to, text) => { await wechatGatewayRequest('/send/text', { to, text }); },
+  sendImageStrict: async (to, url, caption) => { await wechatGatewayRequest('/send/image', { to, url, caption: caption || '' }); },
   postPath,
 };
 
@@ -113,6 +118,21 @@ type WechatSession = {
 };
 
 const SESSION_TTL = 30 * 60 * 1000;
+
+/**
+ * 出站失败时给后台看的提示。
+ *
+ * iLink 报 `prepare failed` 不是网关地址或网络问题，而是会话的 context_token 过期
+ * （用户超过约 24 小时没在微信里给机器人发消息）。照原话报「网关地址与网络」会把人
+ * 引到错误方向，这里翻译成能照着做的提示并保留原始原因。
+ */
+function wechatSendFailureMessage(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error || '');
+  if (/prepare failed/i.test(raw)) {
+    return `微信会话上下文已过期：请在微信里给机器人发任意一条消息，再回来重试（${raw}）`;
+  }
+  return raw ? `网关未返回成功，请检查网关地址与网络（${raw}）` : '网关未返回成功，请检查网关地址与网络';
+}
 
 export function createWechatBot(deps: WechatBotDeps) {
   // -------------------------------------------------------------------------
@@ -645,8 +665,13 @@ export function createWechatBot(deps: WechatBotDeps) {
   async function testWechatConnection() {
     const owner = (await deps.optionValue('wechat_owner_id', '')).trim();
     if (!owner) throw new WechatServiceError(400, 'VALIDATION_ERROR', '请先填写「主人微信 ID」');
-    const ok = await deps.sendText(owner, `Utterlog 微信测试消息 ${new Date().toLocaleString('zh-CN')}`);
-    if (!ok) throw new WechatServiceError(502, 'GATEWAY_ERROR', '网关未返回成功，请检查网关地址与网络');
+    const message = `Utterlog 微信测试消息 ${new Date().toLocaleString('zh-CN')}`;
+    try {
+      if (deps.sendTextStrict) await deps.sendTextStrict(owner, message);
+      else if (!(await deps.sendText(owner, message))) throw new Error('网关未返回成功');
+    } catch (error) {
+      throw new WechatServiceError(502, 'GATEWAY_ERROR', wechatSendFailureMessage(error));
+    }
     return { sent: true };
   }
 
@@ -654,8 +679,12 @@ export function createWechatBot(deps: WechatBotDeps) {
   async function testWechatImage(url: string) {
     const owner = (await deps.optionValue('wechat_owner_id', '')).trim();
     if (!owner) throw new WechatServiceError(400, 'VALIDATION_ERROR', '请先填写「主人微信 ID」');
-    const ok = await deps.sendImage(owner, url, 'Utterlog 图片测试');
-    if (!ok) throw new WechatServiceError(502, 'GATEWAY_ERROR', '网关未返回成功，请检查网关地址与网络');
+    try {
+      if (deps.sendImageStrict) await deps.sendImageStrict(owner, url, 'Utterlog 图片测试');
+      else if (!(await deps.sendImage(owner, url, 'Utterlog 图片测试'))) throw new Error('网关未返回成功');
+    } catch (error) {
+      throw new WechatServiceError(502, 'GATEWAY_ERROR', wechatSendFailureMessage(error));
+    }
     return { sent: true };
   }
 

@@ -13,7 +13,7 @@
  */
 
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { createWechatBot, type WechatBotDeps } from '../src/backend/routes/wechat';
+import { createWechatBot, WechatServiceError, type WechatBotDeps } from '../src/backend/routes/wechat';
 
 // ---------------------------------------------------------------------------
 // 假实现
@@ -29,6 +29,9 @@ const feedFetchCalls: any[] = [];
 const pendingRows = [
   { id: 12, post_title: '测试文章', author_name: '访客甲', content: '写得不错', created_at: 1 },
 ];
+
+let strictError: Error | null = null;
+let strictSend: { to: string; text: string } | null = null;
 
 const deps: WechatBotDeps = {
   optionValue: async (name: string, fallback = '') => options.get(name) ?? fallback,
@@ -70,6 +73,15 @@ const deps: WechatBotDeps = {
     return true;
   },
   sendImage: async () => true,
+  // 后台「测试连接」走严格发送：默认成功，单测可注入错误看提示
+  sendTextStrict: async (to: string, text: string) => {
+    strictSend = { to, text };
+    if (strictError) throw strictError;
+  },
+  sendImageStrict: async (to: string, url: string, caption?: string) => {
+    strictSend = { to, text: `${url} ${caption || ''}` };
+    if (strictError) throw strictError;
+  },
   postPath: (post: Record<string, unknown>) => `/posts/${post.slug || 'demo'}`,
 };
 
@@ -109,6 +121,8 @@ beforeEach(() => {
   repliedComments.length = 0;
   storedImages.length = 0;
   feedFetchCalls.length = 0;
+  strictError = null;
+  strictSend = null;
 });
 
 describe('基础命令', () => {
@@ -426,5 +440,36 @@ describe('权限', () => {
   test('未设白名单时任何人都能操作', async () => {
     await processWechatInbound({ from: 'wxid_anybody', text: '/help', type: 'text' } as any);
     expect(sentMessages.length).toBe(1);
+  });
+});
+
+describe('后台测试连接', () => {
+  test('iLink 会话上下文过期时，提示先去微信给机器人发一条消息', async () => {
+    options.set('wechat_owner_id', OWNER);
+    strictError = new Error('iLink 发消息失败 ret=-2 errmsg=prepare failed');
+    let caught: any;
+    try { await bot.testWechatConnection(); } catch (error) { caught = error; }
+    expect(caught).toBeInstanceOf(WechatServiceError);
+    expect(caught.status).toBe(502);
+    expect(caught.message).toContain('会话上下文已过期');
+    expect(caught.message).toContain('发任意一条消息');
+    expect(caught.message).toContain('prepare failed');
+  });
+
+  test('其它网关错误保留原始原因，不误报为上下文过期', async () => {
+    options.set('wechat_owner_id', OWNER);
+    strictError = new Error('fetch failed');
+    let caught: any;
+    try { await bot.testWechatConnection(); } catch (error) { caught = error; }
+    expect(caught.message).toContain('fetch failed');
+    expect(caught.message).toContain('检查网关地址与网络');
+    expect(caught.message).not.toContain('会话上下文已过期');
+  });
+
+  test('发送成功时返回 sent:true，并真的发到主人', async () => {
+    options.set('wechat_owner_id', OWNER);
+    expect(await bot.testWechatConnection()).toEqual({ sent: true });
+    expect(strictSend?.to).toBe(OWNER);
+    expect(strictSend?.text).toContain('Utterlog 微信测试消息');
   });
 });

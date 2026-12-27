@@ -7,6 +7,8 @@
 
 ## 未发布
 
+- **微信「测试连接」报错显示真实原因：iLink 会话上下文过期不再误报为网关/网络问题**：站长反馈「网关未返回成功，请检查网关地址与网络」，但能发说说、不能检查审核评论。排查发现网关（127.0.0.1:9527）进程、登录状态与长轮询均正常，失败发生在网关把消息发给腾讯 iLink 时返回 `ret=-2 prepare failed`——iLink 回复必须携带会话的 `context_token`，而它自 12-25 02:02（最后一条入站微信消息）之后未再刷新，约 24 小时后过期，因此 12-27 00:19 日报起所有出站（通知、回复、测试连接、审核评论列表）全部失败；说说入库不依赖出站所以仍能发布。现在后台「测试连接 / 测试发图」走严格发送，把 iLink 原始错误带回，并把 `prepare failed` 翻译成「微信会话上下文已过期：请在微信里给机器人发任意一条消息，再回来重试」；网关 `/send/text`、`/send/image` 失败时也补打日志，便于以后查。
+
 - **评论黑名单支持按网站域名拦截，并封禁垃圾评论者 Leo**：站长举报评论者 Leo（`leohua100000@gmail.com` / `69.195.161.127` / 网站 `https://mcthumb.com/`，评论 id 3043 已为 trash），要求四项一并加入评论黑名单。原先 `comment_blacklist` 选项与 `isBlacklisted()` 只核对 IP、邮箱、`@邮箱域名` 与作者名关键词，**不读评论者填写的网址**，`mcthumb.com` 这类条目不会命中。现 `isBlacklisted()` 增加 `url` 参数，`isSpamComment()` 把 `authorUrl` 传进来，并对不含 `@`、非 IP 的域名样式条目按主机名整段匹配（去 `www.`，`mcthumb.com` 匹配自身与子域，不误伤 `notmcthumb.com` 或 `mcthumb.com.evil.test`）；生产库 `ul_options.comment_blacklist` 写入 `Leo` / `mcthumb.com` / `69.195.161.127` / `leohua100000@gmail.com` 四行。`ai-comment-audit.test.ts` 增 2 条回归测试（域名命中与相似域名不误伤、Leo 四项任一命中），全套 682 测试 + 109 守卫 + `bun run verify` 全绿。
 
 - **足迹页地图也不再是白底**：站长反馈顶端透明后地图那一块仍是一整张白纸。CDP 实测 `.footprint-map` / `.footprint-map-layer` 本身透明，白底来自高德 `AMap.Map` 注入容器的 `#f1f1f1` + 网格占位图，以及瓦片自身的米白陆地；只把容器背景改透明（对照实验）地图仍是米白。现于 ShanYing 浅色模式下把 `.footprint-map-layer` 设为 `mix-blend-mode: multiply`，白/米白与网格纸相乘后透出纸色，而国界、海洋、定位点照常保留；高德容器占位背景一并置透明，暗色模式（`data-shanying-mode=dark` 或系统深色）不混合以免地图发黑，Azure 不受影响。山映主题版本升 1.3.86 并同步 public 样式及 .br/.gz；静态守卫增 1 条，全套 680 测试 + 109 守卫 + `bun run verify` 全绿。
