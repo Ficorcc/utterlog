@@ -289,8 +289,8 @@ export async function createPublicComment(input: unknown, request: PublicComment
     : null;
   let status = role?.role === 'admin' ? 'approved' : 'pending';
   const requireModeration = (await optionValue('comment_moderation', 'false')) === 'true';
-  // 严格人工审核：开启 comment_moderation 时，所有非管理员公开投稿一律进 pending，
-  // 不再因 AI 判通过、Utterlog Passport 或老访客邮箱信任而自动放行。
+  // 严格人工审核：开启 comment_moderation 时，所有「新访客」公开投稿一律进 pending，
+  // 不再因 AI 判通过或 Utterlog Passport 自动放行；老访客邮箱信任照旧免审。
   // 验证码与反垃圾（黑名单、模板查重、关键词、频率）照旧先跑，命中仍直接 spam。
   const strictModeration = requireModeration && (await optionValue('comment_moderation_strict', 'false')) === 'true';
   const hasExternalLink = Boolean(authorUrl) || /https?:\/\//i.test(content);
@@ -301,11 +301,12 @@ export async function createPublicComment(input: unknown, request: PublicComment
     throw new PublicWriteError(400, 'CAPTCHA_INVALID', '验证码错误或已过期');
   }
   if (status === 'pending' && await isSpamComment(content, authorName, authorEmail, request.ip, authorUrl)) status = 'spam';
-  const trustReturning = !strictModeration && (await optionValue('comment_trust_returning', 'true')) !== 'false';
+  const trustReturning = (await optionValue('comment_trust_returning', 'true')) !== 'false';
   // 通行密钥与老访客邮箱信任同级：都要先过反垃圾，且受同一开关控制。
   // ① 通行证邮箱必须与投稿邮箱一致，防止拿 A 的通行证给 B 免审；
   // ② 开了人工审核时，带外链的新身份仍需人工确认，防止用公开通行证批量发推广链接；
-  // ③ 严格人工审核开启时完全跳过 passport 免审，也不必再请求外部身份服务。
+  // ③ 严格人工审核开启时完全跳过 passport 免审（通行证只证明身份、不代表老访客），
+  //    也不必再请求外部身份服务；老访客仍由下面的 returningVisitorApproved() 放行。
   const passport = status === 'pending' && !strictModeration ? await validPassportToken(request.passportToken) : null;
   const passportEmailMatches = Boolean(passport && (!passport.email || passport.email === authorEmail.toLowerCase()));
   if (status === 'pending' && trustReturning && passportEmailMatches && (!requireModeration || !hasExternalLink)) {

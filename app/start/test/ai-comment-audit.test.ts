@@ -25,6 +25,8 @@ let insertedStatus = '';
 let aiCalls = 0;
 /** 最近一次发给模型的请求体 —— 用来确认空提示词确实回退了默认模板。 */
 let lastRequestBody = '';
+/** id.utterlog.com 通行证校验请求次数。 */
+let passportCalls = 0;
 /** 该邮箱历史已通过评论数（模拟「老访客邮箱信任」）。 */
 let approvedEmailCount = '0';
 /** 近 90 天已有评论正文（模拟模板洗稿查重）。 */
@@ -134,6 +136,7 @@ mock.module('../src/backend/geoip', () => ({
 const originalFetch = globalThis.fetch;
 globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
   if (String(_url || '').includes('id.utterlog.com/api/v1/passport/verify')) {
+    passportCalls += 1;
     return new Response(JSON.stringify(passportResponse || { success: false }), { status: 200 });
   }
   aiCalls += 1;
@@ -152,6 +155,7 @@ beforeEach(() => {
   insertedStatus = '';
   aiCalls = 0;
   lastRequestBody = '';
+  passportCalls = 0;
   approvedEmailCount = '0';
   recentCommentContents = [];
   passportResponse = null;
@@ -581,15 +585,31 @@ describe('严格人工审核开关（comment_moderation_strict）', () => {
     expect(await submitWith()).toBe('pending');
   });
 
-  test('开启严格审核时，老访客邮箱信任与有效通行证都不再免审，也不再请求身份服务', async () => {
+  test('开启严格审核时，老访客邮箱信任照旧放行并跳过 AI 审核', async () => {
     options.comment_moderation = 'true';
     options.comment_moderation_strict = 'true';
     approvedEmailCount = '5';
+    aiRawResponse = '{"passed": false, "confidence": 0.99, "reason": "垃圾广告"}';
+    expect(await submitWith()).toBe('approved');
+    expect(aiCalls).toBe(0);
+  });
+
+  test('开启严格审核时，持有效通行证的新访客仍 pending，且不请求身份服务', async () => {
+    options.comment_moderation = 'true';
+    options.comment_moderation_strict = 'true';
     passportResponse = { success: true, data: { valid: true, utterlog_id: 'u-1', email: 'guest@example.com' } };
     aiRawResponse = '{"passed": true, "confidence": 0.99}';
-    const passportCalls = aiCalls;
     expect(await submitWith({}, 0, 'valid-passport-token')).toBe('pending');
-    expect(aiCalls).toBe(passportCalls + 1);
+    expect(passportCalls).toBe(0);
+  });
+
+  test('开启严格审核且历史通过数未达阈值时，按新访客进待审核', async () => {
+    options.comment_moderation = 'true';
+    options.comment_moderation_strict = 'true';
+    options.comment_trust_approved_min = '2';
+    approvedEmailCount = '1';
+    aiRawResponse = '{"passed": true, "confidence": 0.99}';
+    expect(await submitWith()).toBe('pending');
   });
 
   test('开启严格审核时，反垃圾仍然生效：黑名单 spam', async () => {

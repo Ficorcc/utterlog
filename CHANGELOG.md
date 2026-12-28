@@ -7,7 +7,7 @@
 
 ## 未发布
 
-- **新增「开启审核时一律待审核」开关（`comment_moderation_strict`）**：开启 `comment_moderation` 且打开此开关后，所有非管理员公开投稿一律进 `pending`，不再因 AI 判通过、老访客邮箱信任或 Utterlog Passport 自动放行；验证码、黑名单、模板查重、关键词与频率检查照旧先跑，命中仍直接 `spam`，站长本人会话仍直发。后台「设置 → 评论」提供对应开关。
+- **新增「开启审核时新访客一律待审核」开关（`comment_moderation_strict`）**：开启 `comment_moderation` 且打开此开关后，所有新访客公开投稿一律进 `pending`，不再因 AI 判通过或 Utterlog Passport 自动放行；老访客（历史有通过评论，受「信任历史访客」开关控制）与站长本人照旧直发。验证码、黑名单、模板查重、关键词与频率检查照旧先跑，命中仍直接 `spam`。后台「设置 → 评论」提供对应开关。
 
 - **堵住 Utterlog Passport 绕过人工审核与反垃圾的入口**：全量审计评论状态写入链路发现，`createPublicComment` 原先在验证码、黑名单、模板查重、频率与 AI 审核之前就用 `X-Utterlog-Passport` 请求头直接把评论设为 `approved` —— 前端 `passport.js` 从公开身份服务 `id.utterlog.com` 取 token 并随评论请求发送，机器人只要持任意有效通行证即可跳过全部拦截与人工审核，且通行证邮箱与投稿邮箱无需一致。现把通行证校验移到验证码与 `isSpamComment()` 之后，与「信任历史访客」共用 `comment_trust_returning` 开关，要求通行证邮箱与投稿邮箱一致，且开启人工审核时带外链的新身份仍需人工确认。其余状态写入口（后台 CRUD/批量、邮件 HMAC 一键审核、微信白名单、Telegram 回调、AI Agent、WXR 导入、说说评论）鉴权均已核对完整。
 
