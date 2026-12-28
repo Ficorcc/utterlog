@@ -289,6 +289,10 @@ export async function createPublicComment(input: unknown, request: PublicComment
     : null;
   let status = role?.role === 'admin' ? 'approved' : 'pending';
   const requireModeration = (await optionValue('comment_moderation', 'false')) === 'true';
+  // 严格人工审核：开启 comment_moderation 时，所有非管理员公开投稿一律进 pending，
+  // 不再因 AI 判通过、Utterlog Passport 或老访客邮箱信任而自动放行。
+  // 验证码与反垃圾（黑名单、模板查重、关键词、频率）照旧先跑，命中仍直接 spam。
+  const strictModeration = requireModeration && (await optionValue('comment_moderation_strict', 'false')) === 'true';
   const hasExternalLink = Boolean(authorUrl) || /https?:\/\//i.test(content);
   // 所有公开投稿（含持 Utterlog Passport 的访问者）一律先过验证码与反垃圾：
   // 黑名单、90 天模板查重、关键词、频率。原先 passport 直接 approved 且排在最前，
@@ -297,11 +301,12 @@ export async function createPublicComment(input: unknown, request: PublicComment
     throw new PublicWriteError(400, 'CAPTCHA_INVALID', '验证码错误或已过期');
   }
   if (status === 'pending' && await isSpamComment(content, authorName, authorEmail, request.ip, authorUrl)) status = 'spam';
-  const trustReturning = (await optionValue('comment_trust_returning', 'true')) !== 'false';
+  const trustReturning = !strictModeration && (await optionValue('comment_trust_returning', 'true')) !== 'false';
   // 通行密钥与老访客邮箱信任同级：都要先过反垃圾，且受同一开关控制。
   // ① 通行证邮箱必须与投稿邮箱一致，防止拿 A 的通行证给 B 免审；
-  // ② 开了人工审核时，带外链的新身份仍需人工确认，防止用公开通行证批量发推广链接。
-  const passport = status === 'pending' ? await validPassportToken(request.passportToken) : null;
+  // ② 开了人工审核时，带外链的新身份仍需人工确认，防止用公开通行证批量发推广链接；
+  // ③ 严格人工审核开启时完全跳过 passport 免审，也不必再请求外部身份服务。
+  const passport = status === 'pending' && !strictModeration ? await validPassportToken(request.passportToken) : null;
   const passportEmailMatches = Boolean(passport && (!passport.email || passport.email === authorEmail.toLowerCase()));
   if (status === 'pending' && trustReturning && passportEmailMatches && (!requireModeration || !hasExternalLink)) {
     status = 'approved';
@@ -346,7 +351,7 @@ export async function createPublicComment(input: unknown, request: PublicComment
     // 这一步，正文又专门伪装成正常感想，模型只看正文极易给出 0.97 的通过结论。
     // 开了 comment_moderation 时，带外链的新访客即使 AI 判通过也先留待人工；
     // 老访客邮箱信任此前已直接 approved，正常读者无外链评论也不受影响。
-    if (!requireModeration || (aiAudit?.passed && !hasExternalLink)) status = 'approved';
+    if (!requireModeration || (!strictModeration && aiAudit?.passed && !hasExternalLink)) status = 'approved';
   }
   const geo = await resolveCommentGeo(request.ip);
   const now = nowUnix();

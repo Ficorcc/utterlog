@@ -22,6 +22,11 @@ export default function CommentTab({ t, register, watch, setValue }: {
         <SwitchRow label={t('admin.settings.comment.switches.allowComments', '允许评论')} name="allow_comments" watch={watch} setValue={setValue} />
         <SwitchRow label={t('admin.settings.comment.switches.requireModeration', '评论需要审核')} name="comment_moderation" watch={watch} setValue={setValue} />
         <SwitchRow
+          label={t('admin.settings.comment.switches.strictModeration', '开启审核时一律待审核')}
+          hint={t('admin.settings.comment.switches.strictModerationHint', '所有访客评论（含老访客、通行证与 AI 判通过）都必须人工确认，仅站长本人直发')}
+          name="comment_moderation_strict" watch={watch} setValue={setValue}
+        />
+        <SwitchRow
           label={t('admin.settings.comment.switches.trustReturning', '信任历史访客')}
           hint={t('admin.settings.comment.switches.trustReturningHint', '评论者邮箱或浏览器指纹之前有过通过的评论，自动通过审核')}
           name="comment_trust_returning" watch={watch} setValue={setValue}

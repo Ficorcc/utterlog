@@ -45,6 +45,7 @@ mock.module('../src/backend/db/helpers', () => ({
       return aiShouldThrow ? null : { id: 1, endpoint: 'https://api.example.com/v1/chat', model: 'gpt', api_key: 'k', timeout: 30 };
     }
     if (sql.includes('from') && sql.includes('posts')) return { id: 31, title: 'T', slug: 's', allow_comment: true };
+    if (sql.includes('select role from')) return { role: 'admin' };
     if (sql.includes('count(*)')) {
       // 邮箱历史 approved 计数（唯一一条同时含 lower(author_email) 且不含 author_ip 的 count 查询）
       if (sql.includes('lower(author_email)') && !sql.includes('author_ip')) return { count: approvedEmailCount };
@@ -554,6 +555,69 @@ describe('Utterlog Passport 不再绕过验证码与人工审核', () => {
     options.comment_trust_returning = 'false';
     aiRawResponse = '模型没按格式回答';
     expect(await submitWith()).toBe('pending');
+  });
+});
+
+describe('严格人工审核开关（comment_moderation_strict）', () => {
+  async function submitWith(overrides: Record<string, unknown> = {}, userId = 0, passportToken = '') {
+    insertedStatus = '';
+    await createPublicComment(
+      {
+        post_id: 31,
+        content: '这篇写得不错，讲得很清楚，明年继续来读',
+        author_name: '访客',
+        author_email: 'guest@example.com',
+        ...overrides,
+      },
+      { ip: '203.0.113.9', userAgent: 'Mozilla/5.0', passportToken, userId },
+    );
+    return insertedStatus;
+  }
+
+  test('开启严格审核时，AI 判通过、无外链的新访客也一律 pending', async () => {
+    options.comment_moderation = 'true';
+    options.comment_moderation_strict = 'true';
+    aiRawResponse = '{"passed": true, "confidence": 0.99, "reason": "正常讨论"}';
+    expect(await submitWith()).toBe('pending');
+  });
+
+  test('开启严格审核时，老访客邮箱信任与有效通行证都不再免审，也不再请求身份服务', async () => {
+    options.comment_moderation = 'true';
+    options.comment_moderation_strict = 'true';
+    approvedEmailCount = '5';
+    passportResponse = { success: true, data: { valid: true, utterlog_id: 'u-1', email: 'guest@example.com' } };
+    aiRawResponse = '{"passed": true, "confidence": 0.99}';
+    const passportCalls = aiCalls;
+    expect(await submitWith({}, 0, 'valid-passport-token')).toBe('pending');
+    expect(aiCalls).toBe(passportCalls + 1);
+  });
+
+  test('开启严格审核时，反垃圾仍然生效：黑名单 spam', async () => {
+    options.comment_moderation = 'true';
+    options.comment_moderation_strict = 'true';
+    options.comment_blacklist = '203.0.113.9';
+    expect(await submitWith()).toBe('spam');
+    expect(aiCalls).toBe(0);
+  });
+
+  test('开启严格审核时，站长本人会话仍直发 approved', async () => {
+    options.comment_moderation = 'true';
+    options.comment_moderation_strict = 'true';
+    expect(await submitWith({}, 1)).toBe('approved');
+  });
+
+  test('关闭严格审核时，原有 AI 判通过自动放行保持不变', async () => {
+    options.comment_moderation = 'true';
+    options.comment_moderation_strict = 'false';
+    aiRawResponse = '{"passed": true, "confidence": 0.99}';
+    expect(await submitWith()).toBe('approved');
+  });
+
+  test('未开启人工审核时，严格开关不影响自动放行', async () => {
+    options.comment_moderation = 'false';
+    options.comment_moderation_strict = 'true';
+    aiRawResponse = '{"passed": true, "confidence": 0.99}';
+    expect(await submitWith()).toBe('approved');
   });
 });
 

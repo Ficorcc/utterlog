@@ -7,6 +7,8 @@
 
 ## 未发布
 
+- **新增「开启审核时一律待审核」开关（`comment_moderation_strict`）**：开启 `comment_moderation` 且打开此开关后，所有非管理员公开投稿一律进 `pending`，不再因 AI 判通过、老访客邮箱信任或 Utterlog Passport 自动放行；验证码、黑名单、模板查重、关键词与频率检查照旧先跑，命中仍直接 `spam`，站长本人会话仍直发。后台「设置 → 评论」提供对应开关。
+
 - **堵住 Utterlog Passport 绕过人工审核与反垃圾的入口**：全量审计评论状态写入链路发现，`createPublicComment` 原先在验证码、黑名单、模板查重、频率与 AI 审核之前就用 `X-Utterlog-Passport` 请求头直接把评论设为 `approved` —— 前端 `passport.js` 从公开身份服务 `id.utterlog.com` 取 token 并随评论请求发送，机器人只要持任意有效通行证即可跳过全部拦截与人工审核，且通行证邮箱与投稿邮箱无需一致。现把通行证校验移到验证码与 `isSpamComment()` 之后，与「信任历史访客」共用 `comment_trust_returning` 开关，要求通行证邮箱与投稿邮箱一致，且开启人工审核时带外链的新身份仍需人工确认。其余状态写入口（后台 CRUD/批量、邮件 HMAC 一键审核、微信白名单、Telegram 回调、AI Agent、WXR 导入、说说评论）鉴权均已核对完整。
 
 - **修复伪装型 SEO 引流评论「一条也拦不住」**：站长反馈垃圾评论仍全部上墙。排查生产库确认近 7 天 126 条 approved、0 条 pending / spam，所有垃圾（#3043 Leo、#3046 Alex Wang、#3071 Facebook Bold Text Generator）都经 DeepSeek 判 `passed=true`（0.97）后直接发布，最终靠站长手动移入 trash；`ai_logs` 里历史上从未出现过一条 `passed: false`。根因有三层：① AI 审核只拿正文 `content` 调用，看不到作者名、邮箱、网址与文章标题，提示词也没覆盖 SEO 引流/伪原创洗稿，于是把「精装书都是给不看书的人准备的」这类拼接文章原句的推广稿当成正常感想；② `aiAudit.passed` 无条件绕过 `comment_moderation=true`，人工审核形同虚设；③ 黑名单只能逐条追着换域名/换身份的机器人补。现改为：审核提示词补入 SEO 引流判定规则并把作者名/邮箱/网址/文章标题一并送审；新增 90 天内长评论字符 4-gram 查重（阈值实测基于线上 85 条样本，两条模板垃圾 0.16、正常评论最高 0.099），命中直接 spam 并短路 AI；开启人工审核时，带外链的新访客即使 AI 判通过也先留 pending（老访客邮箱信任与无外链评论照旧自动放行）。生产 `comment_blacklist` 同步补录 xpaiming.com / support@xpaiming.com / boldify.io / sabrothers.com / 104.28.195.188 / 104.29.193.195。

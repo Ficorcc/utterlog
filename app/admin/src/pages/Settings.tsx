@@ -82,7 +82,7 @@ const TAB_FIELDS: Record<string, string[]> = {
     'wx_publish_moment', 'wx_auto_upload_image',
   ],
   comment: [
-    'allow_comments', 'comment_moderation', 'comment_trust_returning',
+    'allow_comments', 'comment_moderation', 'comment_moderation_strict', 'comment_trust_returning',
     'comment_require_email', 'comment_notify_admin', 'comment_order',
     'comment_captcha_mode', 'comment_captcha_difficulty',
     // AI 评论审核 + 智能回复
@@ -235,6 +235,7 @@ export default function SettingsPage() {
         // 评论
         allow_comments: s.allow_comments !== false,
         comment_moderation: s.comment_moderation ?? false,
+        comment_moderation_strict: s.comment_moderation_strict ?? false,
         comment_trust_returning: s.comment_trust_returning ?? true,
         comment_require_email: s.comment_require_email ?? true,
         comment_notify_admin: s.comment_notify_admin ?? true,
