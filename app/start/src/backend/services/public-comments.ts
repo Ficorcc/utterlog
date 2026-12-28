@@ -162,8 +162,46 @@ async function isBlacklisted(authorName: string, email: string, ip: string, url 
   });
 }
 
+/**
+ * 模板洗稿查重：SEO 引流机器人会把正文伪装成「正常读书感想」，
+ * 靠 AI 审核时只看正文经常拿到 0.97 的「正常评论」结论；但它们换 IP、
+ * 换邮箱、换网址批量投递时，正文往往是同一篇 AI 稿的改写，字符 4-gram
+ * 重合度显著高于真人（线上实测两条 Leo/Alex Wang 模板为 0.16，
+ * 同期 85 条正常评论两两最高仅 0.099）。
+ *
+ * 只比对 60 字以上的长评论并要求足够多的重合片段，避免「祝身体健康」
+ * 这类短祝福被误杀。
+ */
+function contentGrams(text: string, size = 4) {
+  const compact = text.toLowerCase().replace(/\s+/g, '');
+  const grams = new Set<string>();
+  for (let i = 0; i + size <= compact.length; i++) grams.add(compact.slice(i, i + size));
+  return grams;
+}
+
+async function isTemplateSpam(content: string) {
+  if ([...content].length < 60) return false;
+  const current = contentGrams(content);
+  if (current.size < 20) return false;
+  const rows = await many<{ content: string }>(
+    `select content from ${table('comments')}
+     where created_at > $1 and length(content) >= 180
+     order by id desc limit 500`,
+    [nowUnix() - 90 * 86400],
+  ).catch(() => []);
+  return rows.some((row) => {
+    const other = contentGrams(String(row.content || ''));
+    if (other.size < 20) return false;
+    let shared = 0;
+    for (const gram of current) if (other.has(gram)) shared++;
+    if (shared < 12) return false;
+    return shared / (current.size + other.size - shared) >= 0.14;
+  });
+}
+
 async function isSpamComment(content: string, authorName: string, email: string, ip: string, url = '') {
   if (await isBlacklisted(authorName, email, ip, url)) return true;
+  if (await isTemplateSpam(content)) return true;
   const lower = content.toLowerCase();
   if ((lower.match(/https?:\/\//g) || []).length > 2) return true;
   if (SPAM_EN_RE.test(content)) return true;
@@ -266,7 +304,9 @@ export async function createPublicComment(input: unknown, request: PublicComment
   // （否则新访客的评论仍需逐条人工点通过，AI 审核等于白开）；判不了
   // （auditCommentContent 返回 null）就当没审过，交回人工审核开关决定。
   const aiAudit = status === 'pending' && request.userId === 0
-    ? await auditCommentContent(content).catch((err) => {
+    ? await auditCommentContent(content, {
+        authorName, authorEmail, authorUrl, postTitle: post.title,
+      }).catch((err) => {
         console.warn('[ai-audit] 审核调用失败，按未审核处理:', err instanceof Error ? err.message : err);
         return null;
       })
@@ -284,8 +324,14 @@ export async function createPublicComment(input: unknown, request: PublicComment
   if (status === 'pending' && !aiRejected) {
     // AI 明确判通过（或没开 AI 审核）时按全局审核开关决定；
     // AI 判不通过且 failAction=pending 的留待人工看。
+    //
+    // 但「AI 判通过」不能无条件架空人工审核开关：SEO 引流机器人必经「填网址」
+    // 这一步，正文又专门伪装成正常感想，模型只看正文极易给出 0.97 的通过结论。
+    // 开了 comment_moderation 时，带外链的新访客即使 AI 判通过也先留待人工；
+    // 老访客邮箱信任此前已直接 approved，正常读者无外链评论也不受影响。
     const requireModeration = (await optionValue('comment_moderation', 'false')) === 'true';
-    if (!requireModeration || aiAudit?.passed) status = 'approved';
+    const hasExternalLink = Boolean(authorUrl) || /https?:\/\//i.test(content);
+    if (!requireModeration || (aiAudit?.passed && !hasExternalLink)) status = 'approved';
   }
   const geo = await resolveCommentGeo(request.ip);
   const now = nowUnix();

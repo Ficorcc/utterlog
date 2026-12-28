@@ -27,6 +27,8 @@ let aiCalls = 0;
 let lastRequestBody = '';
 /** 该邮箱历史已通过评论数（模拟「老访客邮箱信任」）。 */
 let approvedEmailCount = '0';
+/** 近 90 天已有评论正文（模拟模板洗稿查重）。 */
+let recentCommentContents: string[] = [];
 
 mock.module('../src/backend/db/options', () => ({
   optionValue: async (name: string, fallback = '') => options[name] ?? fallback,
@@ -53,6 +55,7 @@ mock.module('../src/backend/db/helpers', () => ({
       insertedStatus = String(params[6] ?? '');
       return [{ id: 900 }];
     }
+    if (sql.includes('select content from')) return recentCommentContents.map((content) => ({ content }));
     return [];
   },
   exec: async () => ({ count: 1 }),
@@ -144,6 +147,7 @@ beforeEach(() => {
   aiCalls = 0;
   lastRequestBody = '';
   approvedEmailCount = '0';
+  recentCommentContents = [];
 });
 
 describe('模型输出的容错', () => {
@@ -426,6 +430,65 @@ describe('评论黑名单', () => {
   test('正常访客不受黑名单影响', async () => {
     aiRawResponse = '{"passed": true, "confidence": 0.99}';
     expect(await submitWith({ author_name: 'biotage 仪器爱好者' })).toBe('approved');
+  });
+});
+
+describe('伪装型 SEO 引流评论拦截', () => {
+  const leoTemplate = '“精装书都是给不看书的人准备的”这句话太真实了，躺着翻书时厚重精装本确实拿一会儿就手酸。边读《额尔古纳河右岸》边在纸上理人物关系和时间线，反而更能体会到那种森林与时代慢慢消逝的分量。';
+  const alexTemplate = '“精装书都是给不看书的人准备的”这句话太精准了，精装本捧久了手腕真吃不消，反而简装本拿在手里随手画人物关系和时间线才最舒服。戴着动态心电图被迫远离电子屏幕，反而静下心一口气读完《额尔古纳河右岸》，也算一次难得的放空，祝身体一切平稳安好！';
+
+  async function submitWith(overrides: Record<string, unknown> = {}, ip = '203.0.113.9') {
+    insertedStatus = '';
+    await createPublicComment(
+      { post_id: 31, author_name: '访客', author_email: 'guest@example.com', ...overrides },
+      { ip, userAgent: 'Mozilla/5.0', passportToken: '', userId: 0 },
+    );
+    return insertedStatus;
+  }
+
+  test('AI 审核提示词包含 SEO 引流规则，并携带作者名、邮箱、网址与文章标题', async () => {
+    options.ai_comment_audit_prompt = '';
+    aiRawResponse = '{"passed": true, "confidence": 0.95}';
+    await auditCommentContent('这篇写得不错', {
+      authorName: 'Facebook Bold Text Generator',
+      authorEmail: 'contact@sabrothers.com',
+      authorUrl: 'https://boldify.io/facebook-text-generator',
+      postTitle: '2026 年终总结',
+    });
+    const messages = JSON.parse(lastRequestBody).messages as { role: string; content: string }[];
+    const prompt = messages[0].content;
+    expect(prompt).toContain('SEO 引流与伪装推广');
+    expect(prompt).toContain('Facebook Bold Text Generator');
+    expect(prompt).toContain('contact@sabrothers.com');
+    expect(prompt).toContain('https://boldify.io/facebook-text-generator');
+    expect(prompt).toContain('2026 年终总结');
+  });
+
+  test('换身份改写的模板洗稿评论直接 spam，短路 AI 审核', async () => {
+    options.comment_moderation = 'true';
+    aiRawResponse = '{"passed": true, "confidence": 0.97, "reason": "正常评论"}';
+    recentCommentContents = [leoTemplate];
+    expect(await submitWith({ content: alexTemplate, author_name: 'Alex Wang', author_email: 'support@xpaiming.com', author_url: 'https://xpaiming.com' }, '104.28.195.188')).toBe('spam');
+    expect(aiCalls).toBe(0);
+  });
+
+  test('内容不同的长评论不因查重被误杀', async () => {
+    options.comment_moderation = 'true';
+    aiRawResponse = '{"passed": true, "confidence": 0.97}';
+    recentCommentContents = [leoTemplate];
+    const normal = '今年换了几次博客程序，从 Typecho 迁到 Utterlog，最大的感受是数据终于握在自己手里了，明年打算把旧文章慢慢整理一遍，也多写点生活记录。';
+    expect(await submitWith({ content: normal })).toBe('approved');
+  });
+
+  test('开启人工审核时，带外链的新访客即使 AI 判通过也先留待人工', async () => {
+    options.comment_moderation = 'true';
+    aiRawResponse = '{"passed": true, "confidence": 0.97, "reason": "正常评论"}';
+    expect(await submitWith({ content: '这篇文章写得很真诚，我也在记录自己的年度回顾', author_url: 'https://mcthumb.com/' })).toBe('pending');
+    // 不带外链的正常新访客仍自动上墙
+    expect(await submitWith({ content: '这篇文章写得很真诚，我也在记录自己的年度回顾' })).toBe('approved');
+    // 老访客信任照旧放行，不受外链兜底影响
+    approvedEmailCount = '1';
+    expect(await submitWith({ content: '这篇文章写得很真诚，我也在记录自己的年度回顾', author_url: 'https://mcthumb.com/' })).toBe('approved');
   });
 });
 
