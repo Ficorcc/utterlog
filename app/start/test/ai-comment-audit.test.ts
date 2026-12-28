@@ -462,6 +462,8 @@ describe('伪装型 SEO 引流评论拦截', () => {
     expect(prompt).toContain('contact@sabrothers.com');
     expect(prompt).toContain('https://boldify.io/facebook-text-generator');
     expect(prompt).toContain('2026 年终总结');
+    // 审核固定低温，避免 provider 默认 0.7 时同一条营销稿判定摇摆
+    expect(JSON.parse(lastRequestBody).temperature).toBe(0.2);
   });
 
   test('换身份改写的模板洗稿评论直接 spam，短路 AI 审核', async () => {

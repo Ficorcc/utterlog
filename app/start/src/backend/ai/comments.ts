@@ -130,7 +130,11 @@ async function logAi(provider: Record<string, unknown> | null, action: string, s
  * logAi 之前抛出，调用方又用 .catch 吞掉 —— 结果是 ai_logs 零新增、journal 零
  * 输出、后台一切正常，而实际每条评论都在悄悄跳过审核。
  */
-async function callAiText(messages: { role: string; content: string }[], action: string) {
+async function callAiText(
+  messages: { role: string; content: string }[],
+  action: string,
+  temperatureOverride?: number,
+) {
   const provider = await activeAiProvider('text', aiPurposeForAction(action));
   if (!provider) {
     await logAi(null, action, 'error', '未配置启用的文本 AI 提供商', {});
@@ -141,7 +145,7 @@ async function callAiText(messages: { role: string; content: string }[], action:
   const model = String(provider.model || '');
   const apiKey = String(provider.api_key || '');
   const timeout = Math.max(5, Number(provider.timeout || 30)) * 1000;
-  const temperature = Number(provider.temperature ?? 0.7);
+  const temperature = temperatureOverride ?? Number(provider.temperature ?? 0.7);
   const maxTokens = Number(provider.max_tokens || 2048);
 
   let body: Record<string, unknown>;
@@ -301,7 +305,9 @@ export async function auditCommentContent(content: string, context: CommentAudit
     author_url: context.authorUrl || '',
     post_title: context.postTitle || '',
   });
-  const raw = await callAiText([{ role: 'user', content: prompt }], 'comment-audit');
+  // 审核要的是稳定复现的结论，不是文采；provider 默认 0.7 时同一条营销稿
+  // 会在 passed=true/false 之间摇摆，固定低温减少误放。
+  const raw = await callAiText([{ role: 'user', content: prompt }], 'comment-audit', 0.2);
   const result = parseAuditResult(raw);
   if (!result) {
     console.warn('[ai-audit] 无法解析模型返回，按未审核处理:', raw.slice(0, 200));
