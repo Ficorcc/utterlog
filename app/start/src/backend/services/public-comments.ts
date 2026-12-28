@@ -78,18 +78,22 @@ export type PublicCommentRequest = {
   userId: number;
 };
 
-async function validPassportToken(token: string) {
+type PassportIdentity = { email: string };
+
+async function validPassportToken(token: string): Promise<PassportIdentity | null> {
   const value = token.trim();
-  if (!value) return false;
+  if (!value) return null;
   const res = await fetch('https://id.utterlog.com/api/v1/passport/verify', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ token: value }),
     signal: AbortSignal.timeout(5000),
   }).catch(() => null);
-  if (!res?.ok) return false;
+  if (!res?.ok) return null;
   const payload = await res.json().catch(() => ({})) as Record<string, any>;
-  return Boolean(payload?.success && payload?.data?.valid && payload?.data?.utterlog_id);
+  const data = payload?.data || {};
+  if (!payload?.success || !data.valid || !data.utterlog_id) return null;
+  return { email: String(data.email || '').trim().toLowerCase() };
 }
 
 /**
@@ -284,12 +288,25 @@ export async function createPublicComment(input: unknown, request: PublicComment
     ? await one<{ role: string }>(`select role from ${table('users')} where id = $1`, [request.userId]).catch(() => null)
     : null;
   let status = role?.role === 'admin' ? 'approved' : 'pending';
-  if (status === 'pending' && await validPassportToken(request.passportToken)) status = 'approved';
+  const requireModeration = (await optionValue('comment_moderation', 'false')) === 'true';
+  const hasExternalLink = Boolean(authorUrl) || /https?:\/\//i.test(content);
+  // 所有公开投稿（含持 Utterlog Passport 的访问者）一律先过验证码与反垃圾：
+  // 黑名单、90 天模板查重、关键词、频率。原先 passport 直接 approved 且排在最前，
+  // 等于拿一个 id.utterlog.com 的公开通行证就能跳过全部拦截和人工审核。
   if (status === 'pending' && !(await verifyCommentCaptcha(body))) {
     throw new PublicWriteError(400, 'CAPTCHA_INVALID', '验证码错误或已过期');
   }
   if (status === 'pending' && await isSpamComment(content, authorName, authorEmail, request.ip, authorUrl)) status = 'spam';
-  if (status === 'pending' && (await optionValue('comment_trust_returning', 'true')) !== 'false') {
+  const trustReturning = (await optionValue('comment_trust_returning', 'true')) !== 'false';
+  // 通行密钥与老访客邮箱信任同级：都要先过反垃圾，且受同一开关控制。
+  // ① 通行证邮箱必须与投稿邮箱一致，防止拿 A 的通行证给 B 免审；
+  // ② 开了人工审核时，带外链的新身份仍需人工确认，防止用公开通行证批量发推广链接。
+  const passport = status === 'pending' ? await validPassportToken(request.passportToken) : null;
+  const passportEmailMatches = Boolean(passport && (!passport.email || passport.email === authorEmail.toLowerCase()));
+  if (status === 'pending' && trustReturning && passportEmailMatches && (!requireModeration || !hasExternalLink)) {
+    status = 'approved';
+  }
+  if (status === 'pending' && trustReturning) {
     if (await returningVisitorApproved(authorEmail, request.ip, visitorId)) status = 'approved';
   }
 
@@ -329,8 +346,6 @@ export async function createPublicComment(input: unknown, request: PublicComment
     // 这一步，正文又专门伪装成正常感想，模型只看正文极易给出 0.97 的通过结论。
     // 开了 comment_moderation 时，带外链的新访客即使 AI 判通过也先留待人工；
     // 老访客邮箱信任此前已直接 approved，正常读者无外链评论也不受影响。
-    const requireModeration = (await optionValue('comment_moderation', 'false')) === 'true';
-    const hasExternalLink = Boolean(authorUrl) || /https?:\/\//i.test(content);
     if (!requireModeration || (aiAudit?.passed && !hasExternalLink)) status = 'approved';
   }
   const geo = await resolveCommentGeo(request.ip);

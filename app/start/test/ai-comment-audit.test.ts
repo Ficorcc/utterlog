@@ -29,6 +29,8 @@ let lastRequestBody = '';
 let approvedEmailCount = '0';
 /** 近 90 天已有评论正文（模拟模板洗稿查重）。 */
 let recentCommentContents: string[] = [];
+/** id.utterlog.com 通行证校验响应（null 表示校验不通过）。 */
+let passportResponse: Record<string, unknown> | null = null;
 
 mock.module('../src/backend/db/options', () => ({
   optionValue: async (name: string, fallback = '') => options[name] ?? fallback,
@@ -130,6 +132,9 @@ mock.module('../src/backend/geoip', () => ({
 // 只桩掉网络，审核判定逻辑本身要真跑
 const originalFetch = globalThis.fetch;
 globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+  if (String(_url || '').includes('id.utterlog.com/api/v1/passport/verify')) {
+    return new Response(JSON.stringify(passportResponse || { success: false }), { status: 200 });
+  }
   aiCalls += 1;
   lastRequestBody = String(init?.body || '');
   if (aiShouldThrow) throw aiShouldThrow;
@@ -148,6 +153,7 @@ beforeEach(() => {
   lastRequestBody = '';
   approvedEmailCount = '0';
   recentCommentContents = [];
+  passportResponse = null;
 });
 
 describe('模型输出的容错', () => {
@@ -491,6 +497,63 @@ describe('伪装型 SEO 引流评论拦截', () => {
     // 老访客信任照旧放行，不受外链兜底影响
     approvedEmailCount = '1';
     expect(await submitWith({ content: '这篇文章写得很真诚，我也在记录自己的年度回顾', author_url: 'https://mcthumb.com/' })).toBe('approved');
+  });
+});
+
+describe('Utterlog Passport 不再绕过验证码与人工审核', () => {
+  const token = 'valid-passport-token';
+  const passport = { success: true, data: { valid: true, utterlog_id: 'u-1', email: 'guest@example.com' } };
+
+  async function submitWith(overrides: Record<string, unknown> = {}, ip = '203.0.113.9', passportToken = token) {
+    insertedStatus = '';
+    await createPublicComment(
+      {
+        post_id: 31,
+        content: '这篇写得不错，讲得很清楚，明年继续来读',
+        author_name: '访客',
+        author_email: 'guest@example.com',
+        ...overrides,
+      },
+      { ip, userAgent: 'Mozilla/5.0', passportToken, userId: 0 },
+    );
+    return insertedStatus;
+  }
+
+  test('持有效通行证仍逃不过黑名单与模板查重，且短路 AI 审核', async () => {
+    passportResponse = passport;
+    options.comment_blacklist = '203.0.113.9';
+    expect(await submitWith()).toBe('spam');
+    options.comment_blacklist = '';
+    recentCommentContents = [
+      '“精装书都是给不看书的人准备的”这句话太真实了，躺着翻书时厚重精装本确实拿一会儿就手酸。边读《额尔古纳河右岸》边在纸上理人物关系和时间线，反而更能体会到那种森林与时代慢慢消逝的分量。',
+    ];
+    expect(await submitWith({
+      content: '“精装书都是给不看书的人准备的”这句话太精准了，精装本捧久了手腕真吃不消，反而简装本拿在手里随手画人物关系和时间线才最舒服。戴着动态心电图被迫远离电子屏幕，反而静下心一口气读完《额尔古纳河右岸》，也算一次难得的放空，祝身体一切平稳安好！',
+    })).toBe('spam');
+    expect(aiCalls).toBe(0);
+  });
+
+  test('通行证邮箱与投稿邮箱不一致时不免审', async () => {
+    passportResponse = passport;
+    options.comment_moderation = 'true';
+    // AI 未给出结论时，passport 不能再把评论顶成 approved
+    aiRawResponse = '模型没按格式回答';
+    expect(await submitWith({ author_email: 'someone-else@example.com' })).toBe('pending');
+  });
+
+  test('通行证邮箱一致且无外链时照旧免审，带外链时留待人工', async () => {
+    passportResponse = passport;
+    options.comment_moderation = 'true';
+    expect(await submitWith()).toBe('approved');
+    expect(await submitWith({ author_url: 'https://promo.example.com/' })).toBe('pending');
+  });
+
+  test('关闭「信任历史访客」时通行证也不免审', async () => {
+    passportResponse = passport;
+    options.comment_moderation = 'true';
+    options.comment_trust_returning = 'false';
+    aiRawResponse = '模型没按格式回答';
+    expect(await submitWith()).toBe('pending');
   });
 });
 
