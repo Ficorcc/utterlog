@@ -27,6 +27,15 @@ integration('匿名写接口的安全行为', () => {
 
   beforeAll(async () => {
     expect(await initDb()).toBe(true);
+    // 说说评论从 2026-12-30 起也要过验证码（与文章评论同一套）。这里测的是
+    // 「落库状态 / 徽标 / 归属凭证」，不是验证码本身（那部分在
+    // moment-comment-guard.test.ts 里用 mock 覆盖），所以把这台测试库里的
+    // 验证码关掉，afterAll 再删掉这一行，不留痕。
+    await sql.unsafe(
+      `insert into ${table('options')} (name, value, created_at, updated_at)
+       values ('comment_captcha_mode','off',extract(epoch from now())::bigint,extract(epoch from now())::bigint)
+       on conflict (name) do update set value = 'off'`,
+    );
     const users = await sql.unsafe<{ id: number }[]>(
       `insert into ${table('users')} (username,email,password,role,status,created_at,updated_at)
        values ('security-test','security-test@example.test','test','admin','active',0,0) returning id`,
@@ -73,6 +82,7 @@ integration('匿名写接口的安全行为', () => {
   });
 
   afterAll(async () => {
+    await sql.unsafe(`delete from ${table('options')} where name = 'comment_captcha_mode' and value = 'off'`);
     if (jobId) await sql.unsafe(`delete from ${table('sync_jobs')} where job_id = $1`, [jobId]);
     await sql.unsafe(`delete from ${table('sync_sites')} where site_uuid = any($1::text[])`, [[SITE_UUID, OTHER_SITE_UUID]]);
     if (commentId) await sql.unsafe(`delete from ${table('comments')} where id = $1`, [commentId]);

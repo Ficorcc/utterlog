@@ -300,6 +300,7 @@ async function runCoreMigrations(sql: TransactionSql, fresh: boolean) {
     content text not null,
     status varchar(20) not null default 'pending',
     visitor_id varchar(64) not null default '',
+    author_ip varchar(64) not null default '',
     created_at bigint not null
   )`);
   // 列的默认值必须是 pending：默认值是 approved 时，任何一处忘了显式写
@@ -308,6 +309,9 @@ async function runCoreMigrations(sql: TransactionSql, fresh: boolean) {
   await sql.unsafe(`create index if not exists idx_moment_comments_moment on ${table('moment_comments')} (moment_id, created_at asc)`);
   // 博主凭邮箱识别（免登录）：说说评论的发布者若是站长本人则带徽标
   await sql.unsafe(`alter table ${table('moment_comments')} add column if not exists is_admin boolean not null default false`);
+  // 说说评论的来源 IP：黑名单按 IP 拦（2026-12-30 之前这张表压根不记 IP，
+  // 被黑名单命中也查不出是谁发的）。默认空串，老数据不受影响。
+  await sql.unsafe(`alter table ${table('moment_comments')} add column if not exists author_ip varchar(64) not null default ''`);
 
   // 订阅外部 JSON 聚合源（lilog / 允赫聚合等）与抓到的条目。
   // 条目按 (source_id, guid) 唯一，展示时与 RSS 条目按 link 归一化跨源去重。

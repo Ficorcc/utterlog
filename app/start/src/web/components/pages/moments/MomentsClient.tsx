@@ -7,6 +7,7 @@ import { useThemeContext } from '@/lib/theme-context';
 import { datePartsInTimeZone } from '@/lib/timezone';
 import { formatRelativeTime } from '@/lib/relative-time';
 import PageTitle from '@/components/blog/PageTitle';
+import CommentCaptcha from '@/components/blog/CommentCaptcha';
 import Lightbox from '@/components/blog/Lightbox';
 import ResilientImage from '@/components/blog/ResilientImage';
 import { useFocusTrap } from '@/components/ui/Modal';
@@ -368,6 +369,11 @@ export default function MomentsPage({
   const [commentForm, setCommentForm] = useState({ author_name: '', author_email: '', author_url: '', content: '' });
   const [commentFormError, setCommentFormError] = useState('');
   const [commentSubmitting, setCommentSubmitting] = useState(false);
+  // 说说评论与文章评论同一套验证码（服务端 2026-12-30 起对说说评论也强制）。
+  // captchaVersion 用来在提交失败后换一个全新的验证码 —— 旧的 challenge
+  // 已经被服务端消费掉（PoW 一次性），不换就永远过不了。
+  const [commentCaptcha, setCommentCaptcha] = useState<{ challenge: string; nonce: string; captcha_id?: string; captcha_code?: string } | null>(null);
+  const [commentCaptchaVersion, setCommentCaptchaVersion] = useState(0);
 
   // 供 useCallback 稳定引用读取的镜像：评论缓存与加载中的 id 集合
   // 会被卡片回调读到，放进 ref 就不会让回调每次渲染都换身份。
@@ -408,6 +414,10 @@ export default function MomentsPage({
   const openCommentModal = useCallback((event: React.MouseEvent | undefined, momentId: number, target?: any) => {
     event?.stopPropagation();
     setCommentFormError('');
+    // 每次打开都要重新过验证码：上一次的 challenge 已被服务端消费，
+    // 留着旧结果只会让提交必然失败。
+    setCommentCaptcha(null);
+    setCommentCaptchaVersion((value) => value + 1);
     try {
       const saved = JSON.parse(localStorage.getItem('moment_commenter') || '{}');
       setCommentForm((f) => ({ ...f, author_name: saved.n || '', author_email: saved.e || '', author_url: saved.u || '' }));
@@ -437,7 +447,14 @@ export default function MomentsPage({
     // 回复：内容以 @昵称 开头（轻量提及，不改表结构）
     const mention = replyTarget ? `@${replyTarget.author_name} ` : '';
     try {
-      const res: any = await momentsApi.addComment(momentId, { ...commentForm, content: `${mention}${commentForm.content.trim()}` });
+      const res: any = await momentsApi.addComment(momentId, {
+        ...commentForm,
+        content: `${mention}${commentForm.content.trim()}`,
+        captcha_challenge: commentCaptcha?.challenge || '',
+        captcha_nonce: commentCaptcha?.nonce || '',
+        captcha_id: commentCaptcha?.captcha_id || '',
+        captcha_code: commentCaptcha?.captcha_code || '',
+      });
       const payload = res?.data ?? res;
       const status = String(payload?.status || 'pending');
       try {
@@ -456,6 +473,8 @@ export default function MomentsPage({
       setCommentModal(null);
       setReplyTarget(null);
       setCommentForm((f) => ({ ...f, content: '' }));
+      setCommentCaptcha(null);
+      setCommentCaptchaVersion((value) => value + 1);
       setCommentsCache((cache) => ({ ...cache, [momentId]: undefined as any })); // 强制重拉
       void loadMomentComments(momentId);
       // 只有已通过的评论才计数 —— 否则刷新一次数字又掉回去。
@@ -465,6 +484,10 @@ export default function MomentsPage({
       }
     } catch (err: any) {
       setCommentFormError(err?.response?.data?.error?.message || '评论失败，请稍后再试');
+      // 验证码的 challenge 是一次性的：失败后必须换一个新的重验，
+      // 否则拿着已消费的 challenge 再提交还是过不了。
+      setCommentCaptcha(null);
+      setCommentCaptchaVersion((value) => value + 1);
     } finally {
       setCommentSubmitting(false);
     }
@@ -1386,11 +1409,18 @@ export default function MomentsPage({
               <textarea value={commentForm.content} maxLength={1000} rows={4} onChange={(e) => setCommentForm((f) => ({ ...f, content: e.target.value }))} placeholder={replyTarget ? `回复 @${replyTarget.author_name}…` : '理性讨论，友善交流…'} style={{ padding: '8px 10px', fontSize: '13px', lineHeight: 1.7, border: '1px solid var(--community-border, #dedad4)', borderRadius: '8px', background: 'var(--community-soft, #faf9f6)', color: 'var(--community-text, #2b2a28)', font: 'inherit', outline: 'none', resize: 'vertical' }} />
             </label>
             {commentFormError && <p style={{ margin: '0 0 8px', fontSize: '12px', color: '#d94f66' }}>{commentFormError}</p>}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '10px' }}>
+              <CommentCaptcha
+                key={commentCaptchaVersion}
+                onVerified={setCommentCaptcha}
+                onReset={() => setCommentCaptcha(null)}
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
               <button type="button" onClick={closeCommentModal} style={{ padding: '7px 16px', fontSize: '12px', border: '1px solid var(--community-border, #dedad4)', borderRadius: '999px', background: 'transparent', color: 'var(--community-muted, #7a7670)', cursor: 'pointer', font: 'inherit' }}>取消</button>
               <button type="submit" disabled={commentSubmitting} style={{ padding: '7px 18px', fontSize: '12px', fontWeight: 600, border: 'none', borderRadius: '999px', background: '#4a9e8e', color: '#fff', cursor: commentSubmitting ? 'wait' : 'pointer', font: 'inherit', opacity: commentSubmitting ? 0.6 : 1 }}>
                 {commentSubmitting ? '发布中…' : (replyTarget ? '发表回复' : '发表评论')}
               </button>
+            </div>
             </div>
             </form>
           </div>

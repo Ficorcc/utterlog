@@ -6,7 +6,9 @@ import { commentReplyUnsubscribeUrl, isCommentReplyOptedOut } from '../email/com
 import { commentReplyEmail, emailSite } from '../email/templates';
 import { emailFingerprint, redactEmails } from '../log-redact';
 import { avatarCandidates } from './avatar';
-import { clearLikeGuard, likeGuardHit, markLikeGuard } from './public-write';
+import { isBlacklisted } from './comment-blacklist';
+import { verifyCommentCaptcha } from './comment-captcha';
+import { clearLikeGuard, likeGuardHit, markLikeGuard, PublicWriteError } from './public-write';
 
 export class MomentServiceError extends Error {
   constructor(public status: number, message: string) {
@@ -192,7 +194,7 @@ export async function createMomentComment(
   momentId: number,
   body: Record<string, unknown>,
   visitorId = '',
-  options: { isAdmin?: boolean } = {},
+  options: { isAdmin?: boolean; ip?: string } = {},
 ) {
   if (!Number.isInteger(momentId) || momentId <= 0) throw new MomentServiceError(400, '无效的说说 ID');
   const exists = await one<{ id: number }>(
@@ -212,15 +214,23 @@ export async function createMomentComment(
   // 以前是「邮箱与站长一致即博主」，那是匿名接口：随便填一个站长邮箱就能给自己
   // 挂上博主徽标。现在只认路由那边验过管理员会话/令牌的结果。
   const isAdmin = options.isAdmin === true;
+  const ip = String(options.ip || '').trim();
+  // 2026-12-30：说说评论此前既不要验证码也不查黑名单 —— 站长在后台加的黑名单
+  // 只挡文章评论，说说这边照收，等于反垃圾留了个口子。规则与文章评论对齐：
+  // 博主本人（服务端验过的管理员）跳过，其余访客先过验证码、再过黑名单。
+  if (!isAdmin && !(await verifyCommentCaptcha(body))) {
+    throw new PublicWriteError(400, 'CAPTCHA_INVALID', '验证码错误或已过期');
+  }
   // 博主自己的回复直接放行。管理员身份是服务端验过的（见路由里的会话校验），
   // 不是访客自己填的邮箱 —— 所以不存在「冒充博主」的问题。
   // 不放行的话：站主要的评论要自己在后台点一次「通过」才见人，
   // 前台的评论数也永远差自己那一条。
-  const status = isAdmin ? 'approved' : 'pending';
+  let status = isAdmin ? 'approved' : 'pending';
+  if (!isAdmin && await isBlacklisted(name, email, ip, url)) status = 'spam';
   const rows = await many<{ id: number }>(
-    `insert into ${table('moment_comments')} (moment_id, author_name, author_email, author_url, content, visitor_id, created_at, is_admin, status)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
-    [momentId, name, email, url, content, String(visitorId || '').slice(0, 64), nowUnix(), isAdmin, status],
+    `insert into ${table('moment_comments')} (moment_id, author_name, author_email, author_url, content, visitor_id, created_at, is_admin, status, author_ip)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
+    [momentId, name, email, url, content, String(visitorId || '').slice(0, 64), nowUnix(), isAdmin, status, ip.slice(0, 64)],
   );
   // 访客的评论显式写成 pending：列的默认值是 approved，靠默认值等于「发出去就公开」。
   return { id: rows[0]?.id || 0, is_admin: isAdmin, status };

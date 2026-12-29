@@ -30,7 +30,8 @@ export const Route = createFileRoute('/api/v1/moments/$id/comments')({ server: {
       // 博主徽标只认服务端验证过的管理员身份：没有令牌就是普通访客。
       const session = await authenticateRequest(request).catch(() => null);
       const isAdmin = session?.role === 'admin';
-      return apiOk(await createMomentComment(id, body, '', { isAdmin }));
+      // 真实访客 IP 要传进去：说说评论的黑名单按 IP 拦（见 createMomentComment）。
+      return apiOk(await createMomentComment(id, body, '', { isAdmin, ip: requestIp(request) }));
     } catch (err) {
       if (err instanceof MomentServiceError) return apiFail(err.status, 'VALIDATION_ERROR', err.message);
       if (err instanceof PublicWriteError) return apiFail(err.status, err.code, err.message);

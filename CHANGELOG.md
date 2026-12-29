@@ -7,6 +7,8 @@
 
 ## 未发布
 
+- **说说评论也接上验证码与评论黑名单**：此前 `createMomentComment` 既不要验证码也不查 `comment_blacklist`，站长在后台加的黑名单只挡文章评论，说说这边照收，而且 `ul_moment_comments` 连来源 IP 都不记 —— 被拦了也查不出是谁发的，等于反垃圾留了个口子。现把 `isBlacklisted()` / `siteHostOf()` 从 `public-comments.ts` 抽到新的 `services/comment-blacklist.ts`，文章评论与说说评论共用同一份名单；访客投稿先过 `verifyCommentCaptcha()`（不过回 `400 CAPTCHA_INVALID` 且不落库），再过黑名单，命中落 `status='spam'`；博主本人（服务端验过的管理员）两条都跳过并照旧直发。`ul_moment_comments` 新增 `author_ip` 列并写入，路由把 `requestIp(request)` 传进服务层。前台说说评论弹窗接入与文章评论同一套 `CommentCaptcha`，提交带上 `captcha_challenge` / `captcha_nonce` / `captcha_id` / `captcha_code`，失败或重新打开弹窗时换一个全新的验证码（旧 challenge 已被服务端消费）。新增 `moment-comment-guard.test.ts` 10 条回归测试。
+
 - **新增「开启审核时新访客一律待审核」开关（`comment_moderation_strict`）**：开启 `comment_moderation` 且打开此开关后，所有新访客公开投稿一律进 `pending`，不再因 AI 判通过或 Utterlog Passport 自动放行；老访客（历史有通过评论，受「信任历史访客」开关控制）与站长本人照旧直发。验证码、黑名单、模板查重、关键词与频率检查照旧先跑，命中仍直接 `spam`。后台「设置 → 评论」提供对应开关。
 
 - **堵住 Utterlog Passport 绕过人工审核与反垃圾的入口**：全量审计评论状态写入链路发现，`createPublicComment` 原先在验证码、黑名单、模板查重、频率与 AI 审核之前就用 `X-Utterlog-Passport` 请求头直接把评论设为 `approved` —— 前端 `passport.js` 从公开身份服务 `id.utterlog.com` 取 token 并随评论请求发送，机器人只要持任意有效通行证即可跳过全部拦截与人工审核，且通行证邮箱与投稿邮箱无需一致。现把通行证校验移到验证码与 `isSpamComment()` 之后，与「信任历史访客」共用 `comment_trust_returning` 开关，要求通行证邮箱与投稿邮箱一致，且开启人工审核时带外链的新身份仍需人工确认。其余状态写入口（后台 CRUD/批量、邮件 HMAC 一键审核、微信白名单、Telegram 回调、AI Agent、WXR 导入、说说评论）鉴权均已核对完整。
