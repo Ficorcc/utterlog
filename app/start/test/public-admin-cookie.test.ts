@@ -90,7 +90,13 @@ describe('public admin cookie (WB-109)', () => {
   test('篡改后的 cookie 返回 0', async () => {
     const header = await publicAdminCookieHeader(accessToken.token, true);
     const token = header!.split(';')[0].split('=')[1];
-    const tampered = `${PUBLIC_ADMIN_COOKIE}=${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`;
+    // 改 payload 而不是签名最后一个字符：base64url 末字符的低位可能被解码忽略，
+    // 随机改一个字符有概率仍是同一段签名（CI 上偶发过一次）。
+    const [h, p, s] = token.split('.');
+    const payload = JSON.parse(Buffer.from(p, 'base64url').toString('utf8'));
+    payload.tv = 99;
+    const tamperedPayload = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const tampered = `${PUBLIC_ADMIN_COOKIE}=${h}.${tamperedPayload}.${s}`;
     expect(await publicAdminUserIdFromRequest(requestWithCookie(tampered))).toBe(0);
   });
 
