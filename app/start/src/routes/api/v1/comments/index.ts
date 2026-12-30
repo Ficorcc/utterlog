@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { listComments } from '@backend/public-read';
+import { publicAdminUserIdFromRequest } from '@backend/auth/public-admin';
 import { authenticateRequest } from '@backend/auth/session';
 import { createPublicComment } from '@backend/services/public-comments';
 import { commentOwnerCookieName } from '@backend/services/public-write';
@@ -51,11 +52,14 @@ export const Route = createFileRoute('/api/v1/comments/')({
       if (throttled) return throttled;
       const body = await request.json().catch(() => ({}));
       const session = await authenticateRequest(request).catch(() => null);
+      // 后台登录后前台站点拿不到后台令牌；管理员身份改由 HttpOnly 短令牌
+      // cookie 传递（WB-109），同样让服务端识别为管理员、免验证码直接上墙。
+      const publicAdminUserId = session?.userId ? 0 : await publicAdminUserIdFromRequest(request);
       const result = await createPublicComment(body, {
         ip: requestIp(request),
         userAgent: request.headers.get('user-agent') || '',
         passportToken: request.headers.get('x-utterlog-passport') || '',
-        userId: session?.userId || 0,
+        userId: session?.userId || publicAdminUserId || 0,
       });
       const response = apiOk({ id: result.id, status: result.status });
       // 匿名访客的编辑凭证随这条评论一起下发（HttpOnly，浏览器自动带上）：

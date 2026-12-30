@@ -53,7 +53,20 @@ interface CommentFormProps {
 export default function CommentForm({ postId, parentId, onSuccess, onCancel, compact, noun = '评论' }: CommentFormProps) {
   const { user, accessToken, logout } = useAuthStore();
   const { timeZone } = useThemeContext();
-  const isAdmin = !!accessToken && !!user;
+  // 前台 localStorage 与后台 SPA 的令牌刻意分开存；后台登录后靠 HttpOnly
+  // 短令牌 cookie 让服务端与评论表单识别管理员（WB-109）。
+  const [publicAdmin, setPublicAdmin] = useState<{ username: string; email: string; nickname: string; avatar?: string } | null>(null);
+  const hasLocalAdmin = !!accessToken && !!user;
+  const isAdmin = hasLocalAdmin || !!publicAdmin;
+  const adminAvatar = user?.avatar || publicAdmin?.avatar || '';
+  const adminName = (hasLocalAdmin ? (user?.nickname || user?.username) : (publicAdmin?.nickname || publicAdmin?.username)) || '';
+
+  useEffect(() => {
+    api.get('/auth/public-session').then((r: any) => {
+      const data = r.data || r;
+      if (data?.is_admin && data.user) setPublicAdmin(data.user);
+    }).catch(() => {});
+  }, []);
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -85,9 +98,9 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
 
   const [hasCached, setHasCached] = useState(false);
   useEffect(() => {
-    if (isAdmin && user) {
-      setName(user.nickname || user.username || '');
-      setEmail(user.email || '');
+    if (isAdmin && (user || publicAdmin)) {
+      setName(adminName);
+      setEmail(user?.email || publicAdmin?.email || '');
     } else {
       const saved = localStorage.getItem('comment_user');
       if (saved) {
@@ -100,7 +113,7 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
         } catch {}
       }
     }
-  }, [isAdmin]);
+  }, [isAdmin, adminName, user, publicAdmin]);
 
   useEffect(() => {
     if (isAdmin) return;
@@ -235,9 +248,9 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
   // Compact mode (reply form)
   if (compact) {
     const identified = isAdmin || passportIdentity?.identified || (hasCached && !editing);
-    const compactAvatarUrl = isAdmin && user?.avatar ? user.avatar : '';
+    const compactAvatarUrl = isAdmin ? adminAvatar : '';
     const compactName = isAdmin
-      ? (user?.nickname || user?.username || '')
+      ? adminName
       : passportIdentity?.identified ? passportIdentity.nickname
       : name;
 
@@ -285,7 +298,7 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
                 {!isAdmin && !passportIdentity?.identified && hasCached && !editing && (
                   <span style={{ fontSize: '10px', color: 'var(--color-text-dim)' }}>已记住</span>
                 )}
-                {isAdmin && (
+                {hasLocalAdmin && (
                   <button type="button" onClick={handleLogout} style={linkBtn}>注销</button>
                 )}
                 {!isAdmin && hasCached && !editing && (
@@ -344,8 +357,8 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
       {/* Header bar */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px', height: '60px', borderBottom: '1px solid var(--color-border, #eee)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {isAdmin && user?.avatar ? (
-            <img src={user.avatar} alt="" style={{ width: '32px', height: '32px', objectFit: 'cover', flexShrink: 0 }} />
+          {isAdmin && adminAvatar ? (
+            <img src={adminAvatar} alt="" style={{ width: '32px', height: '32px', objectFit: 'cover', flexShrink: 0 }} />
           ) : avatarPreview.length > 0 ? (
             <CommentAvatar name={name} candidates={avatarPreview} size={32} alt="" shape="square" />
           ) : (
@@ -359,7 +372,7 @@ export default function CommentForm({ postId, parentId, onSuccess, onCancel, com
           {isAdmin && (
             <>
               <span>以 <span style={{ color: 'var(--color-primary)', fontWeight: 600 }}>{name}</span> 的身份登录。</span>
-              <button type="button" onClick={handleLogout} style={{ background: 'none', border: 'none', color: 'var(--color-primary)', cursor: 'pointer', fontSize: '12px', padding: 0 }}>注销?</button>
+              {hasLocalAdmin && <button type="button" onClick={handleLogout} style={{ background: 'none', border: 'none', color: 'var(--color-primary)', cursor: 'pointer', fontSize: '12px', padding: 0 }}>注销?</button>}
             </>
           )}
           {!isAdmin && hasCached && !editing && (

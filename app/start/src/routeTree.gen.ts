@@ -98,6 +98,7 @@ import { Route as ApiV1AuthLoginRouteImport } from './routes/api/v1/auth/login'
 import { Route as ApiV1AuthLogoutRouteImport } from './routes/api/v1/auth/logout'
 import { Route as ApiV1AuthMeRouteImport } from './routes/api/v1/auth/me'
 import { Route as ApiV1AuthPasswordRouteImport } from './routes/api/v1/auth/password'
+import { Route as ApiV1AuthPublicSessionRouteImport } from './routes/api/v1/auth/public-session'
 import { Route as ApiV1AuthRefreshRouteImport } from './routes/api/v1/auth/refresh'
 import { Route as ApiV1AuthResetPasswordRouteImport } from './routes/api/v1/auth/reset-password'
 import { Route as ApiV1BackupActionRouteImport } from './routes/api/v1/backup/$action'
@@ -666,6 +667,11 @@ const ApiV1AuthMeRoute = ApiV1AuthMeRouteImport.update({
 const ApiV1AuthPasswordRoute = ApiV1AuthPasswordRouteImport.update({
   id: '/api/v1/auth/password',
   path: '/api/v1/auth/password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1AuthPublicSessionRoute = ApiV1AuthPublicSessionRouteImport.update({
+  id: '/api/v1/auth/public-session',
+  path: '/api/v1/auth/public-session',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiV1AuthRefreshRoute = ApiV1AuthRefreshRouteImport.update({
@@ -1408,6 +1414,7 @@ export interface FileRoutesByFullPath {
   '/api/v1/auth/logout': typeof ApiV1AuthLogoutRoute
   '/api/v1/auth/me': typeof ApiV1AuthMeRoute
   '/api/v1/auth/password': typeof ApiV1AuthPasswordRoute
+  '/api/v1/auth/public-session': typeof ApiV1AuthPublicSessionRoute
   '/api/v1/auth/refresh': typeof ApiV1AuthRefreshRoute
   '/api/v1/auth/reset-password': typeof ApiV1AuthResetPasswordRoute
   '/api/v1/backup/$action': typeof ApiV1BackupActionRoute
@@ -1623,6 +1630,7 @@ export interface FileRoutesByTo {
   '/api/v1/auth/logout': typeof ApiV1AuthLogoutRoute
   '/api/v1/auth/me': typeof ApiV1AuthMeRoute
   '/api/v1/auth/password': typeof ApiV1AuthPasswordRoute
+  '/api/v1/auth/public-session': typeof ApiV1AuthPublicSessionRoute
   '/api/v1/auth/refresh': typeof ApiV1AuthRefreshRoute
   '/api/v1/auth/reset-password': typeof ApiV1AuthResetPasswordRoute
   '/api/v1/backup/$action': typeof ApiV1BackupActionRoute
@@ -1839,6 +1847,7 @@ export interface FileRoutesById {
   '/api/v1/auth/logout': typeof ApiV1AuthLogoutRoute
   '/api/v1/auth/me': typeof ApiV1AuthMeRoute
   '/api/v1/auth/password': typeof ApiV1AuthPasswordRoute
+  '/api/v1/auth/public-session': typeof ApiV1AuthPublicSessionRoute
   '/api/v1/auth/refresh': typeof ApiV1AuthRefreshRoute
   '/api/v1/auth/reset-password': typeof ApiV1AuthResetPasswordRoute
   '/api/v1/backup/$action': typeof ApiV1BackupActionRoute
@@ -2056,6 +2065,7 @@ export interface FileRouteTypes {
     | '/api/v1/auth/logout'
     | '/api/v1/auth/me'
     | '/api/v1/auth/password'
+    | '/api/v1/auth/public-session'
     | '/api/v1/auth/refresh'
     | '/api/v1/auth/reset-password'
     | '/api/v1/backup/$action'
@@ -2271,6 +2281,7 @@ export interface FileRouteTypes {
     | '/api/v1/auth/logout'
     | '/api/v1/auth/me'
     | '/api/v1/auth/password'
+    | '/api/v1/auth/public-session'
     | '/api/v1/auth/refresh'
     | '/api/v1/auth/reset-password'
     | '/api/v1/backup/$action'
@@ -2486,6 +2497,7 @@ export interface FileRouteTypes {
     | '/api/v1/auth/logout'
     | '/api/v1/auth/me'
     | '/api/v1/auth/password'
+    | '/api/v1/auth/public-session'
     | '/api/v1/auth/refresh'
     | '/api/v1/auth/reset-password'
     | '/api/v1/backup/$action'
@@ -2699,6 +2711,7 @@ export interface RootRouteChildren {
   ApiV1AuthLogoutRoute: typeof ApiV1AuthLogoutRoute
   ApiV1AuthMeRoute: typeof ApiV1AuthMeRoute
   ApiV1AuthPasswordRoute: typeof ApiV1AuthPasswordRoute
+  ApiV1AuthPublicSessionRoute: typeof ApiV1AuthPublicSessionRoute
   ApiV1AuthRefreshRoute: typeof ApiV1AuthRefreshRoute
   ApiV1AuthResetPasswordRoute: typeof ApiV1AuthResetPasswordRoute
   ApiV1BackupActionRoute: typeof ApiV1BackupActionRoute
@@ -3417,6 +3430,13 @@ declare module '@tanstack/react-router' {
       path: '/api/v1/auth/password'
       fullPath: '/api/v1/auth/password'
       preLoaderRoute: typeof ApiV1AuthPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/auth/public-session': {
+      id: '/api/v1/auth/public-session'
+      path: '/api/v1/auth/public-session'
+      fullPath: '/api/v1/auth/public-session'
+      preLoaderRoute: typeof ApiV1AuthPublicSessionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/v1/auth/refresh': {
@@ -4686,6 +4706,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiV1AuthLogoutRoute: ApiV1AuthLogoutRoute,
   ApiV1AuthMeRoute: ApiV1AuthMeRoute,
   ApiV1AuthPasswordRoute: ApiV1AuthPasswordRoute,
+  ApiV1AuthPublicSessionRoute: ApiV1AuthPublicSessionRoute,
   ApiV1AuthRefreshRoute: ApiV1AuthRefreshRoute,
   ApiV1AuthResetPasswordRoute: ApiV1AuthResetPasswordRoute,
   ApiV1BackupActionRoute: ApiV1BackupActionRoute,
