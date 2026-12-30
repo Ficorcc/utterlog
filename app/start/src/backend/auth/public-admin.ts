@@ -32,7 +32,11 @@ export function clearPublicAdminCookieHeader(isHttps: boolean) {
 }
 
 export function isHttpsRequest(request: Request) {
-  return new URL(request.url).protocol === 'https:';
+  // Caddy 终结 TLS 后反代到 FrankenPHP，应用看到的 request.url 是 http://；
+  // 必须同时看 X-Forwarded-Proto，否则 Secure 标志会漏掉。
+  const forwarded = (request.headers.get('x-forwarded-proto') || '')
+    .split(',')[0].trim().toLowerCase();
+  return forwarded === 'https' || new URL(request.url).protocol === 'https:';
 }
 
 export async function withPublicAdminCookie(response: Response, request: Request, accessToken: unknown) {

@@ -23,6 +23,7 @@ const { signAccessToken } = await import('../src/backend/auth/jwt');
 const {
   PUBLIC_ADMIN_COOKIE,
   clearPublicAdminCookieHeader,
+  isHttpsRequest,
   publicAdminCookieHeader,
   publicAdminSession,
   publicAdminUserIdFromRequest,
@@ -59,6 +60,14 @@ describe('public admin cookie (WB-109)', () => {
     const header = await publicAdminCookieHeader(accessToken.token, false);
     expect(header).toContain('HttpOnly');
     expect(header).not.toContain('Secure');
+  });
+
+  test('反代后 request.url 为 http 时仍按 X-Forwarded-Proto 加 Secure', () => {
+    const behindProxy = new Request('http://127.0.0.1:18000/api/v1/auth/login', {
+      headers: { 'x-forwarded-proto': 'https' },
+    });
+    expect(isHttpsRequest(behindProxy)).toBe(true);
+    expect(isHttpsRequest(new Request('http://127.0.0.1:18000/api/v1/auth/login'))).toBe(false);
   });
 
   test('无效 access token 不签发 cookie', async () => {
