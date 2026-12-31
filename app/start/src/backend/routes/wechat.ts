@@ -319,8 +319,8 @@ export function createWechatBot(deps: WechatBotDeps) {
     const stored = await deps.storeUploadedBytes(bytes, ext, mimeType, folder);
     const ts = deps.nowUnix();
     await deps.exec(
-      `insert into ${table('media')} (name, filename, url, mime_type, size, driver, category, created_at, updated_at)
-       values ($1,$2,$3,$4,$5,$6,'image',$7,$7)`,
+      `insert into ${table('media')} (name, filename, url, mime_type, size, driver, category, created_at)
+       values ($1,$2,$3,$4,$5,$6,'image',$7)`,
       [`wechat_photo.${ext}`, stored.relativePath, stored.url, mimeType, bytes.length, stored.driver, ts],
     ).catch(() => {});
     return stored;
