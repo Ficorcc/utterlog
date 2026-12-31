@@ -14,6 +14,7 @@ import PageTitle from '@/components/blog/PageTitle';
 import { siteFaviconUrl } from '@/lib/site-favicon';
 import { safeHttpUrl, safeImageUrl } from '@shared/safe-url';
 import { applyImageFallback } from '@/lib/image-fallback';
+import { LinkTagIcons } from './LinkTagBadge';
 
 type ViewMode = 'card' | 'compact';
 
@@ -29,6 +30,7 @@ interface Link {
   icon_url?: string;
   group_name?: string;
   rss_url?: string;
+  tags?: string;
 }
 
 type LinkGroupStyle = 'card' | 'compact';
@@ -372,6 +374,7 @@ export default function NebulaLinksView({ initialLinks, initialOptions }: { init
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div className="friend-link-name">
                           {link.name}
+                          <LinkTagIcons tags={link.tags} />
                         </div>
                         {groupStyle(groupName) !== 'compact' && link.description && (
                           <div className="friend-link-description">

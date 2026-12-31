@@ -7,6 +7,8 @@
 
 ## 未发布
 
+- **友链列表新增彩色符号标签，后台添加/编辑友链可勾选标签**：参照站长提供的「碎言」友链样式，设计 5 个彩色标签（`♀ 女性` 粉 / `<> 技术` 蓝 / `☕ 生活` 绿 / `🧠 思想` 紫 / `👍 推荐` 黄），前台在友链名称后以彩色图标展示，顶部标签图例可点击按标签筛选，再次点击取消；同时支持在后台自定义标签名。`ul_links` 新增 `tags varchar(200)` 列（启动迁移 + 全新安装 schema.sql 同步），后台友链列表的「添加友链 / 编辑友链」弹窗增加预设标签多选与自定义标签输入，列表在站点名称下显示已选标签，搜索也覆盖标签；AI Agent 的 `add_link` / `update_link` / `list_links` 一并支持 `tags`。三套友链视图（山映 / Nebula / Legacy）共用 `app/shared/link-tags.ts` 与 `LinkTagBadge.tsx`，浅/深色各配一套对比度安全的配色；山映主题版本升 1.3.87。新增 `link-tags.test.tsx` 6 条回归测试，全套 729 测试 + 109 守卫 + `bun run verify` 全绿。
+
 - **修复后台登录后文章页回复评论提示「验证码错误或过期」**：前台站点与后台 SPA 刻意不共用 localStorage 令牌（后台 refresh token 30 天有效，不能暴露给公开站点脚本），导致站长在 `/admin` 登录后，文章页的 `CommentForm` 仍把自己当匿名访客、要求点 PoW 验证码；没点就直接提交，服务端返回 `400 CAPTCHA_INVALID`。现登录 / 2FA 校验 / 通行密钥登录 / 刷新令牌时由服务端额外签发一枚 HttpOnly、2 小时有效的 `type=public_admin` Cookie（`utterlog_public_admin`，独立 audience，前台 JS 读不到、不能当 Bearer 调后台 API，登出或改密码时随 `token_version +1` 一并失效）；`POST /api/v1/comments` 用它识别管理员身份、免验证码直接上墙，新增 `GET /api/v1/auth/public-session` 供前台评论表单显示管理员身份并隐藏验证码；登出与改密码同时清除该 Cookie。新增 `public-admin-cookie.test.ts` 11 条回归测试。
 
 - **说说评论也接上验证码与评论黑名单**：此前 `createMomentComment` 既不要验证码也不查 `comment_blacklist`，站长在后台加的黑名单只挡文章评论，说说这边照收，而且 `ul_moment_comments` 连来源 IP 都不记 —— 被拦了也查不出是谁发的，等于反垃圾留了个口子。现把 `isBlacklisted()` / `siteHostOf()` 从 `public-comments.ts` 抽到新的 `services/comment-blacklist.ts`，文章评论与说说评论共用同一份名单；访客投稿先过 `verifyCommentCaptcha()`（不过回 `400 CAPTCHA_INVALID` 且不落库），再过黑名单，命中落 `status='spam'`；博主本人（服务端验过的管理员）两条都跳过并照旧直发。`ul_moment_comments` 新增 `author_ip` 列并写入，路由把 `requestIp(request)` 传进服务层。前台说说评论弹窗接入与文章评论同一套 `CommentCaptcha`，提交带上 `captcha_challenge` / `captcha_nonce` / `captcha_id` / `captcha_code`，失败或重新打开弹窗时换一个全新的验证码（旧 challenge 已被服务端消费）。新增 `moment-comment-guard.test.ts` 10 条回归测试。

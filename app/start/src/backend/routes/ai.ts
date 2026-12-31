@@ -12,6 +12,7 @@ import {
   formatBytes,
 } from './backup';
 import { isAnthropicEndpoint, normalizeAiEndpoint } from '../ai/provider-endpoint';
+import { parseLinkTags, serializeLinkTags } from '@shared/link-tags';
 
 function parseJsonOption<T>(value: string, fallback: T): T {
   try {
@@ -353,6 +354,7 @@ const agentToolDefs = [
     description: agentStringProp('简介（可选）'),
     logo: agentStringProp('Logo图片URL（可选）'),
     group_name: agentStringProp('分组名，默认 default'),
+    tags: agentStringProp('标签（逗号分隔：female/tech/life/thought/recommend 或自定义标签，可选）'),
   }, ['name', 'url']),
   agentToolDef('list_links', '获取全部友情链接列表'),
   agentToolDef('update_link', '更新友情链接信息', {
@@ -362,6 +364,7 @@ const agentToolDefs = [
     description: agentStringProp('新简介（可选）'),
     logo: agentStringProp('新Logo（可选）'),
     group_name: agentStringProp('新分组（可选）'),
+    tags: agentStringProp('新标签（逗号分隔，可选）'),
   }, ['id']),
   agentToolDef('delete_link', '删除友情链接', {
     id: agentNumberProp('链接ID'),
@@ -509,15 +512,15 @@ async function executeAgentTool(name: string, args: Record<string, unknown>) {
         if (!nameValue || !url) return '错误：name 和 url 为必填';
         const now = nowUnix();
         const row = await one<{ id: number }>(
-          `insert into ${table('links')} (name, url, description, logo, group_name, order_num, status, created_at, updated_at)
-           values ($1,$2,$3,$4,$5,0,1,$6,$6) returning id`,
-          [nameValue, url, agentText(args.description), agentText(args.logo), agentText(args.group_name) || 'default', now],
+          `insert into ${table('links')} (name, url, description, logo, group_name, tags, order_num, status, created_at, updated_at)
+           values ($1,$2,$3,$4,$5,$6,0,1,$7,$7) returning id`,
+          [nameValue, url, agentText(args.description), agentText(args.logo), agentText(args.group_name) || 'default', serializeLinkTags(parseLinkTags(args.tags)), now],
         );
         return `友链「${nameValue}」已添加，ID: ${row?.id || 0}`;
       }
       case 'list_links': {
         const rows = await many<Record<string, unknown>>(
-          `select id, name, url, coalesce(description,'') as description, group_name as "group", coalesce(logo,'') as logo
+          `select id, name, url, coalesce(description,'') as description, group_name as "group", coalesce(logo,'') as logo, coalesce(tags,'') as tags
              from ${table('links')}
             order by group_name, order_num, id`,
         );
@@ -535,6 +538,10 @@ async function executeAgentTool(name: string, args: Record<string, unknown>) {
             sets.push(`${field}=$${idx++}`);
             values.push(value);
           }
+        }
+        if (args.tags !== undefined) {
+          sets.push(`tags=$${idx++}`);
+          values.push(serializeLinkTags(parseLinkTags(args.tags)));
         }
         values.push(id);
         await exec(`update ${table('links')} set ${sets.join(', ')} where id = $${idx}`, values);

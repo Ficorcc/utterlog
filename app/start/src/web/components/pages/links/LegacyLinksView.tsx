@@ -17,6 +17,7 @@ import { applyImageFallback } from '@/lib/image-fallback';
 import { datePartsInTimeZone } from '@/lib/timezone';
 import { formatAbsoluteDate } from '@/lib/relative-time';
 import { useThemeContext } from '@/lib/theme-context';
+import { LinkTagIcons } from './LinkTagBadge';
 
 interface Link {
   id: number;
@@ -30,6 +31,7 @@ interface Link {
   icon_url?: string;
   group_name?: string;
   rss_url?: string;
+  tags?: string;
   /** 该站 RSS 里最新一条的发布时间（unix 秒）。0 = 没填 RSS 或还没抓到。 */
   last_post_at?: number;
 }
@@ -315,6 +317,7 @@ export default function LegacyLinksView({ initialLinks, initialOptions }: { init
                         <span className="friend-link-logo" aria-hidden="true" />
                       )}
                       <span className="friend-link-row-name">{link.name}</span>
+                      <LinkTagIcons tags={link.tags} />
                       {/* 描述超长就省略号，完整内容挂 title */}
                       <span className="friend-link-row-desc" title={link.description || undefined}>
                         {link.description}

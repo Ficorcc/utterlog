@@ -4854,7 +4854,99 @@ html[data-theme='ShanYing'] .footprint-search button:disabled {
 
 html[data-theme='ShanYing'] .sy-links-page {
   --sy-link-accent: #0656da;
+  /* 友链彩色标签：浅色用略深的同色系保证白底可读 */
+  --sy-tag-female: #d84c8a;
+  --sy-tag-tech: #2d8cf0;
+  --sy-tag-life: #1aa562;
+  --sy-tag-thought: #8b5cf6;
+  --sy-tag-recommend: #e59400;
+  --sy-tag-custom: #7c8594;
   min-height: calc(100vh - 220px);
+}
+
+html[data-theme='ShanYing'][data-shanying-mode='dark'] .sy-links-page {
+  /* 暗色模式贴近参考图的明亮色 */
+  --sy-tag-female: #f279a6;
+  --sy-tag-tech: #4da6ff;
+  --sy-tag-life: #2ecc71;
+  --sy-tag-thought: #a879ff;
+  --sy-tag-recommend: #ffb82e;
+  --sy-tag-custom: #a3a3a3;
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme='ShanYing']:not([data-shanying-mode='light']) .sy-links-page {
+    --sy-tag-female: #f279a6;
+    --sy-tag-tech: #4da6ff;
+    --sy-tag-life: #2ecc71;
+    --sy-tag-thought: #a879ff;
+    --sy-tag-recommend: #ffb82e;
+    --sy-tag-custom: #a3a3a3;
+  }
+}
+
+/* 友链标签图例与条目上的彩色符号 */
+html[data-theme='ShanYing'] .sy-links-tag-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: -12px 0 26px;
+}
+
+html[data-theme='ShanYing'] .sy-links-tag-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+html[data-theme='ShanYing'] .sy-links-tag-filter:hover {
+  background: var(--sy-soft);
+}
+
+html[data-theme='ShanYing'] .sy-links-tag-filter.is-active {
+  border-color: var(--sy-line);
+  background: var(--sy-soft);
+}
+
+html[data-theme='ShanYing'] .sy-links-tag-label {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+html[data-theme='ShanYing'] .sy-link-tag-icons {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+}
+
+html[data-theme='ShanYing'] .sy-link-tag {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+
+html[data-theme='ShanYing'] .sy-link-tag-icon {
+  display: inline-flex;
+  align-items: center;
+  font-size: 14px;
+  line-height: 1;
+}
+
+html[data-theme='ShanYing'] .sy-link-tag-icon.sy-link-tag-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
 }
 
 /* 友链页头：与 .blog-page-title 同一套 bar 型规格。

@@ -689,7 +689,8 @@ CREATE TABLE public.ul_links (
     display_id integer DEFAULT 0,
     source_site_uuid character varying(80) DEFAULT ''::character varying,
     source_type character varying(32) DEFAULT ''::character varying,
-    source_id character varying(100) DEFAULT ''::character varying
+    source_id character varying(100) DEFAULT ''::character varying,
+    tags character varying(200) DEFAULT ''::character varying
 );
 
 --

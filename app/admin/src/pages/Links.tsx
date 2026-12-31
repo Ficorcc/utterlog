@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import {
   Layers, Folder, Image as ImageIcon, Eraser, RefreshCw, FolderTree, Plus, Search, X,
   Rss, ChevronUp, ChevronDown, Pencil, Trash2, CloudUpload, Loader2, MailSearch, Check,
+  Venus, Code2, Coffee, Brain, ThumbsUp, Sparkles,
 } from 'lucide-react';
 import {
   Button, Input, Label, Textarea, ConfirmDialog, EmptyState, LoadingState, Card,
@@ -19,8 +20,22 @@ import { useI18n } from '@/lib/i18n';
 import { usePageBadge } from '@/layouts/DashboardLayout';
 import { siteFaviconUrl } from '@/lib/site-favicon';
 import { safeHttpUrl, safeImageUrl } from '../../../shared/safe-url';
+import { LINK_TAG_DEFS, linkTagDefs, parseLinkTags, serializeLinkTags, splitLinkTags, type LinkTagDef } from '../../../shared/link-tags';
 import LinkEmailMatchDialog from '@/components/links/LinkEmailMatchDialog';
 import { useSearchParams } from '@/lib/router';
+
+const LINK_TAG_LUCIDE: Record<string, typeof Venus> = {
+  female: Venus,
+  tech: Code2,
+  life: Coffee,
+  thought: Brain,
+  recommend: ThumbsUp,
+};
+
+function LinkTagGlyph({ def, className = 'size-3.5' }: { def: LinkTagDef; className?: string }) {
+  const Icon = LINK_TAG_LUCIDE[def.key] || Sparkles;
+  return <Icon className={className} style={{ color: def.color }} aria-hidden="true" />;
+}
 
 type LinkGroupStyle = 'card' | 'compact';
 
@@ -373,8 +388,9 @@ export default function LinksPage() {
   };
 
   const [form, setForm] = useState({
-    name: '', url: '', description: '', logo: '', email: '', rss_url: '', group_name: 'default', order_num: 0,
+    name: '', url: '', description: '', logo: '', email: '', rss_url: '', group_name: 'default', order_num: 0, tags: '',
   });
+  const [customTags, setCustomTags] = useState('');
 
   useEffect(() => { fetchLinks(); }, [pendingOnly]);
 
@@ -409,7 +425,7 @@ export default function LinksPage() {
   const searchTerm = search.trim().toLowerCase();
   const filteredLinks = searchTerm
     ? groupedLinks.filter((l: any) => {
-        const haystack = [l.name, l.url, l.description, l.rss_url, l.group_name]
+        const haystack = [l.name, l.url, l.description, l.rss_url, l.group_name, l.tags]
           .filter(Boolean)
           .join(' ')
           .toLowerCase();
@@ -437,12 +453,14 @@ export default function LinksPage() {
 
   const openCreate = () => {
     setEditingId(null);
-    setForm({ name: '', url: '', description: '', logo: '', email: '', rss_url: '', group_name: 'default', order_num: nextOrderNum() });
+    setForm({ name: '', url: '', description: '', logo: '', email: '', rss_url: '', group_name: 'default', order_num: nextOrderNum(), tags: '' });
+    setCustomTags('');
     setIsModalOpen(true);
   };
 
   const openEdit = (link: any) => {
     setEditingId(link.id);
+    const { presets, custom } = splitLinkTags(link.tags);
     setForm({
       name: link.name || '',
       url: link.url || '',
@@ -452,19 +470,31 @@ export default function LinksPage() {
       rss_url: link.rss_url || '',
       group_name: link.group_name || 'default',
       order_num: link.order_num || 0,
+      tags: presets.join(','),
     });
+    setCustomTags(custom);
     setIsModalOpen(true);
+  };
+
+  const toggleFormTag = (key: string) => {
+    const current = parseLinkTags(form.tags);
+    const next = current.includes(key) ? current.filter((item) => item !== key) : [...current, key];
+    setForm((prev) => ({ ...prev, tags: serializeLinkTags(next) }));
   };
 
   const onSubmit = async () => {
     if (!form.name.trim() || !form.url.trim()) { toast.error(t('admin.links.toast.nameUrlRequired', '名称和链接不能为空')); return; }
+    const payload = {
+      ...form,
+      tags: serializeLinkTags([...parseLinkTags(form.tags), ...parseLinkTags(customTags)]),
+    };
     setSubmitting(true);
     try {
       if (editingId) {
-        await linksApi.update(editingId, form);
+        await linksApi.update(editingId, payload);
         toast.success(t('admin.common.updateSuccess', '更新成功'));
       } else {
-        await linksApi.create(form);
+        await linksApi.create(payload);
         toast.success(t('admin.common.createSuccess', '创建成功'));
       }
       setIsModalOpen(false);
@@ -748,6 +778,16 @@ export default function LinksPage() {
                   <TableCell>
                     <span className="block truncate font-medium">{link.name}</span>
                     {Number(link.status) === 0 && <span className="text-2xs font-medium text-primary">待审核</span>}
+                    {linkTagDefs(link.tags).length > 0 && (
+                      <span className="mt-1 flex flex-wrap items-center gap-1">
+                        {linkTagDefs(link.tags).map((def) => (
+                          <span key={def.key} className="inline-flex items-center gap-0.5 rounded border border-border/60 bg-muted/40 px-1 py-0.5 text-[10px] leading-none" title={def.label}>
+                            <LinkTagGlyph def={def} className="size-3" />
+                            <span style={{ color: def.color }}>{def.label}</span>
+                          </span>
+                        ))}
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell>
                     {linkHref ? (
@@ -810,6 +850,31 @@ export default function LinksPage() {
             <div className="flex flex-col gap-1.5">
               <Label>{t('admin.links.url', '链接')}</Label>
               <Input value={form.url} onChange={e => setForm({ ...form, url: e.target.value })} placeholder="https://example.com" />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label>标签（可多选）</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {LINK_TAG_DEFS.map((def) => {
+                  const selected = parseLinkTags(form.tags).includes(def.key);
+                  return (
+                    <button
+                      type="button"
+                      key={def.key}
+                      aria-pressed={selected}
+                      onClick={() => toggleFormTag(def.key)}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors',
+                        selected ? 'border-primary/60 bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:bg-accent',
+                      )}
+                    >
+                      <LinkTagGlyph def={def} />
+                      <span>{def.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <Input value={customTags} onChange={e => setCustomTags(e.target.value)} placeholder="自定义标签（逗号分隔，选填）" />
+              <p className="text-2xs text-muted-foreground">选中的标签会以前台彩色图标显示在友链名称后，点击友链页标签图例可按标签筛选。</p>
             </div>
             <div>
               <Label className="mb-1.5 block">{t('admin.links.logo', '头像 / Logo')}</Label>

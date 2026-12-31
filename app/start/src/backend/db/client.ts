@@ -220,6 +220,9 @@ async function runCoreMigrations(sql: TransactionSql, fresh: boolean) {
   // 抓取覆盖它就把人工设置弄丢了。
   await sql.unsafe(`alter table ${table('links')} add column if not exists icon_url varchar(500) default ''`);
   await sql.unsafe(`alter table ${table('links')} add column if not exists icon_fetched_at bigint default 0`);
+  // 友链彩色标签（参照「碎言」的 ♀女性 / <>技术 / ☕生活 / 🧠思想 / 👍推荐），
+  // 逗号分隔预设键或自定义标签名，后台多选维护、前台渲染彩色图标。
+  await sql.unsafe(`alter table ${table('links')} add column if not exists tags varchar(200) not null default ''`);
   await sql.unsafe(`create unique index if not exists idx_posts_sync_provenance on ${table('posts')} (source_site_uuid, source_type, source_id) where source_site_uuid != ''`);
   await sql.unsafe(`create unique index if not exists idx_comments_sync_provenance on ${table('comments')} (source_site_uuid, source_type, source_id) where source_site_uuid != ''`);
   await sql.unsafe(`create unique index if not exists idx_metas_sync_provenance on ${table('metas')} (source_site_uuid, source_type, source_id) where source_site_uuid != ''`);

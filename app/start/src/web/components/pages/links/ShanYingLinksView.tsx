@@ -3,6 +3,8 @@
 import api from '@/lib/api';
 import { siteFaviconUrl } from '@/lib/site-favicon';
 import { safeHttpUrl, safeImageUrl } from '@shared/safe-url';
+import { parseLinkTags } from '@shared/link-tags';
+import { LinkTagIcons, LinkTagLegend } from './LinkTagBadge';
 import { applyImageFallback } from '@/lib/image-fallback';
 import { useThemeContext } from '@/lib/theme-context';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -20,6 +22,7 @@ interface FriendLink {
   icon_url?: string;
   group_name?: string;
   rss_url?: string;
+  tags?: string;
 }
 
 interface LinkGroup {
@@ -89,6 +92,7 @@ export default function ShanYingLinksView({
   const [loading, setLoading] = useState(!hasInitialData);
   const [showApply, setShowApply] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+  const [activeTag, setActiveTag] = useState('');
   const [currentOrigin, setCurrentOrigin] = useState('');
   const [applying, setApplying] = useState(false);
   const [form, setForm] = useState({ name: '', url: '', description: '', logo: '', avatar: '', rss_url: '', email: '' });
@@ -156,6 +160,7 @@ export default function ShanYingLinksView({
     const order = groups.map((group) => group.key);
     const buckets = new Map<string, FriendLink[]>();
     links.forEach((link) => {
+      if (activeTag && !parseLinkTags(link.tags).includes(activeTag)) return;
       const key = normalizeGroupKey(link.group_name);
       if (!buckets.has(key)) buckets.set(key, []);
       buckets.get(key)!.push(link);
@@ -171,7 +176,7 @@ export default function ShanYingLinksView({
         items,
       }];
     });
-  }, [groups, links]);
+  }, [groups, links, activeTag]);
 
   const handleApply = async () => {
     if (!form.name.trim()) return toast.error('请输入站点名称');
@@ -222,10 +227,16 @@ export default function ShanYingLinksView({
 
       <p className="sy-links-intro">在独立的角落，遇见同样认真记录生活的人。</p>
 
+      <LinkTagLegend
+        linkTags={links.map((link) => link.tags)}
+        active={activeTag}
+        onToggle={(key) => setActiveTag((current) => (current === key ? '' : key))}
+      />
+
       {loading ? (
         <p className="sy-links-empty">加载中…</p>
       ) : sections.length === 0 ? (
-        <p className="sy-links-empty">暂无友链</p>
+        <p className="sy-links-empty">{activeTag ? '该标签下暂无友链' : '暂无友链'}</p>
       ) : sections.map((section) => (
         <section className="sy-links-group" key={section.key}>
           <header>
@@ -259,6 +270,7 @@ export default function ShanYingLinksView({
                     ) : null}
                   </span>
                   <strong>{link.name}</strong>
+                  <LinkTagIcons tags={link.tags} />
                   {link.rss_url && <i className="sy-link-status" aria-label="已订阅 RSS" />}
                 </>
               );
