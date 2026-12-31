@@ -64,9 +64,8 @@ const deps: WechatBotDeps = {
     return { id: parentId + 100, notified: true };
   },
   storeUploadedBytes: async (_bytes: Buffer, ext: string, _mime: string, folder: string) => {
-    // 返回站内媒体地址，与真实 storeUploadedBytes 一致，发布说说时会直接复用而不重复下载
-    const origin = (options.get('site_url') || 'http://localhost:9260').replace(/\/+$/, '');
-    const url = `${origin}/uploads/${folder}/pic.${ext}`;
+    // 与真实 local driver 一致，返回 /uploads/... 相对路径，发布说说时应直接复用
+    const url = `/uploads/${folder}/pic.${ext}`;
     storedImages.push({ url, folder });
     return { relativePath: `${folder}/pic.${ext}`, url, driver: 'local' };
   },
@@ -442,7 +441,6 @@ describe('发说说（含带图）', () => {
   });
 
   test('分步发布带图说说：文字 + 两张图片 + 发布', async () => {
-    options.set('site_url', 'https://ficor.net');
     await send('发说说');
     expect(lastReply()).toContain('开始写说说');
     await send('周末去了海边');
@@ -473,6 +471,17 @@ describe('发说说（含带图）', () => {
     try { await bot.publishMoment({ content: '   ', images: [] }); } catch (error) { caught = error; }
     expect(caught).toBeInstanceOf(WechatServiceError);
     expect(caught.status).toBe(400);
+  });
+
+  test('直接发布接口复用站内相对路径图片，不触发重复下载', async () => {
+    const result = await bot.publishMoment({
+      content: '直接调用接口发图',
+      images: ['/uploads/moments/2026/12/a.jpg', '/uploads/moments/2026/12/b.jpg'],
+    });
+    expect(result.images).toEqual(['/uploads/moments/2026/12/a.jpg', '/uploads/moments/2026/12/b.jpg']);
+    expect(storedImages.length).toBe(0);
+    expect(createdMoments.length).toBe(1);
+    expect(createdMoments[0].params[1]).toEqual(result.images);
   });
 });
 

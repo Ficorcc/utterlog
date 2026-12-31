@@ -349,7 +349,8 @@ export function createWechatBot(deps: WechatBotDeps) {
     const siteOrigin = String(await deps.optionValue('site_url', config.appUrl)).trim().replace(/\/+$/, '');
     const images: string[] = [];
     for (const url of candidates) {
-      if (siteOrigin && url.startsWith(`${siteOrigin}/`)) {
+      // 本地媒体库存的是 /uploads/... 相对路径；对象存储或外部站点返回绝对地址。
+      if (url.startsWith('/') || (siteOrigin && url.startsWith(`${siteOrigin}/`))) {
         images.push(url);
         continue;
       }
