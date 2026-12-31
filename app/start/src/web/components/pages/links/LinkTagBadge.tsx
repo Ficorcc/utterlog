@@ -2,7 +2,17 @@
 
 import { linkTagColor, linkTagDef, linkTagDefs, LINK_TAG_DEFS, type LinkTagDef } from '@shared/link-tags';
 
-/** 单个彩色图标：预设标签用 FontAwesome（与参考图一致），自定义标签用 ✦。 */
+const SVG_BASE = {
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 2,
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
+  'aria-hidden': true as const,
+};
+
+/** 单个彩色图标：内联 SVG，不依赖站内裁剪过的 FontAwesome 字形集。 */
 export function LinkTagIcon({ tag, className = '' }: { tag: LinkTagDef; className?: string }) {
   const style = {
     color: linkTagColor(tag),
@@ -11,20 +21,48 @@ export function LinkTagIcon({ tag, className = '' }: { tag: LinkTagDef; classNam
     fontSize: 14,
     lineHeight: 1,
   };
-  const common = {
-    className: `sy-link-tag-icon ${className}`.trim(),
-    style,
-    'aria-hidden': true as const,
-  };
-  if (tag.faIcon) return <i {...common} className={`${common.className} ${tag.faIcon}`} />;
+  const cls = `sy-link-tag-icon sy-link-tag-${tag.key} ${className}`.trim();
+  if (tag.key === 'female') {
+    return (
+      <svg {...SVG_BASE} className={cls} style={style} width="15" height="15">
+        <circle cx="12" cy="9" r="5.5" />
+        <path d="M12 14.5V22M9 19h6" />
+      </svg>
+    );
+  }
   if (tag.key === 'tech') {
     return (
-      <span {...common} className={`${common.className} sy-link-tag-code`} style={{ ...style, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 15, fontWeight: 700, letterSpacing: '0.5px' }}>
+      <span className={`${cls} sy-link-tag-code`} style={{ ...style, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 15, fontWeight: 700, letterSpacing: '0.5px' }} aria-hidden="true">
         &lt;&gt;
       </span>
     );
   }
-  return <span {...common}>{tag.symbol}</span>;
+  if (tag.key === 'life') {
+    return (
+      <svg {...SVG_BASE} className={cls} style={style} width="15" height="15">
+        <path d="M4 4h13v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6V4Z" />
+        <path d="M17 6h2a3 3 0 0 1 0 6h-2" />
+        <path d="M3 22h16" />
+      </svg>
+    );
+  }
+  if (tag.key === 'thought') {
+    return (
+      <svg {...SVG_BASE} className={cls} style={style} width="16" height="16" strokeWidth={1.7}>
+        <path d="M12 5a3 3 0 1 0-5.997.125A4 4 0 0 0 3.477 10.9a4 4 0 0 0 .556 6.587A4 4 0 1 0 11.98 22.7" />
+        <path d="M12 5a3 3 0 1 1 5.997.125A4 4 0 0 1 20.523 10.9a4 4 0 0 1-.556 6.587A4 4 0 1 1 12.02 22.7" />
+        <path d="M12 5v17.7M9 7.5c1.2 0 1.8.7 1.8 1.8s-1.2 1.8-2.4 1.8-1.8.7-1.8 1.8M15 7.5c-1.2 0-1.8.7-1.8 1.8s1.2 1.8 2.4 1.8 1.8.7 1.8 1.8" />
+      </svg>
+    );
+  }
+  if (tag.key === 'recommend') {
+    return (
+      <svg viewBox="0 0 24 24" fill="currentColor" className={cls} style={style} width="15" height="15" aria-hidden="true">
+        <path d="M2 20h4V9H2v11Zm20-9.5c0-1.1-.9-2-2-2h-5.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2Z" />
+      </svg>
+    );
+  }
+  return <span className={cls} style={style} aria-hidden="true">{tag.symbol}</span>;
 }
 
 /** 友链条目名称后面的彩色符号串（与参考图卡片一致，只出图标不出文字）。 */

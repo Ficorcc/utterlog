@@ -7,6 +7,9 @@
  * 前后台共用这一份定义：后台勾选的标签键与前台渲染的图标/颜色必须一致，
  * 否则后台选了「推荐」、前台却显示成别的符号。
  *
+ * 图标由前台/后台各自用内联 SVG 或 lucide 渲染，不依赖 FontAwesome 子集
+ * （站内 FA 是按已用字形裁剪过的，新增图标类会显示成空白）。
+ *
  * 存库形态：ul_links.tags 为逗号分隔的标签键/自定义标签名字符串，
  * 例如 `tech,life,thought,推荐`。预设标签用英文 key，自定义标签直接存标签名。
  */
@@ -14,9 +17,7 @@
 export interface LinkTagDef {
   key: string;
   label: string;
-  /** 前台 FontAwesome 图标类（无则渲染 symbol 文本） */
-  faIcon?: string;
-  /** 后台 / 无图标字体时的文本符号 */
+  /** 后台 / 无 SVG 时的文本符号 */
   symbol: string;
   /** 前台 CSS 变量名（山映浅色/深色各一套值） */
   cssVar?: string;
@@ -25,11 +26,11 @@ export interface LinkTagDef {
 }
 
 export const LINK_TAG_DEFS: readonly LinkTagDef[] = [
-  { key: 'female', label: '女性', faIcon: 'fa-solid fa-venus', symbol: '♀', cssVar: '--sy-tag-female', color: '#d84c8a' },
+  { key: 'female', label: '女性', symbol: '♀', cssVar: '--sy-tag-female', color: '#d84c8a' },
   { key: 'tech', label: '技术', symbol: '<>', cssVar: '--sy-tag-tech', color: '#2d8cf0' },
-  { key: 'life', label: '生活', faIcon: 'fa-solid fa-mug-saucer', symbol: '☕', cssVar: '--sy-tag-life', color: '#1aa562' },
-  { key: 'thought', label: '思想', faIcon: 'fa-solid fa-brain', symbol: '🧠', cssVar: '--sy-tag-thought', color: '#8b5cf6' },
-  { key: 'recommend', label: '推荐', faIcon: 'fa-solid fa-thumbs-up', symbol: '👍', cssVar: '--sy-tag-recommend', color: '#e59400' },
+  { key: 'life', label: '生活', symbol: '☕', cssVar: '--sy-tag-life', color: '#1aa562' },
+  { key: 'thought', label: '思想', symbol: '🧠', cssVar: '--sy-tag-thought', color: '#8b5cf6' },
+  { key: 'recommend', label: '推荐', symbol: '👍', cssVar: '--sy-tag-recommend', color: '#e59400' },
 ];
 
 const PRESET_MAP = new Map(LINK_TAG_DEFS.map((def) => [def.key, def]));

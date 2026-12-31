@@ -14,7 +14,7 @@ describe('友链彩色标签', () => {
       ['thought', '思想', '🧠'],
       ['recommend', '推荐', '👍'],
     ]);
-    expect(LINK_TAG_DEFS.every((tag) => tag.faIcon || tag.key === 'tech')).toBe(true);
+    expect(LINK_TAG_DEFS.every((tag) => !!tag.symbol && !!tag.color)).toBe(true);
     expect(LINK_TAG_DEFS.every((tag) => tag.cssVar && linkTagColor(tag).startsWith('var('))).toBe(true);
   });
 
@@ -62,10 +62,11 @@ describe('友链彩色标签', () => {
     expect(html).toContain('推荐');
     expect(html).toContain('摄影');
     expect(html).toContain('sy-links-tag-legend');
-    expect(html).toContain('fa-solid fa-venus');
-    expect(html).toContain('fa-solid fa-mug-saucer');
-    expect(html).toContain('fa-solid fa-brain');
-    expect(html).toContain('fa-solid fa-thumbs-up');
+    expect(html).toContain('sy-link-tag-female');
+    expect(html).toContain('sy-link-tag-life');
+    expect(html).toContain('sy-link-tag-thought');
+    expect(html).toContain('sy-link-tag-recommend');
+    expect(html).toContain('<svg');
     expect(html).toContain('sy-link-tag-code');
     expect(html).toContain('&lt;&gt;');
     expect(html).toContain('sy-link-tag-icons');
