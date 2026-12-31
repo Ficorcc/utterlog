@@ -24,6 +24,7 @@ import { avatarCandidates, siteAvatarUrl } from './services/avatar';
 import { bumpPostViewOnRead, type ReadVisitor } from './services/tracking';
 import { naiveWallClockString } from './wall-clock';
 import { defaultWeatherLocation, fetchVisitorWeather, visitorWeatherLocation, type VisitorWeatherResponse } from './weather';
+import { normalizeHttpUrl } from '@shared/safe-url';
 
 type MetaType = 'category' | 'tag';
 type PublicContentTable = 'albums' | 'books' | 'games' | 'goods' | 'links' | 'movies' | 'music' | 'playlists';
@@ -1493,7 +1494,7 @@ export async function listComments(params: {
       geo: hideGeo ? null : commentGeoFromRow(row.geo),
       author: row.author_name,
       email: row.author_email,
-      url: row.author_url,
+      url: normalizeHttpUrl(row.author_url),
       ip: row.author_ip,
       friend: matchFriendBadge(String(row.author_url || ''), friendIndex),
       // 只下发「系统 · 浏览器」两个短名，UA 全串不出站。

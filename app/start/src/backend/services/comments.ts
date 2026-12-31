@@ -7,6 +7,7 @@ import { sendConfiguredEmail } from '../email';
 import { commentReplyUnsubscribeUrl, isCommentReplyOptedOut } from '../email/comment-reply-unsubscribe';
 import { commentReplyEmail, emailSite } from '../email/templates';
 import { emailFingerprint, redactEmails } from '../log-redact';
+import { normalizeHttpUrl } from '@shared/safe-url';
 
 export type AdminCommentAction = 'approve' | 'delete' | 'spam' | 'trash';
 
@@ -27,7 +28,8 @@ function normalizePatch(input: Record<string, unknown>) {
     patch.author_email = input.author_email ?? input.email;
   }
   if (input.author_url !== undefined || input.url !== undefined) {
-    patch.author_url = input.author_url ?? input.url;
+    // 后台编辑也一样：只写域名的补上 https://，免得再存出没协议头的网址。
+    patch.author_url = normalizeHttpUrl(input.author_url ?? input.url);
   }
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(patch)) {

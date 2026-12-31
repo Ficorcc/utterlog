@@ -63,6 +63,29 @@ export function isSafeHttpUrl(value: unknown): boolean {
 }
 
 /**
+ * 访客填的网址归一化：没有协议头的补上 `https://`。
+ *
+ * 评论 / 留言的「网站」一栏，访客往往只写 `imjiayin.com` —— 以前原样存进库，
+ * 渲染成 `<a href>` 时浏览器按相对地址解析：后台在 /admin/ 下，链接就变成
+ * `https://ficor.net/admin/imjiayin.com`；前台走 /go 的 `new URL()` 也解析
+ * 不了（「缺少有效的跳转地址」）。所以在入库前先补上协议头，渲染期再用它兜底。
+ *
+ * 只收 http/https：`javascript:` / `data:` 这类带协议的照样拒（返回空串），
+ * 站内相对路径（以 / 开头）也不是「评论者的网站」，同样不收。
+ * `example.com:8080` 这种 host:port 不是协议头，按域名补 https。
+ */
+export function normalizeHttpUrl(value: unknown): string {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  if (CONTROL_CHARS.test(raw)) return '';
+  if (/^https?:\/\//i.test(raw)) return safeHttpUrl(raw) ? raw : '';
+  if (raw.startsWith('/')) return '';
+  if (/^[a-zA-Z][a-zA-Z\d+.-]*:/.test(raw) && !/^[^/:]+:\d+(\/|$)/.test(raw)) return '';
+  const candidate = `https://${raw}`;
+  return safeHttpUrl(candidate) ? candidate : '';
+}
+
+/**
  * 图片地址判定：在 safeHttpUrl 的基础上，额外允许**站内根路径**。
  *
  * 为什么单独一个：友链头像有三个来源 —— 手填的 logo、 Gravatar、以及服务端

@@ -15,6 +15,7 @@ import { createNotification } from './notifications';
 import { PublicWriteError, issueCommentOwnerCookie } from './public-write';
 import { sameVisitor } from './visitor-identity';
 import { verifyCommentCaptcha } from './comment-captcha';
+import { normalizeHttpUrl } from '@shared/safe-url';
 
 /**
  * 「老访客自动放行」：这个邮箱以前有已通过的评论，而且这次的来路对得上。
@@ -207,7 +208,10 @@ export async function createPublicComment(input: unknown, request: PublicComment
   // 同浏览器识别；二是老访客免审的签名比对（见 returningVisitorApproved）——
   // 比的是签名，不是明文。
   const visitorId = String(body.visitor_id || '');
-  const authorUrl = String(body.author_url || body.url || '').trim();
+  // 访客只写域名（imjiayin.com）时补上 https:// —— 否则存进库的是没协议头的
+  // 字符串，后台渲染 <a href> 时被浏览器当成相对地址（/admin/imjiayin.com），
+  // 前台的 /go 跳转也解析不了。带 javascript: 这类协议的照旧拒掉。
+  const authorUrl = normalizeHttpUrl(body.author_url || body.url || '');
   if ((await optionValue('comment_require_email', 'true')) !== 'false' && !authorEmail) {
     throw new PublicWriteError(400, 'BAD_REQUEST', '请填写邮箱');
   }

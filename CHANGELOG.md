@@ -241,6 +241,8 @@
 
 ### 修复
 
+- **评论者网址没写协议头时，链接会跳到 /admin/… 之下**：访客在「网站」一栏只填 `imjiayin.com` 这种不带协议的域名，以前原样入库 —— 后台评论列表把它直接当 `<a href>`，浏览器按相对地址解析成 `https://ficor.net/admin/imjiayin.com`；前台走 `/go?url=…` 也 `new URL()` 失败（「缺少有效的跳转地址」）。生产库全量扫描 2,592 条带网址的评论，18 条是这种没协议头的（JiaYin / 莫良 2 条新评论，加上 初然忆 6、倦意 5、Jacky 2 等老评论），已统一补上 `https://`。修复分三层：共享的 `normalizeHttpUrl()`（`app/shared/safe-url.ts`，缺协议补 `https://`，只收 http/https，`javascript:` 等照旧拒）—— 公开评论提交时归一化、后台编辑时归一化、评论列表下发时兜底；`/go` 跳转页同样先归一化再解析；后台评论列表的 `AuthorLink` 用归一化后的地址渲染（不合法就不给链接）。新增测试：`app/start/test/safe-url.test.ts`（归一化 4 例）与 `app/start/test/go-redirect-target.test.ts`（3 例）。
+
 - **部署链路：改了 `src/` 却没重建 `dist/` ＝ 改动根本没上线，现在会被直接拦下**：服务器上跑的是 `bun run app/start/src/backend/index.ts`，但那个文件只是**入口壳** —— 它 import 的是 `app/start/dist/server/server.js`（见 `src/backend/paths.ts` 的 `startServerEntry`）。TanStack Start 的路由 loader、`src/server/public-pages.ts`、`src/backend/services/*` 全都打进了这份 bundle，**真正处理 HTTP 的是编译产物，不是 `src/` 下的源码**。所以只要部署时带了 `--no-build`（只同步源码、复用已有 dist），源码里的改动就一行都不会生效。这个坑最难查的地方在于它**从服务器上看不出来**：磁盘上的源码是新的、进程是新的、配置是新的、单独在服务器上跑那段逻辑也正常 —— 唯一旧的是那份没人会去看的编译产物，排查时所有直觉检查都会给出「代码没问题」的结论。2026-12-14 就这么把「朋友圈动态摘要剥 HTML」漏在门外（源码里明明有 `stripHtml`，线上输出仍然带 `<p>`）。现在给 dist 加了构建戳：每次完整构建后把参与打包的源码指纹写进 `app/start/dist/.build-stamp`，`--no-build` 时重算指纹，对不上就**直接报错中止**，不再让旧 bundle 蒙混上线；`AGENT.md` §11 也补了「dist 就是线上的运行时」这一节。
 
 - **朋友圈动态摘要不再把 HTML 源码当正文给访客看**：RSS 的 `description` 基本都是一段 HTML（`<p>…</p>` 之类），而朋友圈卡片是**按纯文本渲染**的 —— 以前 React 把标签转义成字面量，访客看到的就是一串「`<p>最近一个半月…</p>`」的源码。现在先剥掉标签、还原常见 HTML 实体（`&amp;` `&lt;` `&nbsp;` 等），再截断到 80 字；顺带把空白压成单空格（转义后的尖括号一个就要 6 个字节，剥掉既好看也省载荷）。实测线上 `/friends` 的 **234 条动态描述里 0 条含 HTML 标签**（改前 43 处 `<p>`）。

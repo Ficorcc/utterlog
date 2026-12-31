@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { isSafeHttpUrl, safeHttpUrl, safeImageUrl } from '../../shared/safe-url';
+import { isSafeHttpUrl, normalizeHttpUrl, safeHttpUrl, safeImageUrl } from '../../shared/safe-url';
 
 /**
  * 链接协议白名单。
@@ -69,5 +69,44 @@ describe('链接协议白名单', () => {
   test('图片地址同样拒绝危险协议', () => {
     expect(safeImageUrl('javascript:alert(1)')).toBe('');
     expect(safeImageUrl('data:image/svg+xml,<svg onload=alert(1)>')).toBe('');
+  });
+});
+
+/**
+ * 访客填的网址（评论 / 留言的「网站」一栏）归一化。
+ *
+ * 线上真实出过的事：访客只写 imjiayin.com，库里就存 imjiayin.com，
+ * 后台评论列表把它当 href 渲染成相对地址 → https://ficor.net/admin/imjiayin.com；
+ * 前台走 /go?url=imjiayin.com 也解析不了。
+ */
+describe('访客网址归一化', () => {
+  test('没有协议头的域名补上 https://', () => {
+    expect(normalizeHttpUrl('imjiayin.com')).toBe('https://imjiayin.com');
+    expect(normalizeHttpUrl('www.jiemin.com')).toBe('https://www.jiemin.com');
+    expect(normalizeHttpUrl('  example.com/path?x=1  ')).toBe('https://example.com/path?x=1');
+    expect(normalizeHttpUrl('example.com:8080/x')).toBe('https://example.com:8080/x');
+  });
+
+  test('已经带 http(s):// 的原样保留（不替它改写成别的形式）', () => {
+    expect(normalizeHttpUrl('https://example.com')).toBe('https://example.com');
+    expect(normalizeHttpUrl('http://example.com/a?b=1#c')).toBe('http://example.com/a?b=1#c');
+    expect(normalizeHttpUrl('HTTPS://Example.com/')).toBe('HTTPS://Example.com/');
+  });
+
+  test('有其它协议头的一律拒绝，不替它补 https 变成可点链接', () => {
+    expect(normalizeHttpUrl('javascript:alert(1)')).toBe('');
+    expect(normalizeHttpUrl('data:text/html,<script>alert(1)</script>')).toBe('');
+    expect(normalizeHttpUrl('ftp://example.com')).toBe('');
+    expect(normalizeHttpUrl('mailto:me@example.com')).toBe('');
+  });
+
+  test('站内相对路径不算「评论者的网站」；空值与乱填的返回空串', () => {
+    expect(normalizeHttpUrl('/admin/imjiayin.com')).toBe('');
+    expect(normalizeHttpUrl('//evil.example.com')).toBe('');
+    expect(normalizeHttpUrl('')).toBe('');
+    expect(normalizeHttpUrl(null)).toBe('');
+    expect(normalizeHttpUrl(undefined)).toBe('');
+    expect(normalizeHttpUrl('has space.com')).toBe('');
+    expect(normalizeHttpUrl('https://user:pass@example.com')).toBe('');
   });
 });

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createFileRoute, useNavigate, useMatch } from '@tanstack/react-router';
 import { StartThemeShell } from '../components/StartThemeShell';
 import type { ThemeContextData } from '@/lib/theme-context';
+import { normalizeHttpUrl } from '@shared/safe-url';
 
 export const Route = createFileRoute('/go')({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -13,10 +14,17 @@ export const Route = createFileRoute('/go')({
 /** 自动跳转前的等待秒数 */
 const COUNTDOWN_TOTAL = 8;
 
-function parseTarget(raw: string) {
+/**
+ * 解析 /go 的跳转目标。访客填的网址可能没写协议头（imjiayin.com），
+ * 老数据里也有这样存的 —— 先按 normalizeHttpUrl 补上 https:// 再解析。
+ * 导出是为了便于单测（test/go-redirect-target.test.ts）。
+ */
+export function parseTarget(raw: string) {
   if (!raw) return null;
+  const normalized = normalizeHttpUrl(raw);
+  if (!normalized) return null;
   try {
-    const parsed = new URL(raw);
+    const parsed = new URL(normalized);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed : null;
   } catch {
     return null;

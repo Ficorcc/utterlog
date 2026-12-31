@@ -18,6 +18,7 @@ import CommentAvatar from '@/components/CommentAvatar';
 import { useI18n } from '@/lib/i18n';
 import { postUrlOf } from '@/lib/site';
 import { usePageBadge } from '@/layouts/DashboardLayout';
+import { normalizeHttpUrl } from '../../../shared/safe-url';
 
 // 上游 v3.0.0 把这里的 defaultAvatar 从 s=64 提到 s=256；本站早已把
 // <img> 换成 <CommentAvatar>（走后端给的候选链，全挂了退昵称首字占位），
@@ -86,9 +87,15 @@ function MshotCard({ url, children }: { url: string; children: React.ReactNode }
 }
 
 function AuthorLink({ name, url }: { name: string; url: string }) {
+  // 库里（历史数据）可能存着没协议头的域名（imjiayin.com）—— 直接当 href，
+  // 浏览器会按相对地址解析成 /admin/imjiayin.com。这里补上 https:// 兜一层。
+  const href = normalizeHttpUrl(url);
+  if (!href) {
+    return <span className="text-xs-plus font-semibold">{name}</span>;
+  }
   return (
-    <MshotCard url={url}>
-      <a href={url} target="_blank" rel="noopener noreferrer" className="text-xs-plus font-semibold text-primary no-underline">
+    <MshotCard url={href}>
+      <a href={href} target="_blank" rel="noopener noreferrer" className="text-xs-plus font-semibold text-primary no-underline">
         {name}
       </a>
     </MshotCard>
