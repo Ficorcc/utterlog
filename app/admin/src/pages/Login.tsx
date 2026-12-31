@@ -65,14 +65,14 @@ export default function Login() {
     setSubmitting(true);
     try {
       await login(email.trim(), password);
-      const { pending2FA, accessToken } = useAuthStore.getState();
+      const { pending2FA, isAuthenticated } = useAuthStore.getState();
       if (pending2FA) {
         setNeedTotp(true);
         setSubmitting(false);
         toast(t('admin.login.toast.enterTotp', '请输入动态验证码'), { icon: 'i' });
         return;
       }
-      if (!accessToken) {
+      if (!isAuthenticated) {
         toast.error(t('admin.login.toast.abnormal', '登录异常，请重试'));
         setSubmitting(false);
         return;

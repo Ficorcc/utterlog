@@ -7,24 +7,20 @@ const api: AxiosInstance = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
+  withCredentials: true,
   timeout: 30000,
 });
 
-let refreshRequest: Promise<string> | null = null;
+let refreshRequest: Promise<void> | null = null;
 
 function refreshAccessToken() {
   if (refreshRequest) return refreshRequest;
 
   refreshRequest = (async () => {
-    const refreshToken = useAuthStore.getState().refreshToken;
-    if (!refreshToken) throw new Error('No refresh token');
-
-    const response = await axios.post('/api/v1/auth/refresh', {
-      refresh_token: refreshToken,
-    });
-    const { access_token, refresh_token } = response.data.data;
-    useAuthStore.getState().setTokens(access_token, refresh_token);
-    return access_token as string;
+    // refresh token 在 HttpOnly Cookie 里，浏览器自动带上；服务端刷新后
+    // 重新写入 Cookie，前端不接触也不保存任何令牌。
+    const response = await axios.post('/api/v1/auth/refresh', {}, { withCredentials: true });
+    if (!response.data?.success) throw new Error('Refresh failed');
   })().finally(() => {
     refreshRequest = null;
   });
@@ -32,15 +28,9 @@ function refreshAccessToken() {
   return refreshRequest;
 }
 
-// Request interceptor
+// Request interceptor: Cookie 会话，不再往请求头里塞 Bearer token。
 api.interceptors.request.use(
-  (config) => {
-    const token = useAuthStore.getState().accessToken;
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
-  },
+  (config) => config,
   (error) => Promise.reject(error)
 );
 
@@ -64,8 +54,7 @@ api.interceptors.response.use(
       originalRequest._retry = true;
 
       try {
-        const accessToken = await refreshAccessToken();
-        originalRequest.headers.Authorization = `Bearer ${accessToken}`;
+        await refreshAccessToken();
         return api(originalRequest);
       } catch {
         useAuthStore.getState().clearSession();
@@ -144,10 +133,8 @@ export const authApi = {
   // （登出是先清本地、再发请求）。拦截器读不到令牌 → 请求不带 Authorization
   // → 服务端收不到、不会把令牌版本 +1 → 「登出」只是个界面动作。
   // 把令牌直接挂到这次请求上，服务端才真的收得到。
-  logout: (accessToken?: string | null) =>
-    api.post('/auth/logout', {}, {
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-    }),
+  logout: (_accessToken?: string | null) =>
+    api.post('/auth/logout', {}),
   refresh: () => api.post('/auth/refresh'),
   me: () => api.get('/auth/me'),
   validate2FA: (tempToken: string, code: string) =>

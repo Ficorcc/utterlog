@@ -11,6 +11,7 @@ import remarkGfm from 'remark-gfm';
 import { rehypePrism } from '@/lib/prism';
 import { useScrollReveal } from '@/lib/use-scroll-reveal';
 import rehypeRaw from 'rehype-raw';
+import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import rehypeSlug from 'rehype-slug';
 import 'prismjs/themes/prism-tomorrow.css';
 import { siteFaviconUrl } from '@/lib/site-favicon';
@@ -34,9 +35,50 @@ interface PostContentProps {
  * react-markdown 会把它当成「插件配置变了」而整篇重新解析。
  */
 const REMARK_PLUGINS = [remarkGfm];
-const REHYPE_PLUGINS = [
+
+/**
+ * 正文 HTML 净化白名单（2026-12-31）。
+ *
+ * 文章正文允许 Markdown 里混写 HTML，rehypeRaw 会把它解析成真实节点；
+ * 之前没有 sanitize，正文一旦来自不可信来源（同步/微信/导入）就是全站
+ * 存储型 XSS。这里在 rehypeRaw 之后立刻挂 rehypeSanitize，只保留文章
+ * 真正会用到的标签、属性和协议（script/style/on* 事件属性一律剥掉）。
+ * shortcode 占位符（data-* 属性 + div/img）在 schema 里显式放行。
+ */
+const SANITIZE_SCHEMA: any = {
+  ...defaultSchema,
+  tagNames: Array.from(new Set([
+    ...(defaultSchema.tagNames || []),
+    'div', 'span', 'figure', 'figcaption', 'picture', 'source', 'track',
+    'video', 'audio', 'iframe', 'mark', 'details', 'summary', 'del', 'ins',
+    'kbd', 'sup', 'sub',
+  ])),
+  attributes: {
+    ...(defaultSchema.attributes || {}),
+    '*': ['className', 'id', 'title', 'style', 'dir', 'lang', 'align', 'data*', ...((defaultSchema.attributes as any)?.['*'] || [])],
+    a: ['href', 'title', 'target', 'rel', 'name', 'className', 'data*'],
+    img: ['src', 'alt', 'title', 'width', 'height', 'loading', 'decoding', 'className', 'data*'],
+    div: ['className', 'data*'],
+    span: ['className', 'data*'],
+    iframe: ['src', 'width', 'height', 'allow', 'allowFullScreen', 'allowfullscreen', 'frameborder', 'title', 'loading', 'referrerPolicy'],
+    video: ['src', 'poster', 'controls', 'width', 'height', 'preload', 'playsInline', 'muted', 'loop'],
+    audio: ['src', 'controls', 'preload', 'loop'],
+    source: ['src', 'type', 'media'],
+    code: ['className'],
+    pre: ['className'],
+  },
+  protocols: {
+    ...(defaultSchema.protocols || {}),
+    href: ['http', 'https', 'mailto', 'tel'],
+    src: ['http', 'https'],
+    cite: ['http', 'https'],
+  },
+};
+
+const REHYPE_PLUGINS: any[] = [
   rehypeRaw,
-  [rehypePrism, { showLineNumbers: true, ignoreMissing: true }] as any,
+  [rehypeSanitize, SANITIZE_SCHEMA],
+  [rehypePrism, { showLineNumbers: true, ignoreMissing: true }],
   rehypeSlug,
 ];
 

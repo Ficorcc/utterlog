@@ -36,7 +36,10 @@ test('基础指令齐全：default-src / object-src / frame-ancestors / base-uri
 test('script-src 放行本站与实际用到的第三方脚本源', () => {
   const scriptSrc = directive(policy, 'script-src');
   expect(scriptSrc).toContain("'self'");
-  expect(scriptSrc).toContain('https://litezoom.dev');
+  // litezoom 已自托管到 /static/litezoom.min.js，不再放行外链第三方域名。
+  expect(scriptSrc).not.toContain('https://litezoom.dev');
+  expect(scriptSrc).not.toContain('https://www.googletagmanager.com');
+  expect(scriptSrc).not.toContain('https://unpkg.com');
   expect(scriptSrc).toContain('https://id.utterlog.com');
   expect(scriptSrc).toContain('https://api.jieqi.dev');
 });

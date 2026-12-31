@@ -1,6 +1,7 @@
 import { table } from '../config';
 import { one } from '../db/helpers';
 import { verifyAccessToken } from './jwt';
+import { ADMIN_ACCESS_COOKIE, cookieAuthOriginAllowed, readAdminCookie } from './admin-session-cookie';
 
 export type AuthSession = {
   userId: number;
@@ -15,8 +16,16 @@ export class AuthRequestError extends Error {
 
 export async function authenticateRequest(request: Request): Promise<AuthSession | null> {
   const header = request.headers.get('authorization') || '';
-  const token = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : '';
+  let token = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : '';
+  let fromCookie = false;
+  if (!token) {
+    token = readAdminCookie(request, ADMIN_ACCESS_COOKIE).trim();
+    fromCookie = Boolean(token);
+  }
   if (!token) return null;
+  if (fromCookie && !cookieAuthOriginAllowed(request)) {
+    throw new AuthRequestError(401, 'Token 无效或已过期');
+  }
 
   let userId: number;
   let tokenVersion: number;

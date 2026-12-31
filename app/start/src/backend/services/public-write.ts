@@ -125,6 +125,26 @@ export function readCommentOwnerCookie(request: Request, commentId: number): { o
   }
 }
 
+/**
+ * 读取请求里所有「评论归属凭证」Cookie（utterlog_comment_owner_<id>），
+ * 验签后返回 { 评论 id: visitor 哈希 }。私密评论遮罩用它判断是不是作者本人，
+ * 不再信任客户端 query 里自报的 visitor_id。
+ */
+export function readAllCommentOwnerHashes(request: Request): Record<number, string> {
+  const out: Record<number, string> = {};
+  const header = request.headers.get('cookie') || '';
+  for (const part of header.split(';')) {
+    const trimmed = part.trim();
+    const prefix = 'utterlog_comment_owner_';
+    if (!trimmed.startsWith(prefix)) continue;
+    const id = Number(trimmed.slice(prefix.length, trimmed.indexOf('=') >= 0 ? trimmed.indexOf('=') : undefined));
+    if (!Number.isInteger(id) || id <= 0) continue;
+    const owner = readCommentOwnerCookie(request, id);
+    if (owner?.ownerHash) out[id] = owner.ownerHash;
+  }
+  return out;
+}
+
 export type VisitorCommentEditOptions = {
   /** 服务端 Cookie 里的归属凭证哈希（已验签）。 */
   cookieOwnerHash?: string;

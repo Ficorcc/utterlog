@@ -305,20 +305,23 @@ describe('访客 IP 的 SSR 透传', () => {
   });
 });
 
-describe('登出请求显式带 Authorization 头', () => {
-  for (const target of ['app/admin/src/lib/api.ts', 'app/start/src/web/lib/api.ts']) {
-    test(target, () => {
-      const src = readFileSync(join(REPO_ROOT, target), 'utf8');
-      expect(src).toMatch(/logout:\s*\(accessToken\?:/);
-      expect(src).toContain('Authorization: `Bearer ${accessToken}`');
-    });
-  }
+describe('登出请求的凭据传递', () => {
+  test('前台仍显式带 Bearer 令牌登出（localStorage 会话）', () => {
+    const src = readFileSync(join(REPO_ROOT, 'app/start/src/web/lib/api.ts'), 'utf8');
+    expect(src).toMatch(/logout:\s*\(accessToken\?:/);
+    expect(src).toContain('Authorization: `Bearer ${accessToken}`');
+    const store = readFileSync(join(REPO_ROOT, 'app/start/src/web/lib/store.ts'), 'utf8');
+    expect(store).not.toMatch(/authApi\.logout\(\)/);
+  });
 
-  test('两端 store 的 logout 都不再无参调用 authApi.logout()', () => {
-    for (const target of ['app/admin/src/lib/store.ts', 'app/start/src/web/lib/store.ts']) {
-      const src = readFileSync(join(REPO_ROOT, target), 'utf8');
-      expect(src).not.toMatch(/authApi\.logout\(\)/);
-    }
+  test('后台登出走 HttpOnly Cookie 会话（不再从 localStorage 取令牌）', () => {
+    const src = readFileSync(join(REPO_ROOT, 'app/admin/src/lib/api.ts'), 'utf8');
+    expect(src).toMatch(/logout:\s*\(_accessToken\?:/);
+    expect(src).toContain('withCredentials: true');
+    expect(src).not.toContain('Authorization: `Bearer ${accessToken}`');
+    const store = readFileSync(join(REPO_ROOT, 'app/admin/src/lib/store.ts'), 'utf8');
+    expect(store).toContain('authApi.logout()');
+    expect(store).not.toContain('accessToken: access_token');
   });
 });
 

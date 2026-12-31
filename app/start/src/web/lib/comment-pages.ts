@@ -16,8 +16,8 @@ export async function loadApprovedComments<T>(postId: number, order: 'asc' | 'de
       per_page: COMMENT_FETCH_BATCH,
       order,
       page,
-      // 私密评论只有作者本人能看到正文，服务端靠这个 visitor_id 认人。
-      ...(visitorId ? { visitor_id: visitorId } : {}),
+      // 私密评论的作者身份由服务端签发的 HttpOnly 归属 Cookie 判断，
+      // 不再把客户端自报的 visitor_id 放进查询串。
     } });
     const batch = result.data || result.comments || [];
     if (!Array.isArray(batch)) throw new Error('Invalid comments response');

@@ -55,6 +55,8 @@ export const Route = createRootRoute({
     // 而图标字体 font-display:block 不能异步加载，内联是零闪烁的消除方式。
     styles: [{ children: FA_SUBSET_CSS }],
     // LiteZoom —— 正文图片灯箱（缩放 / 平移 / 缩略图条）。单文件零依赖 ~20KB。
+    // 2026-12-31 起自托管于 /static/litezoom.min.js（不再从 litezoom.dev 外链，
+    // 避免第三方脚本/DNS 被劫持时拿下同源 JS 执行权）；文件版本锁定在仓库内。
     // defer：不阻塞解析，且保证在 DOMContentLoaded 前执行完。绑定与 SPA 导航后
     // 的 refresh 见 web/lib/litezoom.ts。
     //
@@ -66,7 +68,7 @@ export const Route = createRootRoute({
     // match.scripts，由 <Scripts /> 渲染在 <body> 末尾。我一度以为这里用错了键、
     // 改成 `headScripts:` —— 那不是合法键，整段被静默丢弃，脚本从 HTML 里消失。
     scripts: [
-      { src: 'https://litezoom.dev/litezoom.min.js', defer: true },
+      { src: '/static/litezoom.min.js', defer: true },
       { children: ASYNC_FONT_SCRIPT },
     ],
   }),

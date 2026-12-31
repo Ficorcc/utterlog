@@ -14,17 +14,11 @@ interface User {
   bio?: string;
 }
 
-// 令牌只放在 localStorage 里，不再往 document.cookie 抄一份。
-//
-// 以前会写一个 utterlog_access_token 的 Cookie —— 没有 HttpOnly、没有 Secure，
-// 任何一段同源脚本都能读到。但服务端从头到尾没读过这个 Cookie（全仓库只有
-// 这两处写、没有一处读），所以它纯粹是多开了一条泄露路径：XSS 或者同域下的
-// 别的脚本，拿到 Cookie 就能直接读出令牌。去掉它不损失任何功能。
-//
-// 令牌本身在 localStorage 里仍然能被 XSS 读到 —— 彻底解决要换成 HttpOnly
-// 会话 Cookie，那会牵动整套鉴权（CSRF、跨标签页同步、前台与后台共站）。
-// 现在这一层由「服务端吊销」兜底：登出、改密码之后，令牌版本 +1，
-// 之前签发的令牌全部作废（见 backend/services/auth.ts 的 logoutSession）。
+// 后台会话令牌自 2026-12-31 起改为 HttpOnly + Secure + SameSite=Strict Cookie
+// （utterlog_admin_access / utterlog_admin_refresh），由服务端签发和清理：
+// localStorage 里只保留展示用的 user 与 isAuthenticated，不再存任何 token。
+// 这样同源的第三方脚本 / XSS 即使能跑也读不到 30 天有效的 refresh token；
+// 服务端 token_version 吊销机制继续生效（登出 / 改密码 +1）。
 
 interface AuthState {
   user: User | null;
@@ -42,7 +36,7 @@ interface AuthState {
   setAccessToken: (token: string) => void;
   setTokens: (accessToken: string, refreshToken: string) => void;
   setUser: (user: User | null) => void;
-  setAuth: (user: User, accessToken: string, refreshToken?: string) => void;
+  setAuth: (user: User, accessToken?: string, refreshToken?: string) => void;
   checkAuth: () => Promise<boolean>;
 }
 
@@ -68,11 +62,11 @@ export const useAuthStore = create<AuthState>()(
             return;
           }
 
-          const { user, access_token, refresh_token } = data;
+          const { user } = data;
           set({
             user,
-            accessToken: access_token,
-            refreshToken: refresh_token,
+            accessToken: null,
+            refreshToken: null,
             isAuthenticated: true,
             isLoading: false,
             pending2FA: null,
@@ -89,11 +83,11 @@ export const useAuthStore = create<AuthState>()(
         set({ isLoading: true });
         try {
           const response: any = await authApi.validate2FA(pending2FA, code);
-          const { user, access_token, refresh_token } = response.data;
+          const { user } = response.data;
           set({
             user,
-            accessToken: access_token,
-            refreshToken: refresh_token,
+            accessToken: null,
+            refreshToken: null,
             isAuthenticated: true,
             isLoading: false,
             pending2FA: null,
@@ -129,10 +123,9 @@ export const useAuthStore = create<AuthState>()(
         //
         // 服务端把令牌版本 +1 之后，这个账号之前签发的令牌（access 和 refresh
         // 都算，含别的设备上还没退的那几把）全部作废。
-        const token = get().accessToken;
-        // 登出请求失败意味着服务端没有把令牌版本 +1，本地清掉的只是界面状态，
-        // 那把令牌在有效期内仍然能用。必须告诉用户，不能装作已经登出。
-        authApi.logout(token).catch((error) => {
+        // Cookie 由浏览器自动携带；服务端把 token_version +1 后一并清 Cookie。
+        // 登出请求失败意味着服务端没有把令牌版本 +1，必须告诉用户。
+        authApi.logout().catch((error) => {
           toast.error('登出请求失败，服务端令牌可能仍然有效，请稍后重试');
           console.error('登出请求失败：', error);
         });
@@ -151,14 +144,11 @@ export const useAuthStore = create<AuthState>()(
         set({ user, isAuthenticated: !!user });
       },
 
-      setAuth: (user: User, accessToken: string, refreshToken?: string) => {
-        set({ user, accessToken, refreshToken: refreshToken ?? null, isAuthenticated: true });
+      setAuth: (user: User, _accessToken?: string, _refreshToken?: string) => {
+        set({ user, accessToken: null, refreshToken: null, isAuthenticated: true });
       },
 
       checkAuth: async () => {
-        const { accessToken } = get();
-        if (!accessToken) return false;
-
         try {
           const response: any = await authApi.me();
           set({ user: response.data, isAuthenticated: true });
@@ -177,15 +167,15 @@ export const useAuthStore = create<AuthState>()(
       },
     }),
     {
-      // 后台令牌单独一个键：原来前台站点与后台 SPA 共用 'auth-storage'，
-      // 于是公开站点上的任意脚本（自定义 head 代码、插件 hook、未净化 SVG）
-      // 只要 localStorage.getItem('auth-storage') 就能拿走后台的 refresh token
-      // （30 天有效）。后台是公开站点的一部分，这个键必须分开。
       name: 'utterlog-admin-auth',
+      // v2：旧版把 token 存在 localStorage，升级后只保留 user / isAuthenticated。
+      version: 2,
+      migrate: (persisted: any) => ({
+        user: persisted?.user ?? null,
+        isAuthenticated: !!persisted?.isAuthenticated,
+      }),
       partialize: (state) => ({
         user: state.user,
-        accessToken: state.accessToken,
-        refreshToken: state.refreshToken,
         isAuthenticated: state.isAuthenticated,
       }),
     }
@@ -196,20 +186,29 @@ export const useAuthStore = create<AuthState>()(
 // OTHER tabs when the current tab writes localStorage, so there's no loop.
 // The key is deliberately not shared with the public site any more.
 if (typeof window !== 'undefined') {
+  // 旧版本残留在 localStorage 里的 token 字段在页面加载时立刻抹掉。
+  try {
+    const raw = window.localStorage.getItem('utterlog-admin-auth');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.state && ('accessToken' in parsed.state || 'refreshToken' in parsed.state)) {
+        parsed.state = { user: parsed.state.user ?? null, isAuthenticated: !!parsed.state.isAuthenticated };
+        parsed.version = 2;
+        window.localStorage.setItem('utterlog-admin-auth', JSON.stringify(parsed));
+      }
+    }
+  } catch {}
+
   window.addEventListener('storage', (e) => {
     if (e.key !== 'utterlog-admin-auth') return;
     try {
       const parsed = e.newValue ? JSON.parse(e.newValue)?.state : null;
-      if (!parsed || !parsed.accessToken) {
-        useAuthStore.setState({ user: null, accessToken: null, refreshToken: null, isAuthenticated: false });
-      } else {
-        useAuthStore.setState({
-          user: parsed.user ?? null,
-          accessToken: parsed.accessToken ?? null,
-          refreshToken: parsed.refreshToken ?? null,
-          isAuthenticated: !!parsed.isAuthenticated,
-        });
-      }
+      useAuthStore.setState({
+        user: parsed?.user ?? null,
+        isAuthenticated: !!parsed?.isAuthenticated,
+        accessToken: null,
+        refreshToken: null,
+      });
     } catch {
       useAuthStore.setState({ user: null, accessToken: null, refreshToken: null, isAuthenticated: false });
     }

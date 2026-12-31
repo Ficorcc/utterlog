@@ -39,7 +39,7 @@ function cleanHostname(hostname: string) {
   return hostname.toLowerCase().replace(/^\[/, '').replace(/\]$/, '').replace(/\.$/, '');
 }
 
-function isPrivateAddress(value: string) {
+export function isPrivateAddress(value: string) {
   const ip = cleanHostname(value);
   if (isIP(ip) === 4) return isPrivateIpv4(ip);
   if (isIP(ip) === 6) return isPrivateIpv6(ip);

@@ -59,24 +59,20 @@ export function cspForPathname(basePolicy: string, pathname: string): string {
 
 /**
  * 站点真实用到的第三方脚本源（核对过代码与线上 HTML）：
- *   - litezoom.dev      灯箱库（`routes/__root.tsx` 的 head scripts）
  *   - id.utterlog.com   通行证脚本（`components/LazyScript.tsx`）
  *   - api.jieqi.dev     山影主题日历挂件（`themes/ShanYing/JieqiNotice.tsx`）
  *   - platform.twitter.com  X 帖子挂件（`components/blog/XPostEmbed.tsx`）
  *   - cdn.jsdelivr.net  hls.js（`components/blog/VideoPostBody.tsx`）
- *   - www.googletagmanager.com / unpkg.com
- *                       后台「代码注入」与访问统计插件的常见落点。
- *                       仓库里查不到确切引用（插件 hook 是后台可写的占位内容），
- *                       但这两家是通用做法，先开着，免得后台一注入就报错。
+ *   - 自建统计 stats.ficor.net（后台代码注入）
+ * 2026-12-31：litezoom 已自托管为 /static/litezoom.min.js（'self'），
+ * 并从白名单移除 litezoom.dev / googletagmanager / unpkg 三个未用或可自托管的源。
+ * 后台「代码注入」写到的其它第三方 origin 仍由 extractInjectedOrigins 自动并入。
  */
 const SCRIPT_HOSTS = [
-  'https://litezoom.dev',
   'https://id.utterlog.com',
   'https://api.jieqi.dev',
   'https://platform.twitter.com',
   'https://cdn.jsdelivr.net',
-  'https://www.googletagmanager.com',
-  'https://unpkg.com',
   // 自建统计（plost）：后台「代码注入」里挂的 script.js，beacon 走同域的
   // /api/send。曾经漏在这里 → 脚本被 CSP 拦下不执行，统计从上线那一刻起
   // 每分钟丢一段 PV，而页面看起来完全正常（只是统计不涨）。

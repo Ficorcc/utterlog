@@ -52,11 +52,11 @@ const { useAuthStore: useAdminAuthStore } = await import('../../admin/src/lib/st
 const { useAuthStore: useWebAuthStore } = await import('../src/web/lib/store');
 
 describe('登出：令牌必须真的送到服务端', () => {
-  test('后台登出把当前令牌交给了登出请求', () => {
+  test('后台登出通过 HttpOnly Cookie 调用登出接口（不再从 localStorage 取令牌）', () => {
     adminLogoutCalls.length = 0;
-    useAdminAuthStore.setState({ accessToken: 'admin-token-abc', refreshToken: 'r', isAuthenticated: true });
+    useAdminAuthStore.setState({ accessToken: null, refreshToken: null, isAuthenticated: true });
     useAdminAuthStore.getState().logout();
-    expect(adminLogoutCalls).toEqual(['admin-token-abc']);
+    expect(adminLogoutCalls).toEqual([undefined]);
   });
 
   test('前台登出把当前令牌交给了登出请求', () => {

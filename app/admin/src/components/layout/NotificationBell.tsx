@@ -42,7 +42,7 @@ export default function NotificationBell() {
   }, []);
 
   const fetchUnread = async () => {
-    if (!useAuthStore.getState().accessToken) return;
+    if (!useAuthStore.getState().isAuthenticated) return;
     const result: any = await api.get('/admin/header-counts').catch(() => null);
     if (!result) return;
     setUnread(Number(result.data?.unread || 0));

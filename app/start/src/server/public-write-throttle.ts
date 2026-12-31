@@ -58,6 +58,8 @@ const LIMITS: Record<string, number> = {
   // 给 30 次 / 10 分钟：正常发一条评论要看一两次验证码（先探模式、再取题），
   // 30 次够十几条评论用完，脚本批量刷则远远不够。
   'captcha:request': 30,
+  // RSS 解析（管理员接口，服务端会出网抓取）：60 次 / 10 分钟。
+  'rss:parse': 60,
 };
 
 const buckets = new Map<string, Bucket>();

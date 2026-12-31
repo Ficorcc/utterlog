@@ -1,4 +1,8 @@
-import { assertPublicHttpUrl } from './public-url';
+import http from 'node:http';
+import https from 'node:https';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
+import { assertPublicHttpUrl, isPrivateAddress } from './public-url';
 
 /**
  * 统一出网抓取。
@@ -90,7 +94,7 @@ const DEFAULT_MAX_REDIRECTS = 5;
 export async function fetchPublicUrl(url: string, options: FetchPublicOptions = {}): Promise<FetchPublicResult> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxRedirects = options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
-  const doFetch: PublicFetchImpl = options.fetchImpl ?? ((target, init) => fetch(target, init));
+  const doFetch: PublicFetchImpl = options.fetchImpl ?? defaultPublicFetch;
 
   let current = await resolvePublicTarget(url);
   let response: Response | null = null;
@@ -103,7 +107,7 @@ export async function fetchPublicUrl(url: string, options: FetchPublicOptions = 
     if (!location) break;
     if (hop === maxRedirects) throw new PublicFetchError('TOO_MANY_REDIRECTS', '重定向次数过多');
     // 相对地址基于当前这一跳解析，再重新做一次内网校验
-    current = await resolveRedirectTarget(location, current);
+    current = await resolveRedirectTarget(location, current.url);
     // 跳转的响应体用不上，放掉，免得占着连接
     await response.body?.cancel().catch(() => {});
   }
@@ -113,7 +117,7 @@ export async function fetchPublicUrl(url: string, options: FetchPublicOptions = 
     throw new PublicFetchError('HTTP_ERROR', `HTTP ${response.status}`, { status: response.status });
   }
 
-  const finalUrl = current;
+  const finalUrl = current.url;
   if (!options.maxBytes || !response.body) return { response, finalUrl };
 
   // content-length 可以撒谎或者干脆没有，声明值先卡一道，实际字节数读完再卡一道
@@ -129,7 +133,9 @@ export async function fetchPublicUrl(url: string, options: FetchPublicOptions = 
  * 校验用 `assertPublicHttpUrl`（含 DNS 解析后的内网判断），但真正发出去的
  * 地址保留原有的 query —— 入口地址的形状由调用方决定，这里不擅自改写。
  */
-async function resolvePublicTarget(raw: string): Promise<string> {
+type ResolvedTarget = { url: string; addresses: { address: string; family: number }[] };
+
+async function resolvePublicTarget(raw: string): Promise<ResolvedTarget> {
   let absolute: URL;
   try {
     absolute = new URL(raw);
@@ -140,7 +146,22 @@ async function resolvePublicTarget(raw: string): Promise<string> {
     throw new PublicFetchError('UNSAFE_URL', '只允许 http/https 地址');
   }
   await assertPublicTarget(absolute.toString());
-  return absolute.toString();
+  // 校验用的解析结果固定下来，真正连接时只连这些 IP（lookup 回调），
+  // 防止校验后 DNS 改成内网地址的 rebinding 绕过。
+  const host = absolute.hostname.toLowerCase().replace(/^\[/, '').replace(/\]$/, '').replace(/\.$/, '');
+  const literal = isIP(host);
+  let addresses: { address: string; family: number }[];
+  if (literal) {
+    addresses = [{ address: host, family: literal }];
+  } else {
+    const records = await lookup(host, { all: true, verbatim: true }).catch(() => []);
+    if (records.length === 0) throw new PublicFetchError('UNSAFE_URL', '域名无法解析');
+    addresses = records.map((record) => ({ address: record.address, family: record.family }));
+  }
+  if (addresses.some((record) => isPrivateAddress(record.address))) {
+    throw new PublicFetchError('UNSAFE_URL', '不允许访问本机或内网地址');
+  }
+  return { url: absolute.toString(), addresses };
 }
 
 /**
@@ -149,15 +170,14 @@ async function resolvePublicTarget(raw: string): Promise<string> {
  * 跳转目标的 query 要留着 —— 不少站点用 302 带着参数跳到真正的地址，
  * 把参数丢了就跳歪了。
  */
-async function resolveRedirectTarget(location: string, current: string): Promise<string> {
+async function resolveRedirectTarget(location: string, current: string): Promise<ResolvedTarget> {
   let absolute: string;
   try {
     absolute = new URL(location, current).toString();
   } catch {
     throw new PublicFetchError('UNSAFE_URL', '跳转地址格式不合法');
   }
-  await assertPublicTarget(absolute);
-  return absolute;
+  return resolvePublicTarget(absolute);
 }
 
 /**
@@ -175,8 +195,68 @@ async function assertPublicTarget(target: string) {
 }
 
 /** 发一次请求，把超时和网络错误翻译成 PublicFetchError。 */
+/**
+ * 固定 IP 的默认抓取实现：用 node:http/https 的 `lookup` 回调强制连到
+ * 校验过的地址，SNI/Host 仍用原域名；不自动解压（不发 Accept-Encoding），
+ * 响应以流式返回，交给上面的 maxBytes 限流逻辑。测试注入 fetchImpl 时不走这里。
+ */
+function pinnedRequest(target: ResolvedTarget, init: RequestInit): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    let url: URL;
+    try { url = new URL(target.url); } catch (err) { reject(err); return; }
+    const lib: any = url.protocol === 'https:' ? https : http;
+    const host = url.hostname.toLowerCase().replace(/^\[/, '').replace(/\]$/, '').replace(/\.$/, '');
+    const lookupPinned = (...args: any[]) => {
+      const callback = args[args.length - 1];
+      const options = typeof args[1] === 'object' && args[1] !== null ? args[1] : {};
+      const first = target.addresses[0];
+      if (!first) { callback(new Error('no validated address')); return; }
+      if (options.all) callback(null, target.addresses.map((r) => ({ address: r.address, family: r.family })));
+      else callback(null, first.address, first.family);
+    };
+    const reqOptions: Record<string, unknown> = {
+      protocol: url.protocol,
+      hostname: host,
+      port: url.port || undefined,
+      path: `${url.pathname || '/'}${url.search || ''}`,
+      method: init.method || 'GET',
+      headers: init.headers,
+      lookup: lookupPinned,
+    };
+    if (url.protocol === 'https:' && !isIP(host)) reqOptions.servername = host;
+    const req = lib.request(reqOptions, (res: any) => {
+      const headers = new Headers();
+      const raw = Array.isArray(res.rawHeaders) ? res.rawHeaders : [];
+      for (let i = 0; i + 1 < raw.length; i += 2) {
+        try { headers.append(raw[i], raw[i + 1]); } catch {}
+      }
+      const status = Number(res.statusCode) || 502;
+      const hasBody = !(status === 204 || status === 205 || status === 304);
+      let body: ReadableStream<Uint8Array> | null = null;
+      if (hasBody) {
+        body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            res.on('data', (chunk: Buffer | Uint8Array) => controller.enqueue(new Uint8Array(chunk)));
+            res.on('end', () => { try { controller.close(); } catch {} });
+            res.on('error', (err: unknown) => { try { controller.error(err); } catch {} });
+          },
+          cancel() { try { res.destroy(); } catch {} },
+        });
+      }
+      resolve(new Response(body, { status, statusText: res.statusMessage || '', headers }));
+    });
+    req.on('error', reject);
+    const signal = init.signal;
+    if (signal) {
+      if (signal.aborted) { req.destroy(signal.reason || new Error('aborted')); }
+      else signal.addEventListener('abort', () => { try { req.destroy(signal.reason || new Error('aborted')); } catch {} }, { once: true });
+    }
+    req.end();
+  });
+}
+
 async function requestOnce(
-  url: string,
+  target: ResolvedTarget,
   doFetch: PublicFetchImpl,
   timeoutMs: number,
   options: FetchPublicOptions,
@@ -187,16 +267,22 @@ async function requestOnce(
   if (options.userAgent) headers['user-agent'] = options.userAgent;
   Object.assign(headers, options.headers || {});
   try {
-    return await doFetch(url, {
+    const init: RequestInit = {
       method: 'GET',
       redirect: 'manual',
       headers,
       signal: AbortSignal.timeout(timeoutMs),
-    });
+    };
+    if (doFetch === defaultPublicFetch) return await pinnedRequest(target, init);
+    return await doFetch(target.url, init);
   } catch (err) {
     if (isTimeoutError(err)) throw new PublicFetchError('TIMEOUT', '请求超时', { cause: err });
     throw new PublicFetchError('NETWORK_ERROR', '请求失败', { cause: err });
   }
+}
+
+function defaultPublicFetch(url: string, init: RequestInit): Promise<Response> {
+  return fetch(url, init);
 }
 
 /**

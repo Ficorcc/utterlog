@@ -25,6 +25,7 @@ import { bumpPostViewOnRead, type ReadVisitor } from './services/tracking';
 import { naiveWallClockString } from './wall-clock';
 import { defaultWeatherLocation, fetchVisitorWeather, visitorWeatherLocation, type VisitorWeatherResponse } from './weather';
 import { normalizeHttpUrl } from '@shared/safe-url';
+import { commentOwnerHash } from './services/visitor-identity';
 
 type MetaType = 'category' | 'tag';
 type PublicContentTable = 'albums' | 'books' | 'games' | 'goods' | 'links' | 'movies' | 'music' | 'playlists';
@@ -1358,8 +1359,12 @@ export async function listComments(params: {
   authed?: boolean;
   /** 点赞访客 token（cookie utterlog_comment_like），用来标出「我点过赞」。 */
   likeVisitor?: string;
-  /** 当前访客的 visitor_id —— 私密评论只有本人能看到正文。 */
-  viewerVisitorId?: string;
+  /**
+   * 服务端验签过的评论归属凭证哈希表（评论 id → commentOwnerHash(visitor_id)）。
+   * 私密评论只给持有对应 HttpOnly 签名 Cookie 的作者本人看正文；不再接受
+   * 客户端 query 自报的 visitor_id。
+   */
+  commentOwnerHashes?: Record<number, string>;
   /** 当前访客是不是站长 —— 站长能看所有私密评论。 */
   viewerIsAdmin?: boolean;
   /** 超时信号：超时后底层查询会被真正取消。 */
@@ -1467,16 +1472,18 @@ export async function listComments(params: {
     params.signal,
   ).catch(() => []);
   const friendIndex = await friendLinkIndex();
-  const viewerVisitorId = String(params.viewerVisitorId || '');
+  const ownerHashes = params.commentOwnerHashes || {};
   // 等级和累计评论数原来是写死的 comment_count: 1 / level: 1 —— 所有人永远
   // 显示 Lv.1、1 条评论，跟实际完全无关（线上有人已经 25 条，照样显示 Lv.1）。
   const { byEmail, byUser } = await commentCountsByAuthor(rows);
   const data = rows.map((row) => {
     const parentContent = String(row.parent_content || '');
-    // 私密评论：正文只给站长和作者本人看，别人拿到的是空串 + masked 标记，
-    // 前端据此渲染打码骨架（原站 .cmt-mosaic 的效果）。
+    // 私密评论：正文只给站长和持有签名归属 Cookie 的作者本人看，别人拿到的是
+    // 空串 + masked 标记，前端据此渲染打码骨架（原站 .cmt-mosaic 的效果）。
     const isPrivate = row.is_private === true || row.is_private === 't';
-    const isOwner = Boolean(viewerVisitorId) && String(row.visitor_id || '') === viewerVisitorId;
+    const visitorIdValue = String(row.visitor_id || '');
+    const ownerHash = ownerHashes[Number(row.id)] || '';
+    const isOwner = Boolean(ownerHash) && visitorIdValue !== '' && ownerHash === commentOwnerHash(visitorIdValue);
     const masked = isPrivate && !params.viewerIsAdmin && !isOwner;
     const uid = Number(row.user_id || 0);
     const mail = String(row.author_email || '').trim().toLowerCase();

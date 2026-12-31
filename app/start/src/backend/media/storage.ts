@@ -39,7 +39,7 @@ export const validUploadFolders = new Set([
 ]);
 export const flatUploadFolders = new Set(['avatars']);
 export const allowedMediaExts = new Set([
-  'jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'svg', 'ico',
+  'jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'ico',
   'mp4', 'webm', 'mov', 'mp3', 'wav', 'flac', 'ogg',
   'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'md', 'csv',
   'zip', 'rar', '7z', 'tar', 'gz',

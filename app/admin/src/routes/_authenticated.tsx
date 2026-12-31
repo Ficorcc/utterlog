@@ -61,31 +61,29 @@ function AuthGate() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    const runCheck = () => {
-      const { accessToken, checkAuth } = useAuthStore.getState();
-      if (!accessToken) {
+    let cancelled = false;
+    const runCheck = async () => {
+      // 会话令牌在 HttpOnly Cookie 里，JS 看不到；必须向服务端确认
+      // （/auth/me 401 时 api 拦截器会先用 Cookie 尝试刷新一次）。
+      const valid = await useAuthStore.getState().checkAuth();
+      if (cancelled) return;
+      if (!valid) {
         navigate('/login', { replace: true });
         return;
       }
-      // Persisted auth is enough to render the shell immediately. API routes
-      // still enforce the token, while verification and site options load in
-      // parallel instead of adding two CDN round trips before the page mounts.
       setReady(true);
-      // 站点信息拉不到不影响后台壳渲染（鉴权结果由下面的 checkAuth 决定），
-      // 但不能一声不响 —— 记一笔到控制台，方便排查站点地址 / 标题回退的问题。
+      // 站点信息拉不到不影响后台壳渲染，但不能一声不响。
       void loadSiteOptions().catch((error) => {
         console.error('加载站点信息失败：', error);
       });
-      void checkAuth().then((valid) => {
-        if (!valid) navigate('/login', { replace: true });
-      });
     };
     if (useAuthStore.persist.hasHydrated()) {
-      runCheck();
+      void runCheck();
     } else {
-      const unsub = useAuthStore.persist.onFinishHydration(runCheck);
-      return () => unsub();
+      const unsub = useAuthStore.persist.onFinishHydration(() => { void runCheck(); });
+      return () => { cancelled = true; unsub(); };
     }
+    return () => { cancelled = true; };
   }, [navigate]);
 
   if (!ready) {

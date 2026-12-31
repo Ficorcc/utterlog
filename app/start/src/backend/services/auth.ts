@@ -152,9 +152,9 @@ export async function loginWithPassword(input: unknown) {
   const parsed = loginSchema.safeParse(input);
   if (!parsed.success) throw new AuthServiceError(400, 'VALIDATION_ERROR', parsed.error.issues[0]?.message || '参数错误');
   const user = await one<AuthUserRow>(`select ${authUserColumns} from ${table('users')} where email = $1`, [parsed.data.email]);
-  if (!user) throw new AuthServiceError(401, 'UNAUTHORIZED', '账号不存在');
-  if (!(await Bun.password.verify(parsed.data.password, user.password).catch(() => false))) {
-    throw new AuthServiceError(401, 'UNAUTHORIZED', '密码错误');
+  if (!user || !(await Bun.password.verify(parsed.data.password, user.password).catch(() => false))) {
+    // 账号不存在与密码错误返回同一文案，避免被用来枚举管理员邮箱。
+    throw new AuthServiceError(401, 'UNAUTHORIZED', '邮箱或密码错误');
   }
   if (user.status !== 'active') throw new AuthServiceError(401, 'UNAUTHORIZED', '账号已停用');
   if (user.totp_enabled) {

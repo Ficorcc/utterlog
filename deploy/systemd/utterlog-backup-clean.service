@@ -11,4 +11,7 @@ Type=oneshot
 # 每天备份一次的话会把应用还想要的那几份先删掉，等于让两套策略互相打架。
 # 14 天能容下 10 份日备份，还能顺手清掉其它格式的产物
 # （.sql / .gz / .dump 这些原脚本只删 .zip，永远清不掉）。
-ExecStart=/usr/bin/find __BACKUP_DIR__ -maxdepth 1 -type f \( -name 'utterlog-backup-*' -o -name 'db-*' -o -name 'backup-*' \) -mtime +14 -delete
+# find 的括号放进脚本里：systemd 的 ExecStart 不做 shell 解析，直接写 \( ... \)
+# 会被拆成多个参数，find 报 paths must precede expression（线上 2026-12-13 起连
+# 续失败就是这么来的）。脚本见 deploy/systemd/utterlog-backup-clean.sh。
+ExecStart=/usr/bin/env BACKUP_DIR=__BACKUP_DIR__ /usr/local/bin/utterlog-backup-clean.sh

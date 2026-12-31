@@ -3,7 +3,7 @@ import { listComments } from '@backend/public-read';
 import { publicAdminUserIdFromRequest } from '@backend/auth/public-admin';
 import { authenticateRequest } from '@backend/auth/session';
 import { createPublicComment } from '@backend/services/public-comments';
-import { commentOwnerCookieName } from '@backend/services/public-write';
+import { commentOwnerCookieName, readAllCommentOwnerHashes } from '@backend/services/public-write';
 import { COMMENT_LIKE_COOKIE, readCommentLikeToken } from '@backend/services/comment-likes';
 import { requestIp } from '@backend/request-ip';
 import { apiOk, apiPaginated, withPublicWrite } from '../../../../server/http';
@@ -33,8 +33,8 @@ export const Route = createFileRoute('/api/v1/comments/')({
         search: isAdmin ? query.get('search') || '' : '',
         authed: isAdmin,
         likeVisitor: visitor.value,
-        // 私密评论：只有站长和作者本人看得到正文。
-        viewerVisitorId: query.get('visitor_id') || '',
+        // 私密评论：只有站长和持有签名归属 Cookie 的作者本人看得到正文。
+        commentOwnerHashes: readAllCommentOwnerHashes(request),
         viewerIsAdmin: session?.role === 'admin',
       });
       const response = apiPaginated(result.data, result.meta);
