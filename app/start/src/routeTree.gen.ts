@@ -176,6 +176,7 @@ import { Route as ApiV1UnsubscribeCommentReplyRouteImport } from './routes/api/v
 import { Route as ApiV1VisitorGeoRouteImport } from './routes/api/v1/visitor/geo'
 import { Route as ApiV1VisitorWeatherRouteImport } from './routes/api/v1/visitor/weather'
 import { Route as ApiV1WechatInboundRouteImport } from './routes/api/v1/wechat/inbound'
+import { Route as ApiV1WechatMomentRouteImport } from './routes/api/v1/wechat/moment'
 import { Route as ApiV1WechatStatusRouteImport } from './routes/api/v1/wechat/status'
 import { Route as ApiV1WechatTestRouteImport } from './routes/api/v1/wechat/test'
 import { Route as DateYearMonthDayRouteImport } from './routes/date/$year/$month/$day'
@@ -1068,6 +1069,11 @@ const ApiV1WechatInboundRoute = ApiV1WechatInboundRouteImport.update({
   path: '/api/v1/wechat/inbound',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiV1WechatMomentRoute = ApiV1WechatMomentRouteImport.update({
+  id: '/api/v1/wechat/moment',
+  path: '/api/v1/wechat/moment',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiV1WechatStatusRoute = ApiV1WechatStatusRouteImport.update({
   id: '/api/v1/wechat/status',
   path: '/api/v1/wechat/status',
@@ -1484,6 +1490,7 @@ export interface FileRoutesByFullPath {
   '/api/v1/visitor/geo': typeof ApiV1VisitorGeoRoute
   '/api/v1/visitor/weather': typeof ApiV1VisitorWeatherRoute
   '/api/v1/wechat/inbound': typeof ApiV1WechatInboundRoute
+  '/api/v1/wechat/moment': typeof ApiV1WechatMomentRoute
   '/api/v1/wechat/status': typeof ApiV1WechatStatusRoute
   '/api/v1/wechat/test': typeof ApiV1WechatTestRoute
   '/date/$year/$month/$day': typeof DateYearMonthDayRoute
@@ -1700,6 +1707,7 @@ export interface FileRoutesByTo {
   '/api/v1/visitor/geo': typeof ApiV1VisitorGeoRoute
   '/api/v1/visitor/weather': typeof ApiV1VisitorWeatherRoute
   '/api/v1/wechat/inbound': typeof ApiV1WechatInboundRoute
+  '/api/v1/wechat/moment': typeof ApiV1WechatMomentRoute
   '/api/v1/wechat/status': typeof ApiV1WechatStatusRoute
   '/api/v1/wechat/test': typeof ApiV1WechatTestRoute
   '/date/$year/$month/$day': typeof DateYearMonthDayRoute
@@ -1917,6 +1925,7 @@ export interface FileRoutesById {
   '/api/v1/visitor/geo': typeof ApiV1VisitorGeoRoute
   '/api/v1/visitor/weather': typeof ApiV1VisitorWeatherRoute
   '/api/v1/wechat/inbound': typeof ApiV1WechatInboundRoute
+  '/api/v1/wechat/moment': typeof ApiV1WechatMomentRoute
   '/api/v1/wechat/status': typeof ApiV1WechatStatusRoute
   '/api/v1/wechat/test': typeof ApiV1WechatTestRoute
   '/date/$year/$month/$day': typeof DateYearMonthDayRoute
@@ -2135,6 +2144,7 @@ export interface FileRouteTypes {
     | '/api/v1/visitor/geo'
     | '/api/v1/visitor/weather'
     | '/api/v1/wechat/inbound'
+    | '/api/v1/wechat/moment'
     | '/api/v1/wechat/status'
     | '/api/v1/wechat/test'
     | '/date/$year/$month/$day'
@@ -2351,6 +2361,7 @@ export interface FileRouteTypes {
     | '/api/v1/visitor/geo'
     | '/api/v1/visitor/weather'
     | '/api/v1/wechat/inbound'
+    | '/api/v1/wechat/moment'
     | '/api/v1/wechat/status'
     | '/api/v1/wechat/test'
     | '/date/$year/$month/$day'
@@ -2567,6 +2578,7 @@ export interface FileRouteTypes {
     | '/api/v1/visitor/geo'
     | '/api/v1/visitor/weather'
     | '/api/v1/wechat/inbound'
+    | '/api/v1/wechat/moment'
     | '/api/v1/wechat/status'
     | '/api/v1/wechat/test'
     | '/date/$year/$month/$day'
@@ -2771,6 +2783,7 @@ export interface RootRouteChildren {
   ApiV1ThemesUploadRoute: typeof ApiV1ThemesUploadRoute
   ApiV1UnsubscribeCommentReplyRoute: typeof ApiV1UnsubscribeCommentReplyRoute
   ApiV1WechatInboundRoute: typeof ApiV1WechatInboundRoute
+  ApiV1WechatMomentRoute: typeof ApiV1WechatMomentRoute
   ApiV1WechatStatusRoute: typeof ApiV1WechatStatusRoute
   ApiV1WechatTestRoute: typeof ApiV1WechatTestRoute
   ApiV1AnalyticsIndexRoute: typeof ApiV1AnalyticsIndexRoute
@@ -3978,6 +3991,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1WechatInboundRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/v1/wechat/moment': {
+      id: '/api/v1/wechat/moment'
+      path: '/api/v1/wechat/moment'
+      fullPath: '/api/v1/wechat/moment'
+      preLoaderRoute: typeof ApiV1WechatMomentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/v1/wechat/status': {
       id: '/api/v1/wechat/status'
       path: '/api/v1/wechat/status'
@@ -4766,6 +4786,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiV1ThemesUploadRoute: ApiV1ThemesUploadRoute,
   ApiV1UnsubscribeCommentReplyRoute: ApiV1UnsubscribeCommentReplyRoute,
   ApiV1WechatInboundRoute: ApiV1WechatInboundRoute,
+  ApiV1WechatMomentRoute: ApiV1WechatMomentRoute,
   ApiV1WechatStatusRoute: ApiV1WechatStatusRoute,
   ApiV1WechatTestRoute: ApiV1WechatTestRoute,
   ApiV1AnalyticsIndexRoute: ApiV1AnalyticsIndexRoute,

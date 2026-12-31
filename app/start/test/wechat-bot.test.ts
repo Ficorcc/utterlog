@@ -22,6 +22,7 @@ import { createWechatBot, WechatServiceError, type WechatBotDeps } from '../src/
 const options = new Map<string, string>();
 const sentMessages: { to: string; text: string }[] = [];
 const createdPosts: any[] = [];
+const createdMoments: { sql: string; params: unknown[] }[] = [];
 const repliedComments: { parentId: number; content: string }[] = [];
 const storedImages: { url: string; folder: string }[] = [];
 const feedFetchCalls: any[] = [];
@@ -43,7 +44,12 @@ const deps: WechatBotDeps = {
     return null;
   },
   many: async (sql: string) => (sql.includes('status in') ? pendingRows : []),
-  exec: async () => ({ count: 1 }),
+  exec: async (sql: string, params?: unknown[]) => {
+    if (sql.includes('insert into') && sql.includes('moments')) {
+      createdMoments.push({ sql, params: params || [] });
+    }
+    return { count: 1 };
+  },
   nowUnix: () => Math.floor(Date.now() / 1000),
   intParam: (value) => {
     const parsed = Number(value);
@@ -58,7 +64,9 @@ const deps: WechatBotDeps = {
     return { id: parentId + 100, notified: true };
   },
   storeUploadedBytes: async (_bytes: Buffer, ext: string, _mime: string, folder: string) => {
-    const url = `https://cdn.example.com/${folder}/pic.${ext}`;
+    // 返回站内媒体地址，与真实 storeUploadedBytes 一致，发布说说时会直接复用而不重复下载
+    const origin = (options.get('site_url') || 'http://localhost:9260').replace(/\/+$/, '');
+    const url = `${origin}/uploads/${folder}/pic.${ext}`;
     storedImages.push({ url, folder });
     return { relativePath: `${folder}/pic.${ext}`, url, driver: 'local' };
   },
@@ -118,6 +126,7 @@ beforeEach(() => {
   options.clear();
   sentMessages.length = 0;
   createdPosts.length = 0;
+  createdMoments.length = 0;
   repliedComments.length = 0;
   storedImages.length = 0;
   feedFetchCalls.length = 0;
@@ -420,6 +429,50 @@ describe('图片', () => {
     await send('/publish_done');
     await send('/publish_confirm');
     expect(createdPosts[0].body.cover_url).toBeTruthy();
+  });
+});
+
+describe('发说说（含带图）', () => {
+  test('发说说 <内容> 直接发布纯文字说说', async () => {
+    await send('发说说 今天的风很轻');
+    expect(createdMoments.length).toBe(1);
+    expect(createdMoments[0].params[0]).toBe('今天的风很轻');
+    expect(createdMoments[0].sql).toContain('$2::text[]');
+    expect(lastReply()).toContain('说说已发布');
+  });
+
+  test('分步发布带图说说：文字 + 两张图片 + 发布', async () => {
+    options.set('site_url', 'https://ficor.net');
+    await send('发说说');
+    expect(lastReply()).toContain('开始写说说');
+    await send('周末去了海边');
+    await processWechatInbound({
+      from: OWNER, type: 'image', imageUrl: 'https://img.example.com/a.png', text: '',
+    } as any);
+    await processWechatInbound({
+      from: OWNER, type: 'image', imageUrl: 'https://img.example.com/b.png', text: '',
+    } as any);
+    expect(storedImages.length).toBe(2);
+    expect(storedImages.every((item) => item.folder === 'moments')).toBe(true);
+    await send('发布');
+    expect(createdMoments.length).toBe(1);
+    expect(createdMoments[0].params[0]).toContain('周末去了海边');
+    expect((createdMoments[0].params[1] as string[]).length).toBe(2);
+    expect(lastReply()).toContain('含 2 张图');
+  });
+
+  test('取消说说会话后不会发布', async () => {
+    await send('发说说');
+    await send('一些文字');
+    await send('取消');
+    expect(createdMoments.length).toBe(0);
+  });
+
+  test('发布说说接口拒绝空内容和空图片', async () => {
+    let caught: any;
+    try { await bot.publishMoment({ content: '   ', images: [] }); } catch (error) { caught = error; }
+    expect(caught).toBeInstanceOf(WechatServiceError);
+    expect(caught.status).toBe(400);
   });
 });
 

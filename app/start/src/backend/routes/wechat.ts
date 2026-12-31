@@ -6,6 +6,8 @@
  *
  * 能力：
  *   /publish              分步发布文章（标题 → 正文 → 确认）
+ *   /moment [内容]        发布说说（分步图文流程，支持最多 9 张图）
+ *   POST /api/v1/wechat/moment  对外发布带图说说接口（网关密钥鉴权）
  *   /reply <评论ID> <内容>  回复评论
  *   /comments             待审核评论列表
  *   /approve /reject <ID> 审核评论
@@ -109,10 +111,12 @@ const realDeps: WechatBotDeps = {
 // ---------------------------------------------------------------------------
 
 type WechatSession = {
-  stage: 'title' | 'body' | 'confirm';
+  stage: 'title' | 'body' | 'confirm' | 'moment';
   title?: string;
   content?: string;
   cover?: string;
+  /** 说说会话中已上传到媒体库的图片地址（最多 9 张） */
+  images?: string[];
   /** 由 setSession 统一写入，调用方不用关心 */
   updatedAt?: number;
 };
@@ -225,6 +229,7 @@ export function createWechatBot(deps: WechatBotDeps) {
   const CHINESE_COMMANDS: Record<string, string> = {
     '帮助': '/help', '怎么用': '/help', '使用说明': '/help', '命令': '/help', '？': '/help', '?': '/help',
     '发布': '/publish', '写文章': '/publish', '新文章': '/publish', '写一篇': '/publish', '发文章': '/publish',
+    '发说说': '/moment', '说说': '/moment', '发条说说': '/moment', '写说说': '/moment',
     '写完了': '/publish_done', '写好了': '/publish_done', '写完': '/publish_done', '正文写完': '/publish_done',
     '完成': '/publish_done', '好了': '/publish_done', '结束': '/publish_done',
     '确认发布': '/publish_confirm', '确认': '/publish_confirm', '发布吧': '/publish_confirm', '发吧': '/publish_confirm',
@@ -239,6 +244,7 @@ export function createWechatBot(deps: WechatBotDeps) {
 
   /** 老写法的别名，保持兼容。 */
   const SLASH_ALIASES: Record<string, string> = {
+    '/moments': '/moment',
     '/cancel': '/publish_cancel',
     '/report': '/stats',
     '/feed': '/refresh',
@@ -270,6 +276,7 @@ export function createWechatBot(deps: WechatBotDeps) {
       'Utterlog 微信助手',
       '',
       '发布              开始写文章（标题 → 正文 → 确认）',
+      '发说说 [内容]      发布说说；单独发「发说说」可图文分步发布（最多 9 张图）',
       '写完了            正文写完，进入确认',
       '确认发布          确认发布这篇文章',
       '取消              取消本次发布',
@@ -317,6 +324,45 @@ export function createWechatBot(deps: WechatBotDeps) {
       [`wechat_photo.${ext}`, stored.relativePath, stored.url, mimeType, bytes.length, stored.driver, ts],
     ).catch(() => {});
     return stored;
+  }
+
+  const MAX_MOMENT_IMAGES = 9;
+
+  /**
+   * 发布说说（可带图）。微信图文会话与对外 HTTP 接口共用。
+   *
+   * images 支持图片 URL 数组，也兼容单张 imageUrl；站内已有媒体地址直接复用，
+   * 网关缓存地址会下载进媒体库（moments 目录）再入库。
+   */
+  async function publishMoment(input: {
+    content?: unknown;
+    images?: unknown;
+    imageUrl?: unknown;
+    source?: unknown;
+  }) {
+    const content = String(input.content || '').trim();
+    const raw = Array.isArray(input.images) ? input.images : input.imageUrl ? [input.imageUrl] : [];
+    const candidates = raw.map((item) => String(item || '').trim()).filter(Boolean).slice(0, MAX_MOMENT_IMAGES);
+    if (!content && !candidates.length) {
+      throw new WechatServiceError(400, 'VALIDATION_ERROR', '说说内容或图片不能为空');
+    }
+    const siteOrigin = String(await deps.optionValue('site_url', config.appUrl)).trim().replace(/\/+$/, '');
+    const images: string[] = [];
+    for (const url of candidates) {
+      if (siteOrigin && url.startsWith(`${siteOrigin}/`)) {
+        images.push(url);
+        continue;
+      }
+      const stored = await saveImageToLibrary(url, 'moments');
+      images.push(stored.url);
+    }
+    const ts = deps.nowUnix();
+    await deps.exec(
+      `insert into ${table('moments')} (content, images, source, author_id, visibility, created_at, updated_at)
+       values ($1, $2::text[], $3, $4, 'public', $5, $5)`,
+      [content, images, String(input.source || 'wechat'), await adminUserId(), ts],
+    );
+    return { ok: true, published: true, content, images };
   }
 
   // -------------------------------------------------------------------------
@@ -390,11 +436,27 @@ export function createWechatBot(deps: WechatBotDeps) {
     // 1) 读取会话状态：图片处理、命令分支都要用。
     const session = await getSession(key);
 
-    // 2) 图片：发布流程中作为封面，否则进媒体库。
+    // 2) 图片：说说会话中作为配图，文章发布流程中作为封面，否则进媒体库。
     if (isImage) {
       const imageUrl = String(input.imageUrl || '').trim();
       if (!imageUrl) {
         await reply('没有拿到图片地址，稍后再试一次。');
+        return { ok: true };
+      }
+      if (session?.stage === 'moment') {
+        const images = session.images || [];
+        if (images.length >= MAX_MOMENT_IMAGES) {
+          await reply(`一条说说最多 ${MAX_MOMENT_IMAGES} 张图，先发「发布」发出去或「取消」。`);
+          return { ok: true };
+        }
+        try {
+          const stored = await saveImageToLibrary(imageUrl, 'moments');
+          const next = [...images, stored.url];
+          await setSession(key, { ...session, images: next });
+          await reply(`图片已加入说说（第 ${next.length}/${MAX_MOMENT_IMAGES} 张）：\n${stored.url}\n\n继续发文字或图片，发「发布」发出去，「取消」取消。`);
+        } catch (error) {
+          await reply(`图片处理失败：${error instanceof Error ? error.message : '未知错误'}`);
+        }
         return { ok: true };
       }
       try {
@@ -422,9 +484,12 @@ export function createWechatBot(deps: WechatBotDeps) {
     let command = parsed.cmd;
     const commandRest = parsed.rest;
 
-    // 「发布」在不同阶段意思不同：没有会话 → 开始写；正文阶段 → 写完了；
-    // 确认阶段 → 确认发布。
-    if (command === '/publish' && session) {
+    // 「发布」在不同阶段意思不同：说说会话 → 发布说说；文章正文/确认阶段 → 写完了/确认发布。
+    if (session?.stage === 'moment') {
+      if (command === '/publish' || command === '/publish_done' || command === '/publish_confirm') {
+        command = '/moment_confirm';
+      }
+    } else if (command === '/publish' && session) {
       if (session.stage === 'confirm') command = '/publish_confirm';
       else if (session.stage === 'body') command = '/publish_done';
     }
@@ -437,6 +502,37 @@ export function createWechatBot(deps: WechatBotDeps) {
     if (command === '/publish_cancel') {
       await setSession(key, null);
       await reply('已取消本次发布。');
+      return { ok: true };
+    }
+
+    if (command === '/moment') {
+      if (commandRest) {
+        try {
+          const result = await publishMoment({ content: commandRest });
+          await reply(`说说已发布\n\n${result.content}`);
+        } catch (error) {
+          await reply(`发布失败：${error instanceof Error ? error.message : '未知错误'}`);
+        }
+        return { ok: true };
+      }
+      await setSession(key, { stage: 'moment', content: '', images: [] });
+      await reply('好，开始写说说。\n\n发送文字或图片（最多 9 张），发「发布」发出去，「取消」取消。');
+      return { ok: true };
+    }
+
+    if (command === '/moment_confirm') {
+      if (!session || session.stage !== 'moment') {
+        await reply('当前没有待发布的说说，先发「发说说」开始。');
+        return { ok: true };
+      }
+      try {
+        const result = await publishMoment({ content: session.content || '', images: session.images || [] });
+        await setSession(key, null);
+        const count = result.images.length;
+        await reply(`说说已发布${count ? `（含 ${count} 张图）` : ''}\n\n${result.content || result.images.join('\n')}`);
+      } catch (error) {
+        await reply(`发布失败：${error instanceof Error ? error.message : '未知错误'}`);
+      }
       return { ok: true };
     }
 
@@ -550,6 +646,14 @@ export function createWechatBot(deps: WechatBotDeps) {
     }
 
     // 5) 分步发布流程。
+    // 说说会话：除确认/取消外的文字都追加到说说内容。
+    if (session?.stage === 'moment') {
+      const content = [session.content, text].filter(Boolean).join('\n\n');
+      await setSession(key, { ...session, content });
+      await reply(`已收到，当前 ${content.length} 字、${(session.images || []).length} 张图。发「发布」发出去，「取消」取消。`);
+      return { ok: true };
+    }
+
     if (command === '/publish') {
       await setSession(key, { stage: 'title' });
       await reply('好，开始写文章。\n\n请发送标题（直接发文字即可）：');
@@ -688,12 +792,13 @@ export function createWechatBot(deps: WechatBotDeps) {
     return { sent: true };
   }
 
-  return { processWechatInbound, testWechatConnection, testWechatImage };
+  return { processWechatInbound, publishMoment, testWechatConnection, testWechatImage };
 }
 
 /** 生产实例：真实依赖。 */
 const bot = createWechatBot(realDeps);
 
 export const processWechatInbound = bot.processWechatInbound;
+export const publishWechatMoment = bot.publishMoment;
 export const testWechatConnection = bot.testWechatConnection;
 export const testWechatImage = bot.testWechatImage;
