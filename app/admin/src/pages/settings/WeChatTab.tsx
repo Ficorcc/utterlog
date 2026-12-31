@@ -150,6 +150,12 @@ export default function WeChatTab({
           label={t('admin.settings.wechat.management.autoUploadImage', '自动上传图片到媒体库')}
           hint={t('admin.settings.wechat.management.autoUploadImageHint', '直接发图片时自动存进媒体库并回传地址')}
           name="wx_auto_upload_image" watch={watch} setValue={setValue}
+        />
+        <InputRow
+          label={t('admin.settings.wechat.management.momentCategory', '说说分类')}
+          hint={t('admin.settings.wechat.management.momentCategoryHint', '通过微信发布的说说自动带上此分类（对应说说页的标签筛选）；留空则不分类')}
+          placeholder={t('admin.settings.wechat.management.momentCategoryPlaceholder', '如：随想 / 技术 / 生活')}
+          register={register('wx_moment_category')}
           last
         />
       </SettingsSection>

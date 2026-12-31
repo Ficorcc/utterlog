@@ -79,7 +79,7 @@ const TAB_FIELDS: Record<string, string[]> = {
   wechat: [
     'wechat_gateway_url', 'wechat_gateway_token', 'wechat_owner_id', 'wechat_allowed_users',
     'wx_notify_comment', 'wx_notify_follow', 'wx_notify_publish', 'wx_daily_report',
-    'wx_publish_moment', 'wx_auto_upload_image',
+    'wx_publish_moment', 'wx_auto_upload_image', 'wx_moment_category',
   ],
   comment: [
     'allow_comments', 'comment_moderation', 'comment_moderation_strict', 'comment_trust_returning',
@@ -283,6 +283,7 @@ export default function SettingsPage() {
         wx_daily_report: s.wx_daily_report ?? false,
         wx_publish_moment: s.wx_publish_moment ?? false,
         wx_auto_upload_image: s.wx_auto_upload_image ?? false,
+        wx_moment_category: s.wx_moment_category || '',
         // 媒体
         storage_limit_gb: s.storage_limit_gb || 10,
         media_driver: s.media_driver || 'local',

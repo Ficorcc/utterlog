@@ -441,12 +441,14 @@ describe('发说说（含带图）', () => {
   });
 
   test('分步发布带图说说：文字 + 两张图片 + 发布', async () => {
+    options.set('site_url', 'https://ficor.net');
     await send('发说说');
     expect(lastReply()).toContain('开始写说说');
     await send('周末去了海边');
     await processWechatInbound({
       from: OWNER, type: 'image', imageUrl: 'https://img.example.com/a.png', text: '',
     } as any);
+    expect(lastReply()).toContain('https://ficor.net/uploads/moments/pic.png');
     await processWechatInbound({
       from: OWNER, type: 'image', imageUrl: 'https://img.example.com/b.png', text: '',
     } as any);
@@ -473,15 +475,37 @@ describe('发说说（含带图）', () => {
     expect(caught.status).toBe(400);
   });
 
-  test('直接发布接口复用站内相对路径图片，不触发重复下载', async () => {
+  test('直接发布接口复用站内相对路径图片，补全为可访问地址且不重复下载', async () => {
+    options.set('site_url', 'https://ficor.net');
     const result = await bot.publishMoment({
       content: '直接调用接口发图',
       images: ['/uploads/moments/2026/12/a.jpg', '/uploads/moments/2026/12/b.jpg'],
     });
-    expect(result.images).toEqual(['/uploads/moments/2026/12/a.jpg', '/uploads/moments/2026/12/b.jpg']);
+    expect(result.images).toEqual([
+      'https://ficor.net/uploads/moments/2026/12/a.jpg',
+      'https://ficor.net/uploads/moments/2026/12/b.jpg',
+    ]);
     expect(storedImages.length).toBe(0);
     expect(createdMoments.length).toBe(1);
     expect(createdMoments[0].params[1]).toEqual(result.images);
+  });
+
+  test('设置说说分类后，微信发布的说说与带图说说都带上该分类', async () => {
+    options.set('site_url', 'https://ficor.net');
+    options.set('wx_moment_category', '随想');
+    await send('一条随手记');
+    expect(createdMoments.length).toBe(1);
+    expect(createdMoments[0].sql).toContain('mood');
+    expect(createdMoments[0].params[1]).toBe('随想');
+
+    await bot.publishMoment({ content: '带图', images: ['/uploads/moments/2026/12/a.jpg'] });
+    expect(createdMoments.length).toBe(2);
+    expect(createdMoments[1].params[2]).toBe('随想');
+  });
+
+  test('未设置说说分类时 mood 为空字符串', async () => {
+    await send('一条随手记');
+    expect(createdMoments[0].params[1]).toBe('');
   });
 });
 

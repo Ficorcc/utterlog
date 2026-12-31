@@ -326,6 +326,20 @@ export function createWechatBot(deps: WechatBotDeps) {
     return stored;
   }
 
+  /** 站内 /uploads/... 相对路径补全为完整地址，方便在微信里、RSS 和第三方客户端直接打开。 */
+  function absoluteMediaUrl(url: string, siteOrigin: string) {
+    const trimmed = String(url || '').trim();
+    if (!trimmed) return trimmed;
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    if (trimmed.startsWith('/') && siteOrigin) return `${siteOrigin}${trimmed}`;
+    return trimmed;
+  }
+
+  /** 微信 Bot 发布的说说默认分类（对应说说页的标签 / mood 字段）。 */
+  async function momentCategory() {
+    return String(await deps.optionValue('wx_moment_category', '')).trim().slice(0, 50);
+  }
+
   const MAX_MOMENT_IMAGES = 9;
 
   /**
@@ -347,21 +361,22 @@ export function createWechatBot(deps: WechatBotDeps) {
       throw new WechatServiceError(400, 'VALIDATION_ERROR', '说说内容或图片不能为空');
     }
     const siteOrigin = String(await deps.optionValue('site_url', config.appUrl)).trim().replace(/\/+$/, '');
+    const category = await momentCategory();
     const images: string[] = [];
     for (const url of candidates) {
       // 本地媒体库存的是 /uploads/... 相对路径；对象存储或外部站点返回绝对地址。
       if (url.startsWith('/') || (siteOrigin && url.startsWith(`${siteOrigin}/`))) {
-        images.push(url);
+        images.push(absoluteMediaUrl(url, siteOrigin));
         continue;
       }
       const stored = await saveImageToLibrary(url, 'moments');
-      images.push(stored.url);
+      images.push(absoluteMediaUrl(stored.url, siteOrigin));
     }
     const ts = deps.nowUnix();
     await deps.exec(
-      `insert into ${table('moments')} (content, images, source, author_id, visibility, created_at, updated_at)
-       values ($1, $2::text[], $3, $4, 'public', $5, $5)`,
-      [content, images, String(input.source || 'wechat'), await adminUserId(), ts],
+      `insert into ${table('moments')} (content, images, mood, source, author_id, visibility, created_at, updated_at)
+       values ($1, $2::text[], $3, $4, $5, 'public', $6, $6)`,
+      [content, images, category, String(input.source || 'wechat'), await adminUserId(), ts],
     );
     return { ok: true, published: true, content, images };
   }
@@ -452,9 +467,11 @@ export function createWechatBot(deps: WechatBotDeps) {
         }
         try {
           const stored = await saveImageToLibrary(imageUrl, 'moments');
-          const next = [...images, stored.url];
+          const siteOrigin = String(await deps.optionValue('site_url', config.appUrl)).trim().replace(/\/+$/, '');
+          const fullUrl = absoluteMediaUrl(stored.url, siteOrigin);
+          const next = [...images, fullUrl];
           await setSession(key, { ...session, images: next });
-          await reply(`图片已加入说说（第 ${next.length}/${MAX_MOMENT_IMAGES} 张）：\n${stored.url}\n\n继续发文字或图片，发「发布」发出去，「取消」取消。`);
+          await reply(`图片已加入说说（第 ${next.length}/${MAX_MOMENT_IMAGES} 张）：\n${fullUrl}\n\n继续发文字或图片，发「发布」发出去，「取消」取消。`);
         } catch (error) {
           await reply(`图片处理失败：${error instanceof Error ? error.message : '未知错误'}`);
         }
@@ -753,9 +770,10 @@ export function createWechatBot(deps: WechatBotDeps) {
     if (!session) {
       const publishMoment = (await deps.optionValue('wx_publish_moment', 'true')) !== 'false';
       if (publishMoment) {
+        const category = await momentCategory();
         await deps.exec(
-          `insert into ${table('moments')} (content, images, source, author_id, visibility, created_at, updated_at)
-           values ($1, '{}'::text[], 'wechat', 1, 'public', $2, $2)`, [text, deps.nowUnix()],
+          `insert into ${table('moments')} (content, images, mood, source, author_id, visibility, created_at, updated_at)
+           values ($1, '{}'::text[], $2, 'wechat', 1, 'public', $3, $3)`, [text, category, deps.nowUnix()],
         ).catch(() => {});
         await reply(`说说已发布\n\n${text}`);
         return { ok: true };
